@@ -103,6 +103,15 @@ func (s *Service) Get(id string) (Task, bool) { return s.store.Get(id) }
 
 // Start 创建并异步执行一个工作流。
 func (s *Service) Start(ctx context.Context, site Site, workflowID string) (Task, error) {
+	return s.start(site, workflowID, TriggerManual)
+}
+
+// StartScheduled 由计划任务触发一个工作流。
+func (s *Service) StartScheduled(site Site, workflowID string) (Task, error) {
+	return s.start(site, workflowID, TriggerScheduled)
+}
+
+func (s *Service) start(site Site, workflowID string, trigger Trigger) (Task, error) {
 	if s.reports == nil {
 		return Task{}, fmt.Errorf("报告执行通道未接入")
 	}
@@ -113,7 +122,7 @@ func (s *Service) Start(ctx context.Context, site Site, workflowID string) (Task
 	task, err := s.store.Create(Task{
 		Title: workflow.Title, SiteKey: site.Key, SiteLabel: site.Label,
 		Workflow: workflow.ID, WorkflowTitle: workflow.Title,
-		Status: StatusQueued, Trigger: TriggerManual,
+		Status: StatusQueued, Trigger: trigger,
 		Steps: []Step{
 			{Title: "读取数据并运行报告", Status: StatusQueued},
 			{Title: "整理证据与缺失状态", Status: StatusQueued},
@@ -225,4 +234,45 @@ func lookupWorkflow(id string) (Workflow, bool) {
 		}
 	}
 	return Workflow{}, false
+}
+
+// AddSchedule 新增一个本地计划任务。
+func (s *Service) AddSchedule(site Site, workflowID, frequency string, hour, minute int) (Schedule, error) {
+	workflow, ok := lookupWorkflow(workflowID)
+	if !ok {
+		return Schedule{}, fmt.Errorf("未知自动化工作流: %s", workflowID)
+	}
+	if frequency != "daily" && frequency != "weekly" && frequency != "monthly" {
+		return Schedule{}, fmt.Errorf("不支持的频率: %s", frequency)
+	}
+	return s.store.AddSchedule(Schedule{
+		SiteKey: site.Key, SiteDomain: site.Domain, SiteLabel: site.Label,
+		WorkspaceID: site.Scope.WorkspaceID, SiteID: site.Scope.SiteID,
+		WorkflowID: workflow.ID, WorkflowTitle: workflow.Title,
+		Frequency: frequency, Hour: hour, Minute: minute,
+	}, time.Now())
+}
+
+// ListSchedules 返回计划任务。
+func (s *Service) ListSchedules() []Schedule { return s.store.ListSchedules() }
+
+// ToggleSchedule 启用或暂停计划任务。
+func (s *Service) ToggleSchedule(id string, enabled bool) bool {
+	return s.store.ToggleSchedule(id, enabled, time.Now())
+}
+
+// RunDue 运行所有到期的计划任务；只应在桌面进程内调用。
+func (s *Service) RunDue(now time.Time) int {
+	due := s.store.DueSchedules(now)
+	for _, schedule := range due {
+		s.store.MarkScheduleRun(schedule.ID, now)
+		site := Site{
+			Key: schedule.SiteKey, Domain: schedule.SiteDomain, Label: schedule.SiteLabel,
+			Scope: contracts.Scope{
+				Level: contracts.ScopeSite, WorkspaceID: schedule.WorkspaceID, SiteID: schedule.SiteID,
+			},
+		}
+		_, _ = s.StartScheduled(site, schedule.WorkflowID)
+	}
+	return len(due)
 }

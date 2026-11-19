@@ -123,3 +123,50 @@ func TestTaskFailureIsRecorded(t *testing.T) {
 		}
 	}
 }
+
+// TestScheduleNextRun 验证日/周/月计划的下一次时间。
+func TestScheduleNextRun(t *testing.T) {
+	// 2026-11-19 是周四。
+	now := time.Date(2026, 11, 19, 10, 30, 0, 0, time.Local)
+	daily := nextRun(Schedule{Frequency: "daily", Hour: 9}, now)
+	if got := daily.Format("2006-01-02 15:04"); got != "2026-11-20 09:00" {
+		t.Fatalf("每日下一次 = %s", got)
+	}
+	weekly := nextRun(Schedule{Frequency: "weekly", Hour: 9}, now)
+	if got := weekly.Format("2006-01-02 15:04"); got != "2026-11-23 09:00" {
+		t.Fatalf("每周下一次 = %s", got)
+	}
+	monthly := nextRun(Schedule{Frequency: "monthly", Hour: 9}, now)
+	if got := monthly.Format("2006-01-02 15:04"); got != "2026-12-01 09:00" {
+		t.Fatalf("每月下一次 = %s", got)
+	}
+}
+
+// TestScheduleDueAndToggle 验证到期判断与暂停。
+func TestScheduleDueAndToggle(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "tasks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 19, 10, 0, 0, 0, time.Local)
+	schedule, err := store.AddSchedule(Schedule{
+		SiteKey: "demo", SiteDomain: "demo.example", SiteLabel: "演示",
+		WorkflowID: "daily-opportunities", Frequency: "daily", Hour: 9,
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if due := store.DueSchedules(now); len(due) != 0 {
+		t.Fatalf("刚创建的计划不应立即到期: %+v", due)
+	}
+	dueAt := schedule.NextRun.Add(time.Minute)
+	if due := store.DueSchedules(dueAt); len(due) != 1 {
+		t.Fatalf("到期计划数 = %d", len(due))
+	}
+	if !store.ToggleSchedule(schedule.ID, false, now) {
+		t.Fatal("暂停计划失败")
+	}
+	if due := store.DueSchedules(dueAt); len(due) != 0 {
+		t.Fatalf("暂停后的计划不应触发: %+v", due)
+	}
+}

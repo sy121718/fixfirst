@@ -73,12 +73,31 @@ type Task struct {
 	Error         string            `json:"error,omitempty"`
 }
 
+// Schedule 是一个本地计划任务；桌面运行时由进程内调度器触发。
+type Schedule struct {
+	ID            string    `json:"id"`
+	SiteKey       string    `json:"siteKey"`
+	SiteDomain    string    `json:"siteDomain"`
+	SiteLabel     string    `json:"siteLabel"`
+	WorkspaceID   int64     `json:"workspaceId"`
+	SiteID        int64     `json:"siteId"`
+	WorkflowID    string    `json:"workflowId"`
+	WorkflowTitle string    `json:"workflowTitle"`
+	Frequency     string    `json:"frequency"` // daily / weekly / monthly
+	Hour          int       `json:"hour"`
+	Minute        int       `json:"minute"`
+	Enabled       bool      `json:"enabled"`
+	LastRun       time.Time `json:"lastRun,omitempty"`
+	NextRun       time.Time `json:"nextRun"`
+}
+
 // Store 是任务的本地持久化存储。
 type Store struct {
-	mu    sync.Mutex
-	path  string
-	tasks []Task
-	seq   int
+	mu        sync.Mutex
+	path      string
+	tasks     []Task
+	schedules []Schedule
+	seq       int
 }
 
 // OpenStore 读取任务文件；不存在时返回空存储。
@@ -92,12 +111,14 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	var payload struct {
-		Tasks []Task `json:"tasks"`
+		Tasks     []Task     `json:"tasks"`
+		Schedules []Schedule `json:"schedules"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return nil, fmt.Errorf("解析自动化任务失败: %w", err)
 	}
 	store.tasks = payload.Tasks
+	store.schedules = payload.Schedules
 	return store, nil
 }
 
@@ -107,8 +128,9 @@ func (s *Store) saveLocked() error {
 		return err
 	}
 	payload := struct {
-		Tasks []Task `json:"tasks"`
-	}{Tasks: s.tasks}
+		Tasks     []Task     `json:"tasks"`
+		Schedules []Schedule `json:"schedules"`
+	}{Tasks: s.tasks, Schedules: s.schedules}
 	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return err
@@ -176,4 +198,116 @@ func (s *Store) Get(id string) (Task, bool) {
 		}
 	}
 	return Task{}, false
+}
+
+// AddSchedule 创建计划任务并计算下一次运行时间。
+func (s *Store) AddSchedule(schedule Schedule, now time.Time) (Schedule, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq++
+	schedule.ID = fmt.Sprintf("plan-%d-%d", now.Unix(), s.seq)
+	schedule.Enabled = true
+	schedule.NextRun = nextRun(schedule, now)
+	s.schedules = append(s.schedules, schedule)
+	if err := s.saveLocked(); err != nil {
+		s.schedules = s.schedules[:len(s.schedules)-1]
+		return Schedule{}, err
+	}
+	return schedule, nil
+}
+
+// ListSchedules 返回计划任务副本。
+func (s *Store) ListSchedules() []Schedule {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := append([]Schedule(nil), s.schedules...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].NextRun.Before(out[j].NextRun) })
+	return out
+}
+
+// ToggleSchedule 启用或暂停计划任务。
+func (s *Store) ToggleSchedule(id string, enabled bool, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.schedules {
+		if s.schedules[i].ID != id {
+			continue
+		}
+		s.schedules[i].Enabled = enabled
+		if enabled {
+			s.schedules[i].NextRun = nextRun(s.schedules[i], now)
+		}
+		_ = s.saveLocked()
+		return true
+	}
+	return false
+}
+
+// DueSchedules 返回已经到期的计划任务。
+func (s *Store) DueSchedules(now time.Time) []Schedule {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Schedule
+	for _, schedule := range s.schedules {
+		if !schedule.Enabled || schedule.NextRun.IsZero() || schedule.NextRun.After(now) {
+			continue
+		}
+		out = append(out, schedule)
+	}
+	return out
+}
+
+// MarkScheduleRun 记录一次触发并推进下一次时间。
+func (s *Store) MarkScheduleRun(id string, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.schedules {
+		if s.schedules[i].ID != id {
+			continue
+		}
+		s.schedules[i].LastRun = now
+		s.schedules[i].NextRun = nextRun(s.schedules[i], now)
+		_ = s.saveLocked()
+		return
+	}
+}
+
+// nextRun 按日/周/月计算下一次运行时间。
+func nextRun(schedule Schedule, from time.Time) time.Time {
+	hour, minute := schedule.Hour, schedule.Minute
+	if hour < 0 || hour > 23 {
+		hour = 9
+	}
+	if minute < 0 || minute > 59 {
+		minute = 0
+	}
+	local := from.Local()
+	switch schedule.Frequency {
+	case "weekly":
+		target := time.Weekday(1)
+		for d := 0; d < 7; d++ {
+			day := local.AddDate(0, 0, d)
+			if day.Weekday() != target {
+				continue
+			}
+			candidate := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, local.Location())
+			if candidate.After(local) {
+				return candidate
+			}
+		}
+		day := local.AddDate(0, 0, 7)
+		return time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, local.Location())
+	case "monthly":
+		candidate := time.Date(local.Year(), local.Month(), 1, hour, minute, 0, 0, local.Location())
+		if candidate.After(local) {
+			return candidate
+		}
+		return time.Date(local.Year(), local.Month()+1, 1, hour, minute, 0, 0, local.Location())
+	default:
+		candidate := time.Date(local.Year(), local.Month(), local.Day(), hour, minute, 0, 0, local.Location())
+		if candidate.After(local) {
+			return candidate
+		}
+		return candidate.AddDate(0, 0, 1)
+	}
 }

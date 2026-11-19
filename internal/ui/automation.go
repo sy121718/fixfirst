@@ -18,14 +18,11 @@ func renderAutomation(c *ui.Context, s *Shell) {
 			"需要本地任务存储与报告执行通道。", nil)
 		return
 	}
-	if !s.automationWired {
-		s.dep.Automation.SetOnChange(func() { c.Invalidate() })
-		s.automationWired = true
-	}
 	presets := s.dep.Automation.Presets()
 	tasks := s.dep.Automation.List()
 	renderAutomationStats(c, t, tasks)
 	renderAutomationPresets(c, s, t, presets)
+	renderAutomationSchedules(c, s, t, presets)
 	renderAutomationWorkspace(c, s, t, tasks)
 }
 
@@ -65,7 +62,7 @@ func renderAutomationPresets(c *ui.Context, s *Shell, t *ui.Theme, presets []aut
 	if s.currentSite == nil {
 		renderStatus(c, t, StatusDependencyMissing, "先在站点组合中选择一个站点")
 	}
-	ui.Grid(c).Columns(gridColumns(c, 4)).Gap(12).Children(func() {
+	ui.Grid(c).Columns(gridColumns(c, 3)).Gap(12).Children(func() {
 		for _, workflow := range presets {
 			workflow := workflow
 			ui.Column(c).FillWidth().Gap(7).Padding(14, 16).Radius(12).
@@ -288,4 +285,116 @@ func formatTaskTime(value time.Time) string {
 		return "—"
 	}
 	return value.Local().Format("01-02 15:04")
+}
+
+// renderAutomationSchedules 绘制本地计划任务与新建入口。
+func renderAutomationSchedules(c *ui.Context, s *Shell, t *ui.Theme, presets []automation.Workflow) {
+	sectionHeading(c, t, "计划任务", "桌面运行时执行；关闭后暂停")
+	uiCard(c, t, func() {
+		if s.currentSite == nil {
+			renderStatus(c, t, StatusDependencyMissing, "先在站点组合中选择一个站点")
+			return
+		}
+		if len(presets) == 0 {
+			renderStatus(c, t, StatusDependencyMissing, "没有可用工作流")
+			return
+		}
+		labels := make([]string, 0, len(presets))
+		for _, workflow := range presets {
+			labels = append(labels, workflow.Title)
+		}
+		if !containsLabel(labels, s.scheduleWorkflow) {
+			s.scheduleWorkflow = labels[0]
+		}
+		if s.scheduleTime == "" {
+			s.scheduleTime = "09:00"
+		}
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
+			ui.Text(c, "工作流").FontSize(12).TextColor(t.TextMuted)
+			selected := s.scheduleWorkflow
+			if ui.Select(c, &selected, labels).Width(240).Label("计划工作流").Changed() {
+				s.scheduleWorkflow = selected
+			}
+			ui.Text(c, "频率").FontSize(12).TextColor(t.TextMuted)
+			if ui.Segmented(c, &s.scheduleFrequency, "每天", "每周一", "每月 1 日").
+				Label("计划频率").Changed() {
+				// 选择即时保存到 s.scheduleFrequency。
+			}
+			ui.Text(c, "时间").FontSize(12).TextColor(t.TextMuted)
+			ui.TextInput(c, &s.scheduleTime).Width(80).Placeholder("09:00").Label("运行时间")
+			if ui.PrimaryButton(c, "添加计划").Clicked() {
+				workflowID := ""
+				for _, workflow := range presets {
+					if workflow.Title == s.scheduleWorkflow {
+						workflowID = workflow.ID
+						break
+					}
+				}
+				hour, minute := parseClock(s.scheduleTime)
+				frequency := []string{"daily", "weekly", "monthly"}[s.scheduleFrequency]
+				if err := s.dep.Automation.AddSchedule(*s.currentSite, workflowID, frequency, hour, minute); err != nil {
+					s.scheduleNotice = "添加失败：" + err.Error()
+				} else {
+					s.scheduleNotice = "计划已添加"
+				}
+			}
+		})
+		if s.scheduleNotice != "" {
+			ui.Text(c, s.scheduleNotice).FontSize(11).TextColor(t.TextMuted)
+		}
+	})
+	schedules := s.dep.Automation.ListSchedules()
+	if len(schedules) == 0 {
+		ui.Text(c, "还没有计划任务。").FontSize(12).TextColor(t.TextMuted)
+		return
+	}
+	ui.Column(c).FillWidth().Clip().Radius(12).Background(cardColor(t)).
+		Border(1, hairlineColor(t).Alpha(0.55)).Children(func() {
+		for i, schedule := range schedules {
+			schedule := schedule
+			if i > 0 {
+				ui.Divider(c)
+			}
+			ui.Row(c).FillWidth().Padding(12, 16).AlignItems(ui.Center).Gap(12).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Text(c, schedule.WorkflowTitle).FontSize(13).FontWeight(600)
+					ui.Text(c, schedule.SiteLabel+" · "+scheduleFrequencyLabel(schedule.Frequency, schedule.Hour, schedule.Minute)).
+						FontSize(11).TextColor(t.TextMuted)
+					ui.Text(c, "下次："+formatTaskTime(schedule.NextRun)).FontSize(10).TextColor(t.TextMuted)
+				})
+				if schedule.Enabled {
+					tintedBadge(c, "启用", t.Success)
+				} else {
+					tintedBadge(c, "暂停", t.TextMuted)
+				}
+				label := "暂停"
+				if !schedule.Enabled {
+					label = "启用"
+				}
+				if ui.Button(c, label).Clicked() {
+					s.dep.Automation.ToggleSchedule(schedule.ID, !schedule.Enabled)
+				}
+			})
+		}
+	})
+}
+
+// parseClock 解析 HH:MM；非法输入回退 09:00。
+func parseClock(value string) (int, int) {
+	if parsed, err := time.Parse("15:04", value); err == nil {
+		return parsed.Hour(), parsed.Minute()
+	}
+	return 9, 0
+}
+
+func scheduleFrequencyLabel(frequency string, hour, minute int) string {
+	clock := fmt.Sprintf("%02d:%02d", hour, minute)
+	switch frequency {
+	case "weekly":
+		return "每周一 " + clock
+	case "monthly":
+		return "每月 1 日 " + clock
+	default:
+		return "每天 " + clock
+	}
 }

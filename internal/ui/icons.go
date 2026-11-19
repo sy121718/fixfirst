@@ -49,6 +49,8 @@ func panelIcon(panel string) *ui.SVG {
 		return iconHome
 	case PanelSites:
 		return iconGlobe
+	case PanelAlerts:
+		return iconAlert
 	case PanelTasks:
 		return iconTasks
 	case PanelReports:
@@ -63,6 +65,8 @@ func panelIcon(panel string) *ui.SVG {
 		return iconApprovals
 	case PanelTools:
 		return iconTools
+	case PanelCapabilities:
+		return iconReports
 	case PanelSettings:
 		return iconSettings
 	default:

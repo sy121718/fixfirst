@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"mygo-seo/internal/automation"
 	"mygo-seo/internal/localcfg"
@@ -14,10 +15,11 @@ type LiveAutomation struct {
 	reports ReportRunner
 	skills  automation.SkillRunner
 
-	mu       sync.Mutex
-	service  *automation.Service
-	err      error
-	onChange func()
+	mu        sync.Mutex
+	service   *automation.Service
+	err       error
+	onChange  func()
+	scheduled bool
 }
 
 // NewLiveAutomation 创建自动化任务来源。
@@ -104,4 +106,57 @@ func (l *LiveAutomation) Start(ctx context.Context, site Site, workflowID string
 	return service.Start(ctx, automation.Site{
 		Key: site.Key, Domain: site.Domain, Label: site.Label, Scope: site.Scope(),
 	}, workflowID)
+}
+
+// ListSchedules 返回本地计划任务。
+func (l *LiveAutomation) ListSchedules() []automation.Schedule {
+	service, err := l.serviceOrError()
+	if err != nil {
+		return nil
+	}
+	return service.ListSchedules()
+}
+
+// AddSchedule 为站点新增计划任务。
+func (l *LiveAutomation) AddSchedule(site Site, workflowID, frequency string, hour, minute int) error {
+	service, err := l.serviceOrError()
+	if err != nil {
+		return err
+	}
+	_, err = service.AddSchedule(automation.Site{
+		Key: site.Key, Domain: site.Domain, Label: site.Label, Scope: site.Scope(),
+	}, workflowID, frequency, hour, minute)
+	return err
+}
+
+// ToggleSchedule 启用或暂停计划任务。
+func (l *LiveAutomation) ToggleSchedule(id string, enabled bool) {
+	service, err := l.serviceOrError()
+	if err != nil {
+		return
+	}
+	service.ToggleSchedule(id, enabled)
+}
+
+// EnsureScheduler 启动进程内调度器；关闭桌面后计划任务暂停。
+func (l *LiveAutomation) EnsureScheduler() {
+	l.mu.Lock()
+	if l.scheduled {
+		l.mu.Unlock()
+		return
+	}
+	l.scheduled = true
+	l.mu.Unlock()
+	service, err := l.serviceOrError()
+	if err != nil {
+		return
+	}
+	go func() {
+		service.RunDue(time.Now())
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for now := range ticker.C {
+			service.RunDue(now)
+		}
+	}()
 }

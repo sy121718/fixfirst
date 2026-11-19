@@ -142,6 +142,19 @@ func (automationFake) Start(context.Context, appui.Site, string) (automation.Tas
 
 func (automationFake) SetOnChange(func()) {}
 
+func (automationFake) ListSchedules() []automation.Schedule {
+	return []automation.Schedule{{
+		ID: "plan-1", SiteKey: "https://demo-a.example/", SiteLabel: "演示站点 A",
+		WorkflowID: "daily-monitoring-skill", WorkflowTitle: "每日监控（原生 Skill）",
+		Frequency: "daily", Hour: 9, Minute: 0, Enabled: true,
+		NextRun: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC),
+	}}
+}
+
+func (automationFake) AddSchedule(appui.Site, string, string, int, int) error { return nil }
+func (automationFake) ToggleSchedule(string, bool)                            {}
+func (automationFake) EnsureScheduler()                                       {}
+
 type overviewFake struct{}
 
 func (overviewFake) Load(_ context.Context, site dashboard.Site, days int) (dashboard.Overview, error) {
@@ -284,6 +297,8 @@ func main() {
 	shot("preview-overview", shell.Render)
 	shotSize("preview-overview-tall", shell.Render, 1180, 2000)
 	shotSize("preview-overview-compact", shell.Render, 760, 1000)
+	shell.NavTo(appui.PanelAlerts)
+	shot("preview-alerts", shell.Render)
 	shell.NavTo(appui.PanelAutomation)
 	shot("preview-automation", shell.Render)
 	shotSize("preview-automation-tall", shell.Render, 1180, 1600)
@@ -301,6 +316,9 @@ func main() {
 	shell.NavTo(appui.PanelSkills)
 	shot("preview-skills", shell.Render)
 	shotSize("preview-skills-wide", shell.Render, 1800, 1200)
+	shell.NavTo(appui.PanelCapabilities)
+	shot("preview-capabilities", shell.Render)
+	shotSize("preview-capabilities-tall", shell.Render, 1180, 1400)
 	shell.NavTo(appui.PanelSettings)
 	shot("preview-settings", shell.Render)
 	shotClick("preview-settings-account", shell.Render, "账号与授权")

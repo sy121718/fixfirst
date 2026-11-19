@@ -62,6 +62,10 @@ type AutomationSource interface {
 	Get(id string) (automation.Task, bool)
 	Start(ctx context.Context, site Site, workflowID string) (automation.Task, error)
 	SetOnChange(fn func())
+	ListSchedules() []automation.Schedule
+	AddSchedule(site Site, workflowID, frequency string, hour, minute int) error
+	ToggleSchedule(id string, enabled bool)
+	EnsureScheduler()
 }
 
 // AuthState 是桌面登录状态快照。
@@ -140,6 +144,10 @@ type Shell struct {
 	automationFilter   int
 	selectedAutomation string
 	automationWired    bool
+	scheduleWorkflow   string
+	scheduleFrequency  int
+	scheduleTime       string
+	scheduleNotice     string
 
 	prefsLoaded    bool
 	systemCaptured bool
@@ -153,6 +161,14 @@ type Shell struct {
 	memoryBody         string
 	memoryNotice       string
 	memoryComposerOpen bool
+
+	capabilityQuery   string
+	capabilitySurface int
+	commandInput      string
+	commandMu         sync.Mutex
+	commandOutput     string
+	commandRunning    bool
+	commandToken      int
 }
 
 // 侧栏分区 ID，与 docs/01 §7 的桌面信息架构一致。
@@ -161,6 +177,8 @@ const (
 	PanelOverview = "overview"
 	// PanelAutomation 是自动化任务中心。
 	PanelAutomation = "automation"
+	// PanelAlerts 是派生自任务的异常/警告中心。
+	PanelAlerts = "alerts"
 	// PanelSites 是站点工作区。
 	PanelSites = "sites"
 	// PanelTasks 是任务中心。
@@ -175,6 +193,8 @@ const (
 	PanelKnowledge = "knowledge"
 	// PanelTools 是 MCP 工具目录。
 	PanelTools = "tools"
+	// PanelCapabilities 是完整能力目录与兼容命令台。
+	PanelCapabilities = "capabilities"
 	// PanelApprovals 是审批。
 	PanelApprovals = "approvals"
 	// PanelSettings 是设置与操作审计。
@@ -199,7 +219,7 @@ type siteLoadResult struct {
 // NewShell 创建操作面；依赖可以为空，缺失时显式显示。
 func NewShell(dep Deps) *Shell {
 	return &Shell{dep: dep, siteLoads: make(chan siteLoadResult, 1),
-		panel: PanelOverview, overviewDays: 28}
+		panel: PanelOverview, overviewDays: 28, capabilitySurface: 1}
 }
 
 // Deps 返回当前注入依赖，供各面板判断能力是否可用。
@@ -547,6 +567,7 @@ func Panels() []struct{ ID, Label string } {
 	return []struct{ ID, Label string }{
 		{PanelOverview, "概览"},
 		{PanelSites, "站点组合"},
+		{PanelAlerts, "警报"},
 		{PanelReports, "分析中心"},
 		{PanelAutomation, "自动化"},
 		{PanelContent, "内容 / GEO"},
@@ -554,6 +575,7 @@ func Panels() []struct{ ID, Label string } {
 		{PanelSkills, "Skills"},
 		{PanelTools, "工具"},
 		{PanelApprovals, "审批"},
+		{PanelCapabilities, "能力与命令"},
 		{PanelSettings, "设置 / 审计"},
 	}
 }
@@ -570,6 +592,7 @@ func PanelGroups() []PanelGroup {
 		{Title: "运营", Items: []struct{ ID, Label string }{
 			{PanelOverview, "概览"},
 			{PanelSites, "站点组合"},
+			{PanelAlerts, "警报"},
 			{PanelReports, "分析中心"},
 		}},
 		{Title: "自动化", Items: []struct{ ID, Label string }{
@@ -583,6 +606,7 @@ func PanelGroups() []PanelGroup {
 		}},
 		{Title: "系统", Items: []struct{ ID, Label string }{
 			{PanelApprovals, "审批"},
+			{PanelCapabilities, "能力与命令"},
 			{PanelSettings, "设置 / 审计"},
 		}},
 	}
@@ -597,6 +621,11 @@ func (s *Shell) Render(c *ui.Context) {
 		s.systemCaptured = true
 	}
 	t := themeForMode(c, s.themeMode, s.systemDark)
+	if s.dep.Automation != nil && !s.automationWired {
+		s.dep.Automation.SetOnChange(func() { c.Invalidate() })
+		s.dep.Automation.EnsureScheduler()
+		s.automationWired = true
+	}
 	s.drainSiteLoad()
 	if s.dep.Sites != nil && s.sitesStatus == "" {
 		// 首帧立即绘制，站点在后台读取；完成后请求重绘。
@@ -723,12 +752,16 @@ func (s *Shell) renderPanel(c *ui.Context) {
 		renderKnowledgeCenter(c, s)
 	case PanelTools:
 		renderToolsCenter(c, s)
+	case PanelCapabilities:
+		renderCapabilities(c, s)
 	case PanelApprovals:
 		renderApprovals(c, s)
 	case PanelSettings:
 		renderSettingsCenter(c, s)
 	case PanelSites:
 		renderSiteWorkspace(c, s)
+	case PanelAlerts:
+		renderAlerts(c, s)
 	default:
 		s.panel = PanelOverview
 		renderOverview(c, s)
@@ -750,6 +783,8 @@ func panelHint(panel string) string {
 	switch panel {
 	case PanelSites:
 		return "Google Search Console 属性与连接状态"
+	case PanelAlerts:
+		return "失败任务与报告警告的统一收件箱"
 	case PanelOverview:
 		return "搜索表现与站点流量总览"
 	case PanelAutomation:
@@ -766,6 +801,8 @@ func panelHint(panel string) string {
 		return "资料、笔记与任务记忆的本地召回"
 	case PanelTools:
 		return "15 个标准 MCP 工具与作用域"
+	case PanelCapabilities:
+		return "冻结契约中的全部能力，以及兼容 CLI 命令台"
 	case PanelApprovals:
 		return "写操作前的精确差异确认"
 	case PanelSettings:
