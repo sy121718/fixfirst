@@ -19,6 +19,7 @@ import (
 
 	"mygo-seo/internal/agent"
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/reports"
 	"mygo-seo/internal/skills"
 )
 
@@ -481,20 +482,103 @@ func TestNativeRewriteCoverage(t *testing.T) {
 	}
 }
 
-// TestNativeWorkflowWithoutLegacyRuntime 待 T05/T10 原生日报与导出旅程完成后启用。
-// 目前只保留进程捕获替身骨架，明确标记未集成，不伪造通过。
+// TestNativeWorkflowWithoutLegacyRuntime 在移除 Python 与上游 SEO CLI 的环境运行
+// 原生日检与导出旅程；任何旧运行时调用都会被进程捕获替身记录并导致失败。
 func TestNativeWorkflowWithoutLegacyRuntime(t *testing.T) {
 	marker := t08InstallLegacyGuard(t)
-	_ = marker
-	t.Skip("待集成：T05/T10 原生日检、内容门禁与导出旅程尚未完成，需在移除 Python 与上游 SEO CLI 的环境运行")
+	deps := reports.DataDeps{
+		GSC: func(context.Context, contracts.Scope, reports.GSCQuery) (reports.GSCData, error) {
+			return reports.GSCData{
+				Status:    contracts.StatusComplete,
+				StartDate: "2026-10-01",
+				EndDate:   "2026-10-28",
+				Source:    "test",
+				Rows: []reports.GSCRow{
+					{
+						Query: "example query", Page: "https://example.com/a",
+						Clicks: 1, Impressions: 100, CTR: 0.01, Position: 5,
+						HasClicks: true, HasImpr: true, HasCTR: true, HasPosition: true,
+					},
+				},
+			}, nil
+		},
+		IndexSnapshot: func(context.Context, contracts.Scope, string) (reports.IndexSnapshot, error) {
+			return reports.IndexSnapshot{
+				Available:  true,
+				Indexed:    1,
+				NotIndexed: 0,
+				Total:      1,
+				Reasons:    map[string]int{},
+				ReportDate: "2026-11-18",
+				ObservedAt: time.Now(),
+				Source:     "gsc-page-indexing",
+				Scope:      "site",
+				Evidence:   "snapshot",
+			}, nil
+		},
+		SitemapURLs: func(context.Context, contracts.Scope, string) ([]string, error) {
+			return []string{"https://example.com/a"}, nil
+		},
+	}
+	service := reports.NewService(deps)
+	scope := contracts.Scope{Level: contracts.ScopeSite, WorkspaceID: 1, SiteID: 2}
+	params := json.RawMessage(`{"site":"example.com"}`)
+
+	daily, err := service.RunReport(context.Background(), scope, "quick-wins", params)
+	if err != nil || daily.Status == contracts.StatusFailed || len(daily.Data) == 0 {
+		t.Fatalf("原生日检报告失败: %+v (%v)", daily, err)
+	}
+	index, err := service.RunReport(context.Background(), scope, "index-coverage", params)
+	if err != nil || index.Status == contracts.StatusFailed {
+		t.Fatalf("原生索引报告失败: %+v (%v)", index, err)
+	}
+	section, err := service.RunMain(context.Background(), scope,
+		json.RawMessage(`{"site":"example.com","section":"quick-wins"}`))
+	if err != nil || section.Status == contracts.StatusFailed {
+		t.Fatalf("原生主报告 section 失败: %+v (%v)", section, err)
+	}
+
+	exported := filepath.Join(t.TempDir(), "daily.json")
+	if err := os.WriteFile(exported, daily.Data, 0o600); err != nil {
+		t.Fatalf("原生导出失败: %v", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatalf("原生旅程尝试执行旧 Python/上游 CLI，已由进程替身记录")
+	}
 }
 
-// TestNoLegacyExecutionFallback 待全量原生替换完成后启用；
-// 当前仅保留进程启动测试替身，确保没有静默回退通道。
+// TestNoLegacyExecutionFallback 验证缺依赖时显式降级，而不是回退到旧脚本/上游 CLI。
 func TestNoLegacyExecutionFallback(t *testing.T) {
 	marker := t08InstallLegacyGuard(t)
-	_ = marker
-	t.Skip("待集成：旧脚本/上游 CLI 执行面尚未全部退役，进程捕获替身已就绪")
+	service := reports.NewService(reports.DataDeps{})
+	scope := contracts.Scope{Level: contracts.ScopeSite, WorkspaceID: 1, SiteID: 2}
+	result, err := service.RunReport(context.Background(), scope, "quick-wins",
+		json.RawMessage(`{"site":"example.com"}`))
+	if err != nil {
+		t.Fatalf("缺依赖应返回 dependency_missing 结果而不是错误: %v", err)
+	}
+	if result.Status != contracts.StatusDependencyMissing || len(result.Data) != 0 {
+		t.Fatalf("缺依赖时不得伪造数据: %+v", result)
+	}
+	main, err := service.RunMain(context.Background(), scope,
+		json.RawMessage(`{"site":"example.com","section":"quick-wins"}`))
+	if err != nil || main.Status != contracts.StatusDependencyMissing {
+		t.Fatalf("主报告缺依赖时也未显式降级: %+v (%v)", main, err)
+	}
+
+	registry := contracts.NewRegistry()
+	if _, ok := registry.Lookup("cli.shell.exec"); ok {
+		t.Fatalf("旧 shell 执行入口不得注册")
+	}
+	binder := &skills.Binder{Registry: registry}
+	if _, err := binder.Validate([]skills.Binding{{
+		Package: "content-auditor", OperationID: "python3 audit_run.py",
+	}}); err == nil {
+		t.Fatalf("旧脚本绑定未被拒绝")
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatalf("缺依赖路径静默回退到旧运行时")
+	}
 }
 
 // TestPlanDAGValidation 验证 Planner 拒绝环、缺依赖与未授权操作，并输出拓扑序。
