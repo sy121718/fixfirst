@@ -75,10 +75,10 @@ func TestCLIJSON(t *testing.T) {
 		}
 	}
 
-	code, stdout, stderr = runCLI("reports", "run", "quick-wins",
+	code, stdout, _ = runCLI("reports", "run", "quick-wins",
 		"--params", `{"site":"example.com"}`, "--json")
-	if code != 3 {
-		t.Fatalf("未接入报告执行应退出 3，得到 %d（stderr=%s）", code, stderr)
+	if code != 2 {
+		t.Fatalf("缺少站点作用域应退出 2，得到 %d", code)
 	}
 	var failure struct {
 		OK    bool `json:"ok"`
@@ -91,8 +91,37 @@ func TestCLIJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &failure); err != nil {
 		t.Fatalf("错误信封不是合法 JSON: %v\n%s", err, stdout)
 	}
-	if failure.OK || failure.Error.Code != "NOT_IMPLEMENTED" || failure.Error.Message == "" {
-		t.Fatalf("错误信封不符: %+v", failure)
+	if failure.OK || failure.Error.Code != "SCOPE_REQUIRED" {
+		t.Fatalf("作用域错误信封不符: %+v", failure)
+	}
+
+	code, stdout, stderr = runCLI("reports", "run", "quick-wins",
+		"--params", `{"site":"example.com"}`,
+		"--workspace-id", "1", "--site-id", "2", "--json")
+	if code != 0 {
+		t.Fatalf("报告执行应成功返回依赖状态，得到 %d（stderr=%s）", code, stderr)
+	}
+	var result struct {
+		Status   string   `json:"status"`
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
+		t.Fatalf("报告结果不是合法 JSON: %v\n%s", err, stdout)
+	}
+	if result.Status != "dependency_missing" || len(result.Warnings) == 0 {
+		t.Fatalf("未注入数据依赖时应显式 dependency_missing: %+v", result)
+	}
+
+	code, stdout, stderr = runCLI("report", "--section", "quick-wins", "--site", "example.com",
+		"--workspace-id", "1", "--site-id", "2", "--json")
+	if code != 0 {
+		t.Fatalf("主报告 section 应成功返回依赖状态，得到 %d（stderr=%s）", code, stderr)
+	}
+	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
+		t.Fatalf("主报告结果不是合法 JSON: %v\n%s", err, stdout)
+	}
+	if result.Status != "dependency_missing" {
+		t.Fatalf("主报告无依赖时应 dependency_missing: %+v", result)
 	}
 
 	code, stdout, _ = runCLI("reports", "run", "quick-wins",

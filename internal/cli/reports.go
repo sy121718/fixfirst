@@ -1,11 +1,16 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"os"
+	"strconv"
 	"strings"
 
+	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/reports"
 )
 
@@ -157,21 +162,154 @@ func runReportsRun(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return writeCLIError(args, stdout, stderr, "UNKNOWN_REPORT", err.Error(), 2)
 	}
-	params, ok := flagValue(args, "--params")
+	rawParams, ok := flagValue(args, "--params")
 	if !ok {
-		params = "{}"
+		rawParams = "{}"
 	}
-	if err := reports.ValidateParams(spec, json.RawMessage(params)); err != nil {
+	params, err := mergeSiteParam(rawParams, args)
+	if err != nil {
 		return writeCLIError(args, stdout, stderr, "INVALID_INPUT", err.Error(), 2)
 	}
-	// 报告处理器与站点解析尚未接入；显式失败，不返回模拟结果。
-	return writeCLIError(args, stdout, stderr,
-		"NOT_IMPLEMENTED", "报告执行尚未接入统一 Dispatcher: "+id, 3)
+	if err := reports.ValidateParams(spec, params); err != nil {
+		return writeCLIError(args, stdout, stderr, "INVALID_INPUT", err.Error(), 2)
+	}
+	scope, err := scopeFromArgs(args)
+	if err != nil {
+		return writeCLIError(args, stdout, stderr, "SCOPE_REQUIRED", err.Error(), 2)
+	}
+	service := reports.NewService(reports.DataDeps{})
+	result, runErr := service.RunReport(context.Background(), scope, id, params)
+	if runErr != nil {
+		return writeResultError(args, stdout, stderr, runErr)
+	}
+	return writeResult(args, stdout, stderr, result)
 }
 
 func runMainReport(args []string, stdout, stderr io.Writer) int {
-	return writeCLIError(args, stdout, stderr,
-		"NOT_IMPLEMENTED", "主报告尚未接入统一 Dispatcher", 3)
+	site, _ := flagValue(args, "--site")
+	section, _ := flagValue(args, "--section")
+	scope, err := scopeFromArgs(args)
+	if err != nil {
+		return writeCLIError(args, stdout, stderr, "SCOPE_REQUIRED", err.Error(), 2)
+	}
+	params := map[string]any{}
+	if site != "" {
+		params["site"] = site
+	}
+	if section != "" {
+		params["section"] = section
+	}
+	for _, name := range []string{"start-date", "end-date", "detail", "offset", "account"} {
+		if value, ok := flagValue(args, "--"+name); ok {
+			params[name] = value
+		}
+	}
+	if hasFlag(args, "--refresh") {
+		params["refresh"] = true
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return writeCLIError(args, stdout, stderr, "INVALID_INPUT", err.Error(), 2)
+	}
+	service := reports.NewService(reports.DataDeps{})
+	result, runErr := service.RunMain(context.Background(), scope, raw)
+	if runErr != nil {
+		return writeResultError(args, stdout, stderr, runErr)
+	}
+	return writeResult(args, stdout, stderr, result)
+}
+
+func mergeSiteParam(raw string, args []string) (json.RawMessage, error) {
+	if raw == "" {
+		raw = "{}"
+	}
+	var params map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &params); err != nil {
+		return nil, fmt.Errorf("--params 必须是 JSON 对象: %w", err)
+	}
+	if params == nil {
+		params = map[string]json.RawMessage{}
+	}
+	if site, ok := flagValue(args, "--site"); ok {
+		if _, exists := params["site"]; !exists {
+			params["site"] = json.RawMessage(strconv.Quote(site))
+		}
+	}
+	return json.Marshal(params)
+}
+
+func scopeFromArgs(args []string) (contracts.Scope, error) {
+	workspaceID := intFlagEnv(args, "--workspace-id", "MYGO_SEO_WORKSPACE_ID")
+	siteID := intFlagEnv(args, "--site-id", "MYGO_SEO_SITE_ID")
+	scope := contracts.Scope{
+		Level:       contracts.ScopeSite,
+		WorkspaceID: workspaceID,
+		SiteID:      siteID,
+	}
+	if err := scope.Validate(); err != nil {
+		return contracts.Scope{}, fmt.Errorf("需要 --workspace-id 与 --site-id（或对应环境变量）")
+	}
+	return scope, nil
+}
+
+func intFlagEnv(args []string, flag, env string) int64 {
+	value, ok := flagValue(args, flag)
+	if !ok {
+		value = os.Getenv(env)
+	}
+	if value == "" {
+		return 0
+	}
+	parsed, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return -1
+	}
+	return parsed
+}
+
+type resultEnvelope struct {
+	Status   string          `json:"status"`
+	Data     json.RawMessage `json:"data,omitempty"`
+	Text     string          `json:"text,omitempty"`
+	Warnings []string        `json:"warnings,omitempty"`
+}
+
+func writeResult(args []string, stdout, stderr io.Writer, result contracts.Result) int {
+	envelope := resultEnvelope{
+		Status:   result.Status,
+		Data:     result.Data,
+		Text:     result.Text,
+		Warnings: result.Warnings,
+	}
+	if hasFlag(args, "--json") {
+		if err := encodeJSON(stdout, envelope); err != nil {
+			fmt.Fprintf(stderr, "json_encode_failed: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	fmt.Fprintf(stdout, "status: %s\n", envelope.Status)
+	for _, warning := range envelope.Warnings {
+		fmt.Fprintf(stdout, "warning: %s\n", warning)
+	}
+	if envelope.Text != "" {
+		fmt.Fprintln(stdout, envelope.Text)
+	}
+	if len(envelope.Data) > 0 {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(envelope.Data)
+	}
+	return 0
+}
+
+func writeResultError(args []string, stdout, stderr io.Writer, err error) int {
+	var apiErr *contracts.Error
+	if errors.As(err, &apiErr) {
+		return writeCLIError(args, stdout, stderr, strings.ToUpper(apiErr.Code), apiErr.Message, 3)
+	}
+	return writeCLIError(args, stdout, stderr, "REPORT_FAILED", err.Error(), 3)
 }
 
 func firstPositional(args []string) string {

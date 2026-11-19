@@ -11,6 +11,8 @@ import (
 
 	"mygo-seo/internal/app"
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/mcp"
+	"mygo-seo/internal/reports"
 	"mygo-seo/internal/store"
 	appui "mygo-seo/internal/ui"
 )
@@ -32,6 +34,8 @@ func main() {
 	}
 
 	dispatcher := app.New(registry, db)
+	// 报告经统一 Dispatcher；生产数据依赖尚未注入时显式 dependency_missing。
+	mcp.RegisterReportHandlers(dispatcher, reports.NewService(reports.DataDeps{}))
 	shell := appui.NewDesktopShell(appui.DesktopOptions{
 		Store:      db,
 		Dispatcher: dispatcher,

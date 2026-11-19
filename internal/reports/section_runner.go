@@ -71,7 +71,8 @@ func (s *SectionRunner) RunSection(ctx context.Context, scope contracts.Scope, s
 		return handler(ctx, scope, params)
 	}
 	if spec.ReportID != "" && s.main != nil {
-		return s.main.Run(ctx, scope, spec.ReportID, params)
+		// 主报告参数包含 section/detail 等外层字段；映射到报告前按报告 schema 过滤。
+		return s.main.Run(ctx, scope, spec.ReportID, reportParams(spec.ReportID, params))
 	}
 	return MissingDependency("section " + section + " 的原生实现")
 }
@@ -129,4 +130,33 @@ func (s *SectionRunner) RunMain(ctx context.Context, scope contracts.Scope, para
 func mustSite(params Params) string {
 	site, _ := params.String("site")
 	return site
+}
+
+// reportParams 只保留目标报告 schema 允许的字段，避免外层 section/detail 被拒绝。
+func reportParams(reportID string, raw json.RawMessage) json.RawMessage {
+	spec, ok := Get(reportID)
+	if !ok || len(raw) == 0 {
+		return raw
+	}
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(spec.InputSchema, &schema); err != nil || len(schema.Properties) == 0 {
+		return raw
+	}
+	var params map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &params); err != nil || params == nil {
+		return raw
+	}
+	filtered := make(map[string]json.RawMessage, len(params))
+	for key, value := range params {
+		if _, allowed := schema.Properties[key]; allowed {
+			filtered[key] = value
+		}
+	}
+	out, err := json.Marshal(filtered)
+	if err != nil {
+		return raw
+	}
+	return out
 }
