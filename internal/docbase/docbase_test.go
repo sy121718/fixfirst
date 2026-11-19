@@ -123,6 +123,25 @@ func TestIngestWithoutSourceKeepsBothDocuments(t *testing.T) {
 	}
 }
 
+// 仅填空白与手写时未填来源等价；相同标题或来源链接也不应合并正文。
+func TestHandwrittenBlankSourceDoesNotReplaceOriginal(t *testing.T) {
+	store, _ := openStore(t)
+	in := DocumentInput{Title: "现场笔记", Source: " \t ", SourceURL: "https://docs.example/guide", Content: "第一份手写资料"}
+	first, _, err := store.Ingest(t.Context(), "site-a", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Content = "第二份手写资料"
+	second, updated, err := store.Ingest(t.Context(), "site-a", in)
+	if err != nil || updated || second.ID == first.ID || second.VersionNo != 1 {
+		t.Fatalf("手写资料发生覆盖：first=%s second=%s updated=%t version=%d err=%v", first.ID, second.ID, updated, second.VersionNo, err)
+	}
+	original, ok, err := store.Get(t.Context(), first.ID)
+	if err != nil || !ok || original.VersionNo != 1 || original.SHA256 != first.SHA256 {
+		t.Fatalf("首篇手写资料未保持原版本：%+v %v", original, err)
+	}
+}
+
 func TestImportDirectory(t *testing.T) {
 	store, _ := openStore(t)
 	dir := t.TempDir()

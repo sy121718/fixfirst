@@ -381,6 +381,10 @@ func (s *Store) Ingest(ctx context.Context, siteKey string, input DocumentInput)
 		return Document{}, false, err
 	}
 	input.Title = strings.TrimSpace(input.Title)
+	// 手写资料没有版本匹配键；对真实文件路径则保留原值（包括合法空格）。
+	if strings.TrimSpace(input.Source) == "" {
+		input.Source = ""
+	}
 	input.Content = strings.TrimSpace(input.Content)
 	if input.Content == "" {
 		return Document{}, false, fmt.Errorf("文档内容不能为空")
