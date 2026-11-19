@@ -88,6 +88,49 @@ func TestReportSchemaCatalog(t *testing.T) {
 	}
 }
 
+// TestReportSectionsCatalog 冻结主报告 15 个 section 与托管 weekly-audit。
+func TestReportSectionsCatalog(t *testing.T) {
+	sections := reports.Sections()
+	if len(sections) != 15 {
+		t.Fatalf("主报告 section = %d，期望 15", len(sections))
+	}
+	if !equalStringSets(sectionIDs(sections), expectedSections) {
+		t.Fatalf("section 集合不符: %v", sectionIDs(sections))
+	}
+	for _, section := range sections {
+		if section.ID == "updates" {
+			t.Fatalf("过期 section 名称 updates 不应出现")
+		}
+		if section.Description == "" || section.SourceLocator == "" {
+			t.Errorf("%s 缺少说明或来源", section.ID)
+		}
+		if section.ReportID != "" {
+			if _, ok := reports.Get(section.ReportID); !ok {
+				t.Errorf("%s 映射到不存在的报告 %s", section.ID, section.ReportID)
+			}
+		}
+	}
+	googleUpdates, ok := reports.GetSection("google-updates")
+	if !ok || googleUpdates.ReportID != "update-correlation" {
+		t.Fatalf("google-updates 映射不符: %+v", googleUpdates)
+	}
+	if _, ok := reports.GetSection("updates"); ok {
+		t.Fatalf("不应接受 updates section")
+	}
+	hosted := reports.HostedSections()
+	if len(hosted) != 1 || hosted[0].ID != "weekly-audit" || !hosted[0].Hosted {
+		t.Fatalf("托管 section 不符: %+v", hosted)
+	}
+}
+
+func sectionIDs(sections []reports.SectionSpec) []string {
+	out := make([]string, 0, len(sections))
+	for _, section := range sections {
+		out = append(out, section.ID)
+	}
+	return out
+}
+
 func reportSpecIDs(specs []reports.ReportSpec) []string {
 	out := make([]string, 0, len(specs))
 	for _, spec := range specs {
