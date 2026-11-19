@@ -83,10 +83,17 @@ func (LiveSkillSource) ListSkills(context.Context) ([]Skill, LoadStatus, error) 
 			continue
 		}
 		sum := sha256.Sum256(data)
+		dependencies := []string(nil)
+		if deferredSkills[entry.Name()] {
+			dependencies = deferredDependency(entry.Name())
+		}
 		skills = append(skills, Skill{
 			Name: entry.Name(), Version: hex.EncodeToString(sum[:])[:8],
 			Enabled: !deferredSkills[entry.Name()], Scope: "本机",
-			IndexState: "native",
+			Description:  skillDescription(string(data)),
+			Path:         filepath.Join(root, entry.Name()),
+			Dependencies: dependencies,
+			IndexState:   "native",
 		})
 	}
 	sort.Slice(skills, func(i, j int) bool { return skills[i].Name < skills[j].Name })
@@ -94,6 +101,40 @@ func (LiveSkillSource) ListSkills(context.Context) ([]Skill, LoadStatus, error) 
 		return nil, StatusEmpty, nil
 	}
 	return skills, StatusReady, nil
+}
+
+// deferredDependency 返回被延后 Skill 缺少的凭据说明。
+func deferredDependency(name string) []string {
+	switch name {
+	case "semrush":
+		return []string{"Semrush 账号或 API 凭据"}
+	case "relay-image-generation":
+		return []string{"图片中继端点凭据"}
+	case "namecheap-dns", "alidns-dns":
+		return []string{"DNS 提供商凭据"}
+	}
+	return nil
+}
+
+// skillDescription 从 SKILL.md 提取首段说明，跳过 YAML frontmatter。
+func skillDescription(text string) string {
+	if strings.HasPrefix(strings.TrimSpace(text), "---") {
+		trimmed := strings.TrimSpace(text)
+		if end := strings.Index(trimmed[3:], "---"); end >= 0 {
+			text = trimmed[3+end+3:]
+		}
+	}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "```") {
+			continue
+		}
+		if len([]rune(line)) > 160 {
+			line = string([]rune(line)[:160]) + "…"
+		}
+		return line
+	}
+	return ""
 }
 
 // LiveSettingsSource 读取本机设置、OAuth 与连接状态。
@@ -122,10 +163,13 @@ func (LiveSettingsSource) LoadSettings(context.Context) (Settings, LoadStatus, e
 	if len(connections) > 0 {
 		provider = fmt.Sprintf("%d 个本地连接引用", len(connections))
 	}
+	bindings := map[string]string{}
+	_ = storeCfg.Load("ga4-bindings.json", &bindings)
 	return Settings{
 		Database: database, Model: "未配置", Provider: provider,
 		OAuth: oauthState, Browser: "HTTP 抓取（JS 渲染未启用）",
 		Budget: "未配置", Schedules: "无常驻服务", Notifications: "未配置",
 		Backup: "见运维文档", DataDeletion: "见运维文档",
+		ConfigRoot: storeCfg.Root, GA4Bindings: bindings,
 	}, StatusReady, nil
 }

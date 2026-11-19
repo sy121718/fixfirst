@@ -82,7 +82,7 @@ func renderTaskCenter(c *ui.Context, s *Shell) {
 	case s.currentSite == nil:
 		emptyState(c, t, StatusDependencyMissing, "先选择站点",
 			"任务按站点作用域加载；选择站点后才会显示任务、事件与证据。", func() {
-				if ui.Button(c, "去站点工作区").Clicked() {
+				if ui.Button(c, "去站点组合").Clicked() {
 					s.NavTo(PanelSites)
 				}
 			})

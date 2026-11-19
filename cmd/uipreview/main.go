@@ -12,8 +12,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/dashboard"
+	"mygo-seo/internal/memory"
 	"mygo-seo/internal/providers"
 	appui "mygo-seo/internal/ui"
 )
@@ -23,7 +25,8 @@ type fakes struct{}
 func (fakes) ListSites(context.Context) ([]appui.Site, appui.LoadStatus, error) {
 	return []appui.Site{
 		{ID: 1, WorkspaceID: 1, Key: "https://demo-a.example/", Domain: "https://demo-a.example/",
-			Label: "演示站点 A", Connection: "GSC · siteOwner", DataDate: "2026-11-17"},
+			Label: "演示站点 A", Connection: "GSC · siteOwner", DataDate: "2026-11-17",
+			GA4Property: "properties/123"},
 		{ID: 2, WorkspaceID: 1, Key: "https://demo-b.example/", Domain: "https://demo-b.example/",
 			Label: "演示站点 B", Connection: "GSC · siteFullUser", DataDate: "2026-11-17"},
 	}, appui.StatusReady, nil
@@ -32,9 +35,12 @@ func (fakes) ListSites(context.Context) ([]appui.Site, appui.LoadStatus, error) 
 func (fakes) ListSkills(context.Context) ([]appui.Skill, appui.LoadStatus, error) {
 	return []appui.Skill{
 		{Name: "seo", Version: "a1b2c3d4", Enabled: true, Scope: "本机", IndexState: "native"},
-		{Name: "on-page-audit", Version: "d4c3b2a1", Enabled: true, Scope: "本机", IndexState: "native"},
-		{Name: "geo-content-optimizer", Version: "0f1e2d3c", Enabled: true, Scope: "本机", IndexState: "native"},
-		{Name: "semrush", Version: "9a8b7c6d", Enabled: false, Scope: "本机", IndexState: "native"},
+		{Name: "on-page-seo-checker", Version: "d4c3b2a1", Enabled: true, Scope: "本机",
+			Description: "审计单个页面的标题、内容与索引证据。", IndexState: "native"},
+		{Name: "geo-content-optimizer", Version: "0f1e2d3c", Enabled: true, Scope: "本机",
+			Description: "把搜索与 AI 回答证据转成内容改进建议。", IndexState: "native"},
+		{Name: "semrush", Version: "9a8b7c6d", Enabled: false, Scope: "本机",
+			Dependencies: []string{"Semrush 账号或 API 凭据"}, IndexState: "native"},
 	}, appui.StatusReady, nil
 }
 
@@ -44,8 +50,97 @@ func (fakes) LoadSettings(context.Context) (appui.Settings, appui.LoadStatus, er
 		OAuth: "已登录 · demo@example.com", Browser: "HTTP 抓取（JS 渲染未启用）",
 		Budget: "未配置", Schedules: "无常驻服务", Notifications: "未配置",
 		Backup: "见运维文档", DataDeletion: "见运维文档",
+		ConfigRoot:  "~/.config/mygo-seo",
+		GA4Bindings: map[string]string{"https://demo-a.example/": "properties/123"},
 	}, appui.StatusReady, nil
 }
+
+type memoryFake struct{}
+
+func (memoryFake) Search(query string, limit int) []memory.Hit {
+	entries := []memory.Entry{
+		{Kind: "note", Title: "首页关键词结论", Text: "首页标题需要覆盖核心关键词，并补充从博客到产品页的内链。", Source: "本机笔记", CreatedAt: time.Date(2026, 11, 19, 9, 30, 0, 0, time.UTC)},
+		{Kind: "memory", Title: "任务记忆 · 每日搜索机会检查 · 演示站点 A", Text: "结果摘要：rows：3 条；报告状态：complete。", Source: "task:task-1", CreatedAt: time.Date(2026, 11, 19, 8, 30, 0, 0, time.UTC)},
+	}
+	hits := make([]memory.Hit, 0, len(entries))
+	for _, entry := range entries {
+		hits = append(hits, memory.Hit{Entry: entry, Snippet: entry.Text})
+	}
+	if limit > 0 && len(hits) > limit {
+		hits = hits[:limit]
+	}
+	return hits
+}
+
+func (memoryFake) Add(entry memory.Entry) (memory.Entry, bool, error) { return entry, true, nil }
+func (memoryFake) SyncTasks([]automation.Task) (int, error)           { return 0, nil }
+
+type automationFake struct{}
+
+func (automationFake) Presets() []automation.Workflow { return automation.Workflows() }
+
+func (automationFake) List() []automation.Task {
+	now := time.Date(2026, 11, 19, 10, 30, 0, 0, time.UTC)
+	result := contracts.Result{
+		Status: contracts.StatusComplete,
+		Data:   []byte(`{"rows":[{"query":"演示关键词 A","clicks":320,"impressions":5100}]}`),
+	}
+	return []automation.Task{
+		{
+			ID: "task-1", Title: "每日搜索机会检查", SiteLabel: "演示站点 A",
+			Workflow: "daily-opportunities", WorkflowTitle: "每日搜索机会检查",
+			Status: automation.StatusComplete, Trigger: automation.TriggerManual,
+			CreatedAt: now.Add(-2 * time.Hour), UpdatedAt: now.Add(-time.Hour),
+			Steps: []automation.Step{
+				{Title: "读取数据并运行报告", Status: automation.StatusComplete, Detail: "报告返回状态：complete"},
+				{Title: "整理证据与缺失状态", Status: automation.StatusComplete, Detail: "整理 2 条证据"},
+				{Title: "完成", Status: automation.StatusComplete, Detail: "任务完成"},
+			},
+			Evidence: []automation.Evidence{
+				{Label: "报告数据", Detail: "rows: 1 条搜索机会", At: now.Add(-time.Hour)},
+			},
+			Result: &result,
+		},
+		{
+			ID: "task-2", Title: "索引覆盖检查", SiteLabel: "演示站点 A",
+			Workflow: "index-health", WorkflowTitle: "索引覆盖检查",
+			Status: automation.StatusRunning, Trigger: automation.TriggerScheduled,
+			CreatedAt: now.Add(-30 * time.Minute), UpdatedAt: now.Add(-5 * time.Minute),
+			Steps: []automation.Step{
+				{Title: "读取数据并运行报告", Status: automation.StatusRunning, Detail: "正在调用统一 Dispatcher"},
+				{Title: "整理证据与缺失状态", Status: automation.StatusQueued},
+				{Title: "完成", Status: automation.StatusQueued},
+			},
+		},
+		{
+			ID: "task-3", Title: "内容衰减检查", SiteLabel: "演示站点 B",
+			Workflow: "content-decay", WorkflowTitle: "内容衰减检查",
+			Status: automation.StatusFailed, Trigger: automation.TriggerManual,
+			CreatedAt: now.Add(-26 * time.Hour), UpdatedAt: now.Add(-25 * time.Hour),
+			Error: "Search Console 返回 403",
+			Steps: []automation.Step{
+				{Title: "读取数据并运行报告", Status: automation.StatusFailed, Detail: "Search Console 返回 403"},
+				{Title: "整理证据与缺失状态", Status: automation.StatusQueued},
+				{Title: "完成", Status: automation.StatusQueued},
+			},
+		},
+	}
+}
+
+func (automationFake) Get(id string) (automation.Task, bool) {
+	for _, task := range (automationFake{}).List() {
+		if task.ID == id {
+			return task, true
+		}
+	}
+	return automation.Task{}, false
+}
+
+func (automationFake) Start(context.Context, appui.Site, string) (automation.Task, error) {
+	return automation.Task{}, nil
+}
+
+func (automationFake) SetOnChange(func()) {}
 
 type overviewFake struct{}
 
@@ -142,6 +237,25 @@ func main() {
 	shot := func(name string, view func(*ui.Context)) {
 		shotSize(name, view, 1180, 760)
 	}
+	shotClick := func(name string, view func(*ui.Context), text string) {
+		tester := ui.NewTester(view, 1180, 900)
+		time.Sleep(100 * time.Millisecond)
+		tester.Frame()
+		if err := tester.Click(text); err != nil {
+			fmt.Println("click", text, ":", err)
+		}
+		tester.Frame()
+		img := tester.Image()
+		file, err := os.Create("/tmp/" + name + ".png")
+		if err != nil {
+			panic(err)
+		}
+		defer file.Close()
+		if err := png.Encode(file, img); err != nil {
+			panic(err)
+		}
+		fmt.Println("/tmp/" + name + ".png")
+	}
 	shotDark := func(name string, view func(*ui.Context)) {
 		tester := ui.NewTesterWith(view, 1180, 760, ui.TesterOptions{Dark: true})
 		time.Sleep(100 * time.Millisecond)
@@ -160,6 +274,8 @@ func main() {
 
 	dep := appui.Deps{
 		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{}, Overview: overviewFake{},
+		Automation: automationFake{},
+		Memory:     memoryFake{},
 	}
 	shell := appui.NewShell(dep)
 	_ = shell.LoadSites(context.Background())
@@ -167,17 +283,30 @@ func main() {
 	shell.NavTo(appui.PanelOverview)
 	shot("preview-overview", shell.Render)
 	shotSize("preview-overview-tall", shell.Render, 1180, 2000)
+	shotSize("preview-overview-compact", shell.Render, 760, 1000)
+	shell.NavTo(appui.PanelAutomation)
+	shot("preview-automation", shell.Render)
+	shotSize("preview-automation-tall", shell.Render, 1180, 1600)
+	shotSize("preview-automation-compact", shell.Render, 760, 1200)
 	shell.NavTo(appui.PanelSites)
 	shot("preview-sites", shell.Render)
 	shell.NavTo(appui.PanelReports)
 	shot("preview-reports-catalog", shell.Render)
 	_ = shell.RunReportForCurrentSite(context.Background(), "quick-wins")
 	shot("preview-reports-result", shell.Render)
+	shell.NavTo(appui.PanelTools)
+	shot("preview-tools", shell.Render)
+	shell.NavTo(appui.PanelKnowledge)
+	shot("preview-knowledge", shell.Render)
 	shell.NavTo(appui.PanelSkills)
 	shot("preview-skills", shell.Render)
 	shotSize("preview-skills-wide", shell.Render, 1800, 1200)
 	shell.NavTo(appui.PanelSettings)
 	shot("preview-settings", shell.Render)
+	shotClick("preview-settings-account", shell.Render, "账号与授权")
+	shotClick("preview-settings-sources", shell.Render, "数据源")
+	shotClick("preview-settings-data", shell.Render, "数据与存储")
+	shotSize("preview-settings-compact", shell.Render, 760, 1000)
 
 	broken := appui.NewShell(appui.Deps{Sites: failingSites{}, Skills: fakes{}, Settings: fakes{}, Overview: overviewFake{}})
 	shot("preview-error", broken.Render)

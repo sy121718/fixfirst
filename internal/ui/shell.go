@@ -10,8 +10,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/dashboard"
+	"mygo-seo/internal/memory"
 	"mygo-seo/internal/reports"
 )
 
@@ -27,19 +29,39 @@ type JobEvent struct {
 // Deps 是桌面操作面的全部注入依赖。
 // 未注入的依赖在对应面板显示 dependency_missing，而不是伪造数据。
 type Deps struct {
-	Sites     SiteSource
-	Tasks     TaskSource
-	Events    EventSource
-	TaskCtl   TaskController
-	Reports   ReportRunner
-	Approvals ApprovalSource
-	Content   ContentSource
-	Skills    SkillSource
-	Knowledge KnowledgeSource
-	Settings  SettingsSource
-	Audit     AuditSource
-	AuthLogin AuthLoginSource
-	Overview  dashboard.Runner
+	Sites       SiteSource
+	Tasks       TaskSource
+	Events      EventSource
+	TaskCtl     TaskController
+	Reports     ReportRunner
+	Approvals   ApprovalSource
+	Content     ContentSource
+	Skills      SkillSource
+	Knowledge   KnowledgeSource
+	Settings    SettingsSource
+	Audit       AuditSource
+	AuthLogin   AuthLoginSource
+	Overview    dashboard.Runner
+	Automation  AutomationSource
+	Preferences PreferencesSource
+	Memory      MemorySource
+	SkillRunner automation.SkillRunner
+}
+
+// MemorySource 提供本地资料与任务记忆的关键词召回。
+type MemorySource interface {
+	Search(query string, limit int) []memory.Hit
+	Add(entry memory.Entry) (memory.Entry, bool, error)
+	SyncTasks(tasks []automation.Task) (int, error)
+}
+
+// AutomationSource 提供本地自动化任务与预设。
+type AutomationSource interface {
+	Presets() []automation.Workflow
+	List() []automation.Task
+	Get(id string) (automation.Task, bool)
+	Start(ctx context.Context, site Site, workflowID string) (automation.Task, error)
+	SetOnChange(fn func())
 }
 
 // AuthState 是桌面登录状态快照。
@@ -114,12 +136,31 @@ type Shell struct {
 	overviewToken     int
 	overviewDays      int
 	overviewGA4Choice string
+
+	automationFilter   int
+	selectedAutomation string
+	automationWired    bool
+
+	prefsLoaded    bool
+	systemCaptured bool
+	systemDark     bool
+	themeMode      string
+	defaultSiteKey string
+	settingsTab    string
+
+	memoryQuery        string
+	memoryTitle        string
+	memoryBody         string
+	memoryNotice       string
+	memoryComposerOpen bool
 }
 
 // 侧栏分区 ID，与 docs/01 §7 的桌面信息架构一致。
 const (
 	// PanelOverview 是首页总览。
 	PanelOverview = "overview"
+	// PanelAutomation 是自动化任务中心。
+	PanelAutomation = "automation"
 	// PanelSites 是站点工作区。
 	PanelSites = "sites"
 	// PanelTasks 是任务中心。
@@ -132,6 +173,8 @@ const (
 	PanelSkills = "skills"
 	// PanelKnowledge 是知识库。
 	PanelKnowledge = "knowledge"
+	// PanelTools 是 MCP 工具目录。
+	PanelTools = "tools"
 	// PanelApprovals 是审批。
 	PanelApprovals = "approvals"
 	// PanelSettings 是设置与操作审计。
@@ -164,6 +207,11 @@ func (s *Shell) Deps() Deps { return s.dep }
 
 // NavTo 切换当前分区；未知分区回退到站点工作区。
 func (s *Shell) NavTo(panel string) {
+	if panel == PanelTasks {
+		// 作业内核页面保留给高级诊断，不出现在主导航中。
+		s.panel = panel
+		return
+	}
 	for _, known := range Panels() {
 		if known.ID == panel {
 			s.panel = panel
@@ -238,7 +286,16 @@ func (s *Shell) applySites(ctx context.Context, sites []Site, status LoadStatus,
 		}
 	}
 	if s.currentSite == nil && len(s.sites) > 0 {
-		s.currentSite = &s.sites[0]
+		chosen := &s.sites[0]
+		if s.defaultSiteKey != "" {
+			for i := range s.sites {
+				if s.sites[i].Key == s.defaultSiteKey || s.sites[i].Domain == s.defaultSiteKey {
+					chosen = &s.sites[i]
+					break
+				}
+			}
+		}
+		s.currentSite = chosen
 		if s.dep.Tasks != nil {
 			_ = s.loadTasks(ctx)
 		}
@@ -489,43 +546,126 @@ func mustJSON(v any) json.RawMessage {
 func Panels() []struct{ ID, Label string } {
 	return []struct{ ID, Label string }{
 		{PanelOverview, "概览"},
-		{PanelSites, "站点工作区"},
-		{PanelTasks, "任务中心"},
+		{PanelSites, "站点组合"},
 		{PanelReports, "分析中心"},
+		{PanelAutomation, "自动化"},
 		{PanelContent, "内容 / GEO"},
-		{PanelSkills, "Skills"},
 		{PanelKnowledge, "知识库"},
+		{PanelSkills, "Skills"},
+		{PanelTools, "工具"},
 		{PanelApprovals, "审批"},
 		{PanelSettings, "设置 / 审计"},
+	}
+}
+
+// PanelGroup 是侧栏的一个分组。
+type PanelGroup struct {
+	Title string
+	Items []struct{ ID, Label string }
+}
+
+// PanelGroups 返回桌面侧栏的分组导航；作业内核等高级页面不在其中。
+func PanelGroups() []PanelGroup {
+	return []PanelGroup{
+		{Title: "运营", Items: []struct{ ID, Label string }{
+			{PanelOverview, "概览"},
+			{PanelSites, "站点组合"},
+			{PanelReports, "分析中心"},
+		}},
+		{Title: "自动化", Items: []struct{ ID, Label string }{
+			{PanelAutomation, "自动化"},
+			{PanelContent, "内容 / GEO"},
+		}},
+		{Title: "知识与能力", Items: []struct{ ID, Label string }{
+			{PanelKnowledge, "知识库"},
+			{PanelSkills, "Skills"},
+			{PanelTools, "工具"},
+		}},
+		{Title: "系统", Items: []struct{ ID, Label string }{
+			{PanelApprovals, "审批"},
+			{PanelSettings, "设置 / 审计"},
+		}},
 	}
 }
 
 // Render 绘制整个操作面：左侧全高 Sidebar，右侧标题栏与滚动内容区。
 // 布局遵循 MyGo 的 Row/Column 约束：Row 必须 Stretch，右列必须 Grow 且 MinWidth(0)。
 func (s *Shell) Render(c *ui.Context) {
-	t := applyAppleTheme(c)
+	s.ensurePreferences()
+	if !s.systemCaptured {
+		s.systemDark = c.Theme() != nil && c.Theme().Dark
+		s.systemCaptured = true
+	}
+	t := themeForMode(c, s.themeMode, s.systemDark)
 	s.drainSiteLoad()
 	if s.dep.Sites != nil && s.sitesStatus == "" {
 		// 首帧立即绘制，站点在后台读取；完成后请求重绘。
 		s.beginSiteLoad(c)
 	}
+	if compactLayout(c) {
+		ui.Column(c).Fill().Background(t.Background).Children(func() {
+			s.renderCompactNav(c, t)
+			s.renderMainColumn(c, t, true)
+		})
+		return
+	}
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(t.Background).Children(func() {
 		s.renderSidebar(c, t)
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			s.renderHeader(c, t)
-			// 站点与概览会把失败原因与重试操作放在内容区，避免重复横幅。
-			if s.errText != "" && s.panel != PanelSites && s.panel != PanelOverview {
-				s.renderErrorBanner(c, t)
+		s.renderMainColumn(c, t, false)
+	})
+}
+
+// renderMainColumn 绘制标题栏、全局提示与滚动内容。
+func (s *Shell) renderMainColumn(c *ui.Context, t *ui.Theme, compact bool) {
+	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+		s.renderHeader(c, t)
+		// 站点与概览会把失败原因与重试操作放在内容区，避免重复横幅。
+		if s.errText != "" && s.panel != PanelSites && s.panel != PanelOverview {
+			s.renderErrorBanner(c, t)
+		}
+		ui.Scroll(c).Grow(1).Children(func() {
+			// 宽屏下限制阅读宽度，避免表格与卡片被拉得过散。
+			content := ui.Column(c).FillWidth().Gap(22)
+			if compact {
+				content.Padding(12, 20, 24)
+			} else {
+				content.MaxWidth(1320).Margin(0, ui.Auto).Padding(16, 32, 32)
 			}
-			ui.Scroll(c).Grow(1).Children(func() {
-				// 宽屏下限制阅读宽度，避免表格与卡片被拉得过散。
-				ui.Column(c).FillWidth().MaxWidth(1320).Margin(0, ui.Auto).
-					Gap(22).Padding(16, 32, 32).Children(func() {
-					s.renderPanel(c)
-				})
-			})
+			content.Children(func() { s.renderPanel(c) })
 		})
 	})
+}
+
+// renderCompactNav 绘制网页/窄屏使用的顶部导航。
+func (s *Shell) renderCompactNav(c *ui.Context, t *ui.Theme) {
+	ui.Row(c).FillWidth().Padding(12, 14, 4).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Row(c).Size(24, 24).Radius(7).Gradient(ui.Hex("#0A84FF"), ui.Hex("#0057D9"), 145).
+			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Text(c, "S").FontSize(13).FontWeight(700).TextColor(ui.Hex("#FFFFFF"))
+		})
+		ui.Text(c, "MyGo SEO").FontSize(14).FontWeight(600)
+		ui.Spacer(c)
+		if s.currentSite != nil {
+			ui.Text(c, s.currentSite.Label).FontSize(11).TextColor(t.TextMuted).SingleLine()
+		}
+	})
+	ui.ScrollHorizontal(c).FillWidth().Children(func() {
+		ui.Row(c).Padding(4, 14, 10).Gap(6).Children(func() {
+			for _, panel := range Panels() {
+				panel := panel
+				button := ui.Button(c, panel.Label).Padding(4, 10).Radius(8)
+				if s.panel == panel.ID {
+					button.Background(t.Accent.Alpha(0.12)).TextColor(t.Accent)
+				} else {
+					button.Background(ui.Transparent).TextColor(t.TextMuted)
+				}
+				if button.Clicked() {
+					s.panel = panel.ID
+				}
+			}
+		})
+	})
+	ui.Divider(c)
 }
 
 // renderSidebar 绘制品牌、分区导航与底部状态。
@@ -543,11 +683,13 @@ func (s *Shell) renderSidebar(c *ui.Context, t *ui.Theme) {
 			})
 		})
 		ui.Sidebar(c, &s.panel, func() {
-			ui.SidebarSection(c, "工作台", nil, func() {
-				for _, panel := range Panels() {
-					ui.SidebarItem(c, panel.ID, panelIcon(panel.ID), panel.Label)
-				}
-			})
+			for _, group := range PanelGroups() {
+				ui.SidebarSection(c, group.Title, nil, func() {
+					for _, panel := range group.Items {
+						ui.SidebarItem(c, panel.ID, panelIcon(panel.ID), panel.Label)
+					}
+				})
+			}
 		}).Grow(1).Background(sidebarColor(t)).Label("工作台分区")
 		ui.Divider(c)
 		ui.Column(c).Gap(5).Padding(14, 16).Children(func() {
@@ -567,6 +709,8 @@ func (s *Shell) renderSidebar(c *ui.Context, t *ui.Theme) {
 // renderPanel 只绘制当前选中的分区。
 func (s *Shell) renderPanel(c *ui.Context) {
 	switch s.panel {
+	case PanelAutomation:
+		renderAutomation(c, s)
 	case PanelTasks:
 		renderTaskCenter(c, s)
 	case PanelReports:
@@ -577,6 +721,8 @@ func (s *Shell) renderPanel(c *ui.Context) {
 		renderSkillsCenter(c, s)
 	case PanelKnowledge:
 		renderKnowledgeCenter(c, s)
+	case PanelTools:
+		renderToolsCenter(c, s)
 	case PanelApprovals:
 		renderApprovals(c, s)
 	case PanelSettings:
@@ -606,6 +752,8 @@ func panelHint(panel string) string {
 		return "Google Search Console 属性与连接状态"
 	case PanelOverview:
 		return "搜索表现与站点流量总览"
+	case PanelAutomation:
+		return "自动运行 SEO 工作流，记录步骤、证据与结果"
 	case PanelTasks:
 		return "按站点作用域执行的任务、事件与证据"
 	case PanelReports:
@@ -615,7 +763,9 @@ func panelHint(panel string) string {
 	case PanelSkills:
 		return "本机可执行的 Skill 包"
 	case PanelKnowledge:
-		return "可检索的资料与引用"
+		return "资料、笔记与任务记忆的本地召回"
+	case PanelTools:
+		return "15 个标准 MCP 工具与作用域"
 	case PanelApprovals:
 		return "写操作前的精确差异确认"
 	case PanelSettings:
@@ -627,10 +777,15 @@ func panelHint(panel string) string {
 
 // renderHeader 绘制大标题、当前站点切换与刷新入口。
 func (s *Shell) renderHeader(c *ui.Context, t *ui.Theme) {
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(16).Padding(24, 32, 12).
+	padding := float32(32)
+	titleSize := float32(26)
+	if compactLayout(c) {
+		padding, titleSize = 20, 22
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(16).Padding(24, padding, 12).
 		Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, panelLabel(s.panel)).FontSize(26).FontWeight(600)
+				ui.Text(c, panelLabel(s.panel)).FontSize(titleSize).FontWeight(600)
 				if hint := panelHint(s.panel); hint != "" {
 					ui.Text(c, hint).FontSize(12).TextColor(t.TextMuted)
 				}
@@ -670,7 +825,11 @@ func (s *Shell) renderErrorBanner(c *ui.Context, t *ui.Theme) {
 	if strings.Contains(title, "授权") {
 		color = t.Danger
 	}
-	ui.Column(c).FillWidth().Padding(0, 32, 12).Children(func() {
+	bannerPad := float32(32)
+	if compactLayout(c) {
+		bannerPad = 20
+	}
+	ui.Column(c).FillWidth().Padding(0, bannerPad, 12).Children(func() {
 		ui.Column(c).FillWidth().Gap(6).Padding(12, 16).Radius(12).
 			Background(color.Alpha(0.10)).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {

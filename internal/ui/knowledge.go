@@ -28,11 +28,15 @@ type Citation struct {
 
 // renderKnowledgeCenter 绘制知识库检索结果：条目原文与引用。
 func renderKnowledgeCenter(c *ui.Context, s *Shell) {
+	if s.dep.Memory != nil {
+		renderMemoryCenter(c, s)
+		return
+	}
 	t := c.Theme()
 	if s.currentSite == nil {
 		emptyState(c, t, StatusDependencyMissing, "先选择站点",
 			"知识库按站点作用域检索。", func() {
-				if ui.Button(c, "去站点工作区").Clicked() {
+				if ui.Button(c, "去站点组合").Clicked() {
 					s.NavTo(PanelSites)
 				}
 			})

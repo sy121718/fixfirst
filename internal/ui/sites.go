@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
 )
 
@@ -19,6 +20,7 @@ type Site struct {
 	Label          string
 	Connection     string
 	DataDate       string
+	GA4Property    string
 	MissingSources []string
 }
 
@@ -96,6 +98,7 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 		return
 	}
 
+	renderSitePortfolioStats(c, s, t, view)
 	if current := view.Site; current != nil {
 		uiCard(c, t, func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
@@ -104,11 +107,21 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 					ui.Text(c, current.Label).FontSize(26).FontWeight(600)
 					ui.Text(c, current.Domain).FontSize(13).TextColor(t.TextMuted)
 				})
-				tintedBadge(c, "GSC 已连接", t.Success)
+				ui.Row(c).Gap(6).Children(func() {
+					tintedBadge(c, "GSC 已连接", t.Success)
+					if current.GA4Property != "" {
+						tintedBadge(c, "GA4 已绑定", t.Accent)
+					}
+				})
 			})
 			ui.Divider(c)
 			metaRow(c, t, "权限", orUnknown(current.Connection), ui.Color{})
 			metaRow(c, t, "数据日期", orUnknown(current.DataDate), ui.Color{})
+			if current.GA4Property != "" {
+				metaRow(c, t, "GA4 属性", current.GA4Property, ui.Color{})
+			} else {
+				metaRow(c, t, "GA4 属性", "未手动绑定（首页自动匹配）", ui.Color{})
+			}
 			if len(current.MissingSources) == 0 {
 				metaRow(c, t, "数据来源", "Search Console 已接入，未发现缺失来源", ui.Color{})
 			} else {
@@ -148,6 +161,14 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 						ui.Text(c, site.Domain).FontSize(12).TextColor(t.TextMuted).SingleLine()
 					})
 					ui.Text(c, orUnknown(site.Connection)).FontSize(12).TextColor(t.TextMuted)
+					if site.GA4Property != "" {
+						tintedBadge(c, "GA4", t.Accent)
+					} else {
+						tintedBadge(c, "GA4 未绑定", t.TextMuted)
+					}
+					if task, ok := latestSiteTask(s, site.Key); ok {
+						tintedBadge(c, automationStatusLabel(task.Status), automationStatusColor(t, task.Status))
+					}
 					if isCurrent {
 						ui.Text(c, "已选择").FontSize(12).TextColor(t.TextMuted)
 					} else if ui.Button(c, "切换").Clicked() {
@@ -187,4 +208,41 @@ func orUnknown(value string) string {
 		return "未采集"
 	}
 	return value
+}
+
+// renderSitePortfolioStats 绘制多站点组合摘要。
+func renderSitePortfolioStats(c *ui.Context, s *Shell, t *ui.Theme, view *ViewState) {
+	ga4Bound := 0
+	for _, site := range view.Sites {
+		if site.GA4Property != "" {
+			ga4Bound++
+		}
+	}
+	running := 0
+	if s.dep.Automation != nil {
+		for _, task := range s.dep.Automation.List() {
+			if task.Status == automation.StatusQueued || task.Status == automation.StatusRunning {
+				running++
+			}
+		}
+	}
+	ui.Grid(c).Columns(gridColumns(c, 4)).Gap(12).Children(func() {
+		automationStat(c, t, "站点", len(view.Sites), t.Accent)
+		automationStat(c, t, "GSC 已连接", len(view.Sites), t.Success)
+		automationStat(c, t, "GA4 已绑定", ga4Bound, t.Accent)
+		automationStat(c, t, "运行中任务", running, t.Warning)
+	})
+}
+
+// latestSiteTask 返回站点最近一条自动化任务。
+func latestSiteTask(s *Shell, siteKey string) (automation.Task, bool) {
+	if s.dep.Automation == nil {
+		return automation.Task{}, false
+	}
+	for _, task := range s.dep.Automation.List() {
+		if task.SiteKey == siteKey {
+			return task, true
+		}
+	}
+	return automation.Task{}, false
 }

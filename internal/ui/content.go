@@ -29,7 +29,7 @@ func renderContentCenter(c *ui.Context, s *Shell) {
 	if s.currentSite == nil {
 		emptyState(c, t, StatusDependencyMissing, "先选择站点",
 			"内容工作项按站点作用域管理。", func() {
-				if ui.Button(c, "去站点工作区").Clicked() {
+				if ui.Button(c, "去站点组合").Clicked() {
 					s.NavTo(PanelSites)
 				}
 			})

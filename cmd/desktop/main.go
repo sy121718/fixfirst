@@ -42,10 +42,11 @@ func main() {
 		Store:      db,
 		Dispatcher: dispatcher,
 		Deps: appui.Deps{
-			Sites:    appui.LiveSiteSource{},
-			Skills:   appui.LiveSkillSource{},
-			Settings: appui.LiveSettingsSource{},
-			Overview: &appui.LiveOverviewRunner{},
+			Sites:       appui.LiveSiteSource{},
+			Skills:      appui.LiveSkillSource{},
+			Settings:    appui.LiveSettingsSource{},
+			Overview:    &appui.LiveOverviewRunner{},
+			SkillRunner: appui.NewLiveSkillRunner(reportService),
 		},
 	})
 

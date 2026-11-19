@@ -102,3 +102,22 @@ func shortError(raw string, limit int) string {
 	}
 	return b.String() + "…"
 }
+
+// compactLayout 在窄窗口或网页端启用单列布局。
+func compactLayout(c *ui.Context) bool {
+	width, _ := c.Size()
+	return width < 900
+}
+
+// gridColumns 按可用宽度限制网格列数。
+func gridColumns(c *ui.Context, wide int) int {
+	width, _ := c.Size()
+	switch {
+	case width < 700:
+		return 1
+	case width < 1000 && wide > 2:
+		return 2
+	default:
+		return wide
+	}
+}

@@ -14,8 +14,29 @@ type Skill struct {
 	Version      string
 	Enabled      bool
 	Scope        string
+	Description  string
+	Path         string
 	Dependencies []string
 	IndexState   string
+}
+
+// skillWorkflowNotes 是文档中冻结的原生流程链，只作说明，不代表本机一定能执行。
+var skillWorkflowNotes = map[string]string{
+	"seo":                   "skill.seo",
+	"seo-daily-monitoring":  "quick-wins → index-coverage → search-performance-overview → refresh-priorities",
+	"seo-site-onboarding":   "setup-check → index-coverage → search-performance-overview",
+	"wp-gsc-seo":            "content-optimization → skill.wp-gsc-seo",
+	"content-writer":        "run 初始化 → 写作 → 确定性校验",
+	"content-auditor":       "独立审计 → editorial-review.json",
+	"keyword-research":      "keyword_metrics → skill.keyword-research",
+	"serp-analysis":         "serp → skill.serp-analysis",
+	"competitor-analysis":   "competitors → skill.competitor-analysis",
+	"content-gap-analysis":  "serp_overlap → skill.content-gap-analysis",
+	"on-page-seo-checker":   "audit-page → page-opportunities → skill.on-page-seo-checker",
+	"geo":                   "ai_answers → mentions → 周汇总与跨周趋势",
+	"geo-content-optimizer": "content-optimization → ai_answers → skill.geo-content-optimizer",
+	"pagespeed-audit":       "performance-audit → skill.pagespeed-audit",
+	"avoid-ai-writing":      "本地模式检测与评分",
 }
 
 // renderSkillsCenter 绘制 Skills 面板：启用数、版本、范围与索引状态。
@@ -58,7 +79,7 @@ func renderSkillsCenter(c *ui.Context, s *Shell) {
 	})
 	ui.Textf(c, "%d 个包 · %d 已启用 · %d 停用", len(skills), enabled, len(skills)-enabled).
 		FontSize(12).TextColor(t.TextMuted)
-	ui.Grid(c).Columns(2).Gap(10).Children(func() {
+	ui.Grid(c).Columns(gridColumns(c, 2)).Gap(10).Children(func() {
 		for _, skill := range sorted {
 			renderSkillCard(c, t, skill)
 		}
@@ -79,6 +100,12 @@ func renderSkillCard(c *ui.Context, t *ui.Theme, skill Skill) {
 		})
 		ui.Text(c, orUnknown(skill.Version)+" · "+orUnknown(skill.Scope)).
 			FontSize(11).TextColor(t.TextMuted)
+		if skill.Description != "" {
+			ui.Text(c, skill.Description).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
+		}
+		if flow := skillWorkflowNotes[skill.Name]; flow != "" {
+			ui.Text(c, "流程："+flow).FontSize(10).TextColor(t.TextMuted).MaxLines(2)
+		}
 		ui.Text(c, "索引："+orUnknown(skill.IndexState)).FontSize(11).TextColor(t.TextMuted)
 		if len(skill.Dependencies) > 0 {
 			ui.Text(c, "依赖："+joinStrings(skill.Dependencies, ", ")).

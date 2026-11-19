@@ -46,7 +46,7 @@ func renderOverview(c *ui.Context, s *Shell) {
 		}
 		emptyState(c, t, StatusDependencyMissing, "先选择一个站点",
 			"首页会展示该站点的搜索表现与 GA4 流量。", func() {
-				if ui.Button(c, "去站点工作区").Clicked() {
+				if ui.Button(c, "去站点组合").Clicked() {
 					s.NavTo(PanelSites)
 				}
 			})
@@ -123,7 +123,7 @@ func renderOverview(c *ui.Context, s *Shell) {
 
 // renderSearchMetrics 绘制 GSC 风格的四张指标卡。
 func renderSearchMetrics(c *ui.Context, t *ui.Theme, overview dashboard.Overview) {
-	ui.Grid(c).Columns(4).Gap(12).Children(func() {
+	ui.Grid(c).Columns(gridColumns(c, 4)).Gap(12).Children(func() {
 		overviewMetric(c, t, "点击次数", formatCount(overview.Search.Clicks),
 			metricDelta(overview.Search.Clicks, overview.Previous.Clicks, false, t))
 		overviewMetric(c, t, "展示次数", formatCount(overview.Search.Impressions),
@@ -178,7 +178,7 @@ func metricDelta(current, previous float64, lowerIsBetter bool, t *ui.Theme) del
 
 // renderSearchCharts 绘制点击与展示趋势。
 func renderSearchCharts(c *ui.Context, t *ui.Theme, overview dashboard.Overview) {
-	ui.Grid(c).Columns(2).Gap(12).Children(func() {
+	ui.Grid(c).Columns(gridColumns(c, 2)).Gap(12).Children(func() {
 		uiCard(c, t, func() {
 			renderTrendChart(c, t, "点击次数趋势", overview.Daily,
 				func(point dashboard.DayPoint) float64 { return point.Clicks },
@@ -290,7 +290,7 @@ func renderGA4Section(c *ui.Context, s *Shell, t *ui.Theme, overview dashboard.O
 
 	uiCard(c, t, func() {
 		sectionHeading(c, t, "Google Analytics 4", ga4.PropertyName)
-		ui.Grid(c).Columns(4).Gap(12).Children(func() {
+		ui.Grid(c).Columns(gridColumns(c, 4)).Gap(12).Children(func() {
 			overviewMetricPlain(c, t, "会话", formatCount(ga4.Sessions),
 				metricDelta(ga4.Sessions, ga4.PrevSessions, false, t))
 			overviewMetricPlain(c, t, "活跃用户", formatCount(ga4.Users),
@@ -329,7 +329,7 @@ func overviewMetricPlain(c *ui.Context, t *ui.Theme, label, value string, delta 
 
 // renderSearchTables 绘制热门查询与热门页面。
 func renderSearchTables(c *ui.Context, t *ui.Theme, overview dashboard.Overview) {
-	ui.Grid(c).Columns(2).Gap(12).Children(func() {
+	ui.Grid(c).Columns(gridColumns(c, 2)).Gap(12).Children(func() {
 		queryRows := make([][]string, 0, len(overview.Queries))
 		for _, row := range overview.Queries {
 			queryRows = append(queryRows, []string{

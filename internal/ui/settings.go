@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"mygo-seo/internal/automation"
 )
 
 // Settings 是设置面板的只读快照。
@@ -22,6 +24,8 @@ type Settings struct {
 	Notifications string
 	Backup        string
 	DataDeletion  string
+	ConfigRoot    string
+	GA4Bindings   map[string]string
 }
 
 // AuditEntry 是一条操作审计记录。
@@ -111,7 +115,7 @@ func renderApprovals(c *ui.Context, s *Shell) {
 	if s.currentSite == nil {
 		emptyState(c, t, StatusDependencyMissing, "先选择站点",
 			"审批按站点作用域绑定对象与字段。", func() {
-				if ui.Button(c, "去站点工作区").Clicked() {
+				if ui.Button(c, "去站点组合").Clicked() {
 					s.NavTo(PanelSites)
 				}
 			})
@@ -189,26 +193,191 @@ func renderApprovalDiff(c *ui.Context, t *ui.Theme, s *Shell, approval Approval)
 	})
 }
 
-// renderSettingsCenter 绘制账号、运行环境、数据合规与操作审计。
+// settingsTabs 是设置页的分区。
+var settingsTabs = []struct{ ID, Label string }{
+	{"general", "常规"},
+	{"account", "账号与授权"},
+	{"sources", "数据源"},
+	{"automation", "自动化"},
+	{"data", "数据与存储"},
+	{"advanced", "高级与审计"},
+}
+
+// renderSettingsCenter 绘制分区设置页。
 func renderSettingsCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
-	var settings Settings
 	if s.dep.Settings == nil {
 		emptyState(c, t, StatusDependencyMissing, "设置来源未接入", "无法读取账号与运行环境状态。", nil)
-	} else {
-		loaded, status, err := s.dep.Settings.LoadSettings(context.Background())
-		status = normalizeStatus(status, err, 1)
-		switch status {
-		case StatusError:
-			emptyState(c, t, status, "设置读取失败", errText(err), nil)
-		case StatusDependencyMissing:
-			emptyState(c, t, status, "设置依赖缺失", "账号或运行环境尚未配置。", nil)
-		default:
-			settings = loaded
-		}
+		return
 	}
+	settings, status, err := s.dep.Settings.LoadSettings(context.Background())
+	status = normalizeStatus(status, err, 1)
+	switch status {
+	case StatusError:
+		emptyState(c, t, status, "设置读取失败", errText(err), nil)
+		return
+	case StatusDependencyMissing:
+		emptyState(c, t, status, "设置依赖缺失", "账号或运行环境尚未配置。", nil)
+		return
+	}
+	if s.settingsTab == "" {
+		s.settingsTab = "general"
+	}
+	if compactLayout(c) {
+		renderSettingsTabsCompact(c, s, t)
+		ui.Column(c).FillWidth().Gap(18).Children(func() {
+			renderSettingsSection(c, s, t, settings)
+		})
+		return
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(16).Children(func() {
+		ui.Column(c).Width(190).Shrink(0).Children(func() {
+			side := ui.Sidebar(c, &s.settingsTab, func() {
+				for _, tab := range settingsTabs {
+					ui.SidebarItem(c, tab.ID, settingsTabIcon(tab.ID), tab.Label)
+				}
+			}).Grow(1).Background(cardColor(t)).Radius(10).Label("设置分区")
+			side.Border(1, hairlineColor(t).Alpha(0.55))
+		})
+		ui.Column(c).Grow(1).MinWidth(0).Gap(18).Children(func() {
+			renderSettingsSection(c, s, t, settings)
+		})
+	})
+}
 
-	sectionHeading(c, t, "账号", "Google Search Console 与 GA4 共用同一次授权")
+// renderSettingsSection 绘制当前设置分区。
+func renderSettingsSection(c *ui.Context, s *Shell, t *ui.Theme, settings Settings) {
+	switch s.settingsTab {
+	case "account":
+		renderSettingsAccount(c, s, t, settings)
+	case "sources":
+		renderSettingsSources(c, s, t, settings)
+	case "automation":
+		renderSettingsAutomation(c, s, t, settings)
+	case "data":
+		renderSettingsData(c, s, t, settings)
+	case "advanced":
+		renderSettingsAdvanced(c, s, t, settings)
+	default:
+		renderSettingsGeneral(c, s, t)
+	}
+}
+
+// renderSettingsTabsCompact 用横向滚动标签代替窄屏下的二级侧栏。
+func renderSettingsTabsCompact(c *ui.Context, s *Shell, t *ui.Theme) {
+	ui.ScrollHorizontal(c).FillWidth().Children(func() {
+		ui.Row(c).Gap(6).Children(func() {
+			for _, tab := range settingsTabs {
+				tab := tab
+				button := ui.Button(c, tab.Label).Padding(4, 10).Radius(8)
+				if s.settingsTab == tab.ID {
+					button.Background(t.Accent.Alpha(0.12)).TextColor(t.Accent)
+				} else {
+					button.Background(ui.Transparent).TextColor(t.TextMuted)
+				}
+				if button.Clicked() {
+					s.settingsTab = tab.ID
+				}
+			}
+		})
+	})
+}
+
+// settingsTabIcon 返回设置分区的图标。
+func settingsTabIcon(id string) *ui.SVG {
+	switch id {
+	case "account":
+		return iconApprovals
+	case "sources":
+		return iconGlobe
+	case "automation":
+		return iconTasks
+	case "data":
+		return iconKnowledge
+	case "advanced":
+		return iconReports
+	default:
+		return iconSettings
+	}
+}
+
+// renderSettingsGeneral 绘制外观与默认行为。
+func renderSettingsGeneral(c *ui.Context, s *Shell, t *ui.Theme) {
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "外观", "跟随系统或固定主题")
+		choice := 0
+		switch s.themeMode {
+		case "light":
+			choice = 1
+		case "dark":
+			choice = 2
+		}
+		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Text(c, "主题").FontSize(13).Width(90)
+			if ui.Segmented(c, &choice, "跟随系统", "浅色", "深色").Label("主题").Changed() {
+				switch choice {
+				case 1:
+					s.setThemeMode("light")
+				case 2:
+					s.setThemeMode("dark")
+				default:
+					s.setThemeMode("system")
+				}
+			}
+		})
+	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "启动默认值", "下次打开工作台时生效")
+		if len(s.sites) == 0 {
+			renderStatus(c, t, StatusDependencyMissing, "尚未读取站点，默认站点暂不可选")
+		} else {
+			labels := make([]string, 0, len(s.sites))
+			for _, site := range s.sites {
+				labels = append(labels, site.Label)
+			}
+			current := labels[0]
+			for _, site := range s.sites {
+				if site.Key == s.defaultSiteKey {
+					current = site.Label
+				}
+			}
+			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+				ui.Text(c, "默认站点").FontSize(13).Width(90)
+				if ui.Select(c, &current, labels).Width(260).Label("默认站点").Changed() {
+					for _, site := range s.sites {
+						if site.Label == current {
+							s.setDefaultSite(site.Key)
+							break
+						}
+					}
+				}
+			})
+		}
+		choice := 1
+		for i, days := range overviewDayOptions {
+			if days == s.overviewDays {
+				choice = i
+			}
+		}
+		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Text(c, "日期范围").FontSize(13).Width(90)
+			if ui.Segmented(c, &choice, "7 天", "28 天", "90 天").Label("默认日期范围").Changed() {
+				s.setDefaultOverviewDays(c, overviewDayOptions[choice])
+			}
+		})
+	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "口径", "")
+		metaRow(c, t, "时区", "Search Console 默认时区（America/Los_Angeles）", ui.Color{})
+		metaRow(c, t, "点击率", "点击次数 ÷ 展示次数", ui.Color{})
+		metaRow(c, t, "平均排名", "按展示次数加权的平均排名", ui.Color{})
+		ui.Text(c, "首页把 Search Console 的自然搜索与 GA4 的全部渠道并列展示；两者口径不同，不直接相加。").
+			FontSize(11).TextColor(t.TextMuted)
+	})
+}
+
+// renderSettingsAccount 绘制 Google 授权与 GA4 绑定。
+func renderSettingsAccount(c *ui.Context, s *Shell, t *ui.Theme, settings Settings) {
 	uiCard(c, t, func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
@@ -221,6 +390,8 @@ func renderSettingsCenter(c *ui.Context, s *Shell) {
 				tintedBadge(c, "未授权", t.Warning)
 			}
 		})
+		ui.Text(c, "Search Console 与 GA4 共用同一次只读授权；令牌只保存在本机 0600 文件中。").
+			FontSize(12).TextColor(t.TextMuted)
 		if s.dep.AuthLogin != nil {
 			state := s.AuthStateView()
 			label := "登录 Google"
@@ -238,10 +409,60 @@ func renderSettingsCenter(c *ui.Context, s *Shell) {
 			s.renderLoginStatus(c, t)
 		}
 	})
-
-	sectionHeading(c, t, "运行环境", "本机配置")
 	uiCard(c, t, func() {
-		ui.Grid(c).Columns(2).GapX(24).GapY(10).Children(func() {
+		sectionHeading(c, t, "GA4 属性绑定", fmt.Sprintf("%d 个", len(settings.GA4Bindings)))
+		if len(settings.GA4Bindings) == 0 {
+			ui.Text(c, "还没有手动绑定。首页会先按域名自动匹配；匹配不唯一时可在概览页选择。").
+				FontSize(12).TextColor(t.TextMuted)
+		} else {
+			for key, property := range settings.GA4Bindings {
+				label := key
+				for _, site := range s.sites {
+					if site.Key == key {
+						label = site.Label
+						break
+					}
+				}
+				metaRow(c, t, label, property, ui.Color{})
+			}
+		}
+		ui.Row(c).Gap(8).Children(func() {
+			if ui.Button(c, "打开概览").Clicked() {
+				s.NavTo(PanelOverview)
+			}
+		})
+	})
+}
+
+// renderSettingsSources 绘制数据源与运行环境。
+func renderSettingsSources(c *ui.Context, s *Shell, t *ui.Theme, settings Settings) {
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "Search Console", fmt.Sprintf("%d 个属性", len(s.sites)))
+		if s.currentSite != nil {
+			metaRow(c, t, "当前属性", s.currentSite.Domain, ui.Color{})
+			metaRow(c, t, "权限", orUnknown(s.currentSite.Connection), ui.Color{})
+		}
+		ui.Row(c).Gap(8).Children(func() {
+			if ui.Button(c, "刷新站点").Clicked() {
+				s.beginSiteLoad(c)
+			}
+			if ui.Button(c, "站点组合").Clicked() {
+				s.NavTo(PanelSites)
+			}
+		})
+	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "Google Analytics 4", "首页自动匹配或手动绑定")
+		if overview, _, _ := s.overviewSnapshot(); overview != nil && overview.GA4.Connected {
+			metaRow(c, t, "属性", overview.GA4.PropertyName, ui.Color{})
+			metaRow(c, t, "口径", "全部渠道", ui.Color{})
+		} else {
+			renderStatus(c, t, StatusDependencyMissing, "进入概览后读取，或尚未绑定")
+		}
+	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "运行环境", "本机配置")
+		ui.Grid(c).Columns(gridColumns(c, 2)).GapX(24).GapY(10).Children(func() {
 			metaRow(c, t, "数据库", orUnknown(settings.Database), ui.Color{})
 			metaRow(c, t, "浏览器", orUnknown(settings.Browser), ui.Color{})
 			metaRow(c, t, "模型", orUnknown(settings.Model), ui.Color{})
@@ -251,13 +472,83 @@ func renderSettingsCenter(c *ui.Context, s *Shell) {
 			metaRow(c, t, "通知", orUnknown(settings.Notifications), ui.Color{})
 		})
 	})
+}
 
-	sectionHeading(c, t, "数据与合规", "")
+// renderSettingsAutomation 绘制自动化执行器状态。
+func renderSettingsAutomation(c *ui.Context, s *Shell, t *ui.Theme, settings Settings) {
+	running, complete, failed := 0, 0, 0
+	if s.dep.Automation != nil {
+		for _, task := range s.dep.Automation.List() {
+			switch task.Status {
+			case automation.StatusQueued, automation.StatusRunning:
+				running++
+			case automation.StatusComplete:
+				complete++
+			case automation.StatusFailed:
+				failed++
+			}
+		}
+	}
+	ui.Grid(c).Columns(gridColumns(c, 3)).Gap(12).Children(func() {
+		automationStat(c, t, "运行中", running, t.Accent)
+		automationStat(c, t, "已完成", complete, t.Success)
+		automationStat(c, t, "失败", failed, t.Danger)
+	})
 	uiCard(c, t, func() {
+		sectionHeading(c, t, "执行器", orUnknown(settings.Schedules))
+		ui.Text(c, "桌面内任务会立即执行并保存在本机；关闭桌面后不会继续。需要离开桌面仍运行，需配置常驻服务。").
+			FontSize(12).TextColor(t.TextMuted)
+		metaRow(c, t, "预算", orUnknown(settings.Budget), ui.Color{})
+		metaRow(c, t, "通知", orUnknown(settings.Notifications), ui.Color{})
+		ui.Row(c).Gap(8).Children(func() {
+			if ui.PrimaryButton(c, "打开自动化").Clicked() {
+				s.NavTo(PanelAutomation)
+			}
+		})
+	})
+}
+
+// renderSettingsData 绘制本机存储与数据合规。
+func renderSettingsData(c *ui.Context, s *Shell, t *ui.Theme, settings Settings) {
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "本机存储", "不会上传到第三方")
+		metaRow(c, t, "配置目录", orUnknown(settings.ConfigRoot), ui.Color{})
+		metaRow(c, t, "偏好", "workspace-prefs.json", ui.Color{})
+		metaRow(c, t, "任务", "automation-tasks.json", ui.Color{})
+		metaRow(c, t, "GA4 绑定", "ga4-bindings.json", ui.Color{})
+		metaRow(c, t, "令牌", "tokens.json（0600，不包含 OAuth secret）", ui.Color{})
+	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "备份与删除", "遵循运维文档")
 		metaRow(c, t, "备份", orUnknown(settings.Backup), ui.Color{})
 		metaRow(c, t, "数据删除", orUnknown(settings.DataDeletion), ui.Color{})
+		ui.Text(c, "删除本机配置会同时移除账号令牌、偏好与本地任务；站点数据仍保留在 Google 侧。").
+			FontSize(11).TextColor(t.TextMuted)
 	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "隐私", "")
+		ui.Text(c, "应用不发送遥测、反馈或业务数据；日志与任务证据不写入 OAuth token、secret 或原始 GSC/GA4 行。").
+			FontSize(12).TextColor(t.TextMuted)
+	})
+}
 
+// renderSettingsAdvanced 绘制诊断与操作审计。
+func renderSettingsAdvanced(c *ui.Context, s *Shell, t *ui.Theme, settings Settings) {
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "诊断", "")
+		metaRow(c, t, "数据库", orUnknown(settings.Database), ui.Color{})
+		metaRow(c, t, "浏览器", orUnknown(settings.Browser), ui.Color{})
+		metaRow(c, t, "提供方", orUnknown(settings.Provider), ui.Color{})
+		ui.Row(c).Gap(8).Children(func() {
+			if ui.Button(c, "刷新站点").Clicked() {
+				s.beginSiteLoad(c)
+			}
+			if ui.Button(c, "作业内核").Tooltip("查看 PostgreSQL 作业、DAG 与事件").
+				Clicked() {
+				s.NavTo(PanelTasks)
+			}
+		})
+	})
 	sectionHeading(c, t, "操作审计", "按站点作用域")
 	if s.currentSite == nil {
 		renderStatus(c, t, StatusDependencyMissing, "先选择站点")

@@ -357,8 +357,8 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 	}
 	if s.currentSite == nil {
 		emptyState(c, t, StatusDependencyMissing, "先选择一个站点",
-			"报告按站点作用域执行；请先在站点工作区选择 Search Console 属性。", func() {
-				if ui.PrimaryButton(c, "去站点工作区").Clicked() {
+			"报告按站点作用域执行；请先在站点组合中选择 Search Console 属性。", func() {
+				if ui.PrimaryButton(c, "去站点组合").Clicked() {
 					s.NavTo(PanelSites)
 				}
 			})
@@ -395,7 +395,7 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 			label = category
 		}
 		sectionHeading(c, t, label, fmt.Sprintf("%d 份", len(specs)))
-		ui.Grid(c).Columns(2).Gap(12).Children(func() {
+		ui.Grid(c).Columns(gridColumns(c, 2)).Gap(12).Children(func() {
 			for _, spec := range specs {
 				spec := spec
 				ui.Column(c).FillWidth().Gap(8).Padding(16).Radius(12).

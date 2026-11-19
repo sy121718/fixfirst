@@ -32,6 +32,15 @@ func NewDesktopShell(opts DesktopOptions) *Shell {
 	if dep.AuthLogin == nil {
 		dep.AuthLogin = LocalOAuthLogin{}
 	}
+	if dep.Automation == nil && dep.Reports != nil {
+		dep.Automation = NewLiveAutomation(dep.Reports, dep.SkillRunner)
+	}
+	if dep.Preferences == nil {
+		dep.Preferences = LivePreferences{}
+	}
+	if dep.Memory == nil {
+		dep.Memory = NewLiveMemory()
+	}
 	return NewShell(dep)
 }
 

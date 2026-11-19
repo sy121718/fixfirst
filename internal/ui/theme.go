@@ -54,16 +54,23 @@ func newAppleTheme(dark bool) *ui.Theme {
 	return t
 }
 
-// applyAppleTheme 在首帧套用 Apple 主题；后续帧沿用已设置的主题。
-func applyAppleTheme(c *ui.Context) *ui.Theme {
-	switch c.Theme() {
-	case appleLight, appleDark:
-		return c.Theme()
+// themeForMode 按用户选择套用主题；system 使用启动时捕获的系统外观。
+func themeForMode(c *ui.Context, mode string, systemDark bool) *ui.Theme {
+	var want *ui.Theme
+	switch mode {
+	case "light":
+		want = appleLight
+	case "dark":
+		want = appleDark
+	default:
+		if systemDark {
+			want = appleDark
+		} else {
+			want = appleLight
+		}
 	}
-	if c.Theme() != nil && c.Theme().Dark {
-		c.SetTheme(appleDark)
-	} else {
-		c.SetTheme(appleLight)
+	if c.Theme() != want {
+		c.SetTheme(want)
 	}
 	return c.Theme()
 }
