@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -88,14 +89,34 @@ func TestMain(m *testing.M) {
 
 func resetDB(t *testing.T) {
 	t.Helper()
-	_, err := testAdmin.Exec(context.Background(), `
-		TRUNCATE TABLE
-			bootstrap_state, outbox, artifacts, budget_reservations, budgets,
-			approvals, tool_calls, job_events, job_nodes, jobs,
-			provider_connections, sites, workspaces
-		RESTART IDENTITY CASCADE
+	ctx := context.Background()
+	rows, err := testAdmin.Query(ctx, `
+		SELECT quote_ident(tablename)
+		FROM pg_tables
+		WHERE schemaname = 'public' AND tablename <> 'schema_migrations'
+		ORDER BY tablename
 	`)
 	if err != nil {
+		t.Fatalf("列出测试表失败: %v", err)
+	}
+	defer rows.Close()
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatalf("读取测试表名失败: %v", err)
+		}
+		tables = append(tables, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("遍历测试表失败: %v", err)
+	}
+	if len(tables) == 0 {
+		t.Fatalf("测试数据库没有业务表，迁移未生效")
+	}
+	if _, err := testAdmin.Exec(ctx,
+		"TRUNCATE TABLE "+strings.Join(tables, ", ")+" RESTART IDENTITY CASCADE",
+	); err != nil {
 		t.Fatalf("清空测试数据库失败: %v", err)
 	}
 }
