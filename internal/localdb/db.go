@@ -112,6 +112,61 @@ func migrate(db *sql.DB) error {
 			cost TEXT NOT NULL
 		)`,
 		`CREATE INDEX IF NOT EXISTS rank_checks_keyword ON rank_checks(keyword_id, at DESC)`,
+		`CREATE TABLE IF NOT EXISTS knowledge_documents (
+			id TEXT PRIMARY KEY,
+			site_key TEXT NOT NULL,
+			title TEXT NOT NULL,
+			source TEXT NOT NULL,
+			source_url TEXT NOT NULL,
+			kind TEXT NOT NULL,
+			category TEXT NOT NULL DEFAULT 'uncategorized',
+			tags TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'active',
+			current_version_id TEXT NOT NULL,
+			version_no INTEGER NOT NULL,
+			sha256 TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL,
+			deleted_at INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE INDEX IF NOT EXISTS knowledge_documents_site ON knowledge_documents(site_key, deleted_at)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS knowledge_documents_source ON knowledge_documents(site_key, source) WHERE source <> '' AND deleted_at=0`,
+		`CREATE TABLE IF NOT EXISTS knowledge_versions (
+			id TEXT PRIMARY KEY,
+			document_id TEXT NOT NULL,
+			version_no INTEGER NOT NULL,
+			content TEXT NOT NULL,
+			sha256 TEXT NOT NULL,
+			created_at INTEGER NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS knowledge_versions_doc ON knowledge_versions(document_id, version_no)`,
+		`CREATE TABLE IF NOT EXISTS knowledge_chunks (
+			id TEXT PRIMARY KEY,
+			document_id TEXT NOT NULL,
+			version_id TEXT NOT NULL,
+			chunk_no INTEGER NOT NULL,
+			text TEXT NOT NULL,
+			start_offset INTEGER NOT NULL,
+			end_offset INTEGER NOT NULL,
+			vector BLOB,
+			vector_space TEXT
+		)`,
+		`CREATE INDEX IF NOT EXISTS knowledge_chunks_version ON knowledge_chunks(version_id, chunk_no)`,
+		`CREATE TABLE IF NOT EXISTS knowledge_runs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			site_key TEXT NOT NULL,
+			query TEXT NOT NULL,
+			created_at INTEGER NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS knowledge_hits (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			run_id INTEGER NOT NULL,
+			chunk_id TEXT NOT NULL,
+			score REAL NOT NULL,
+			keyword_score REAL NOT NULL,
+			vector_score REAL NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS knowledge_hits_run ON knowledge_hits(run_id)`,
 	}
 	for _, statement := range statements {
 		if _, err := db.Exec(statement); err != nil {

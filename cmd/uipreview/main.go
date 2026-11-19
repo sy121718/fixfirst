@@ -15,6 +15,7 @@ import (
 	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/dashboard"
+	"mygo-seo/internal/docbase"
 	"mygo-seo/internal/memory"
 	"mygo-seo/internal/notify"
 	"mygo-seo/internal/providers"
@@ -99,6 +100,43 @@ func (themePrefs) Save(appui.Preferences) error { return nil }
 
 func (memoryFake) Add(entry memory.Entry) (memory.Entry, bool, error) { return entry, true, nil }
 func (memoryFake) SyncTasks([]automation.Task) (int, error)           { return 0, nil }
+
+type docFake struct{}
+
+func (docFake) DefaultDirectory() string { return "~/.config/mygo-seo/knowledge" }
+func (docFake) List(_, _ string) ([]docbase.Document, error) {
+	now := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
+	return []docbase.Document{
+		{ID: "doc-1", Title: "品牌词规范", Source: "knowledge/brand.md", Category: "brand", Tags: []string{"品牌", "术语"}, VersionNo: 2, Chunks: 3, UpdatedAt: now, CreatedAt: now.Add(-24 * time.Hour)},
+		{ID: "doc-2", Title: "演示站点内容规范", Source: "knowledge/content.md", Category: "content", Tags: []string{"内链", "标题"}, VersionNo: 1, Chunks: 5, UpdatedAt: now.Add(-2 * time.Hour), CreatedAt: now.Add(-48 * time.Hour)},
+	}, nil
+}
+func (docFake) CountByCategory(string) ([]docbase.CategoryCount, error) {
+	var out []docbase.CategoryCount
+	for _, category := range docbase.Categories() {
+		count := 0
+		if category.ID == "brand" || category.ID == "content" {
+			count = 1
+		}
+		out = append(out, docbase.CategoryCount{Category: category, Count: count})
+	}
+	return out, nil
+}
+func (docFake) Search(_ context.Context, _, _, _ string, _ int) ([]docbase.Hit, error) {
+	return []docbase.Hit{{
+		DocumentID: "doc-1", Title: "品牌词规范", Source: "knowledge/brand.md", Category: "brand",
+		Citation: docbase.Citation{DocumentID: "doc-1", VersionID: "ver-1", VersionNo: 2, ChunkID: "chunk-1", ChunkNo: 1, Start: 120, End: 460},
+		Snippet:  "品牌词必须使用统一写法，标题中优先出现完整品牌名，避免拆分为多个近似词。",
+		Score:    8,
+	}}, nil
+}
+func (docFake) ImportDirectory(context.Context, string, string, string) (docbase.ImportResult, error) {
+	return docbase.ImportResult{Imported: 1}, nil
+}
+func (docFake) Add(context.Context, string, docbase.DocumentInput) (docbase.Document, error) {
+	return docbase.Document{ID: "doc-new", Title: "新文档", VersionNo: 1, Chunks: 1}, nil
+}
+func (docFake) Delete(context.Context, string) error { return nil }
 
 type rankFake struct{}
 
@@ -331,6 +369,7 @@ func main() {
 		Memory:        memoryFake{},
 		Rankings:      rankFake{},
 		Notifications: notificationFake{},
+		Documents:     docFake{},
 	}
 	shell := appui.NewShell(dep)
 	_ = shell.LoadSites(context.Background())

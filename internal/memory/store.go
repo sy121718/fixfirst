@@ -13,7 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
+
+	"mygo-seo/internal/localvec"
 )
 
 // Entry 是一条资料或记忆。
@@ -142,18 +143,18 @@ func searchEntries(entries []Entry, query string, limit int) []Hit {
 	if query == "" {
 		hits := make([]Hit, 0, len(entries))
 		for _, entry := range entries {
-			hits = append(hits, Hit{Entry: entry, Snippet: snippet(entry.Text, nil, 160)})
+			hits = append(hits, Hit{Entry: entry, Snippet: localvec.Snippet(entry.Text, nil, 160)})
 			if limit > 0 && len(hits) >= limit {
 				break
 			}
 		}
 		return hits
 	}
-	terms := queryTerms(query)
+	terms := localvec.Terms(query)
 	if len(terms) == 0 {
 		return nil
 	}
-	queryVector := featureVector(query)
+	queryVector := localvec.Vector(query)
 	var hits []Hit
 	for _, entry := range entries {
 		title := strings.ToLower(entry.Title)
@@ -164,7 +165,7 @@ func searchEntries(entries []Entry, query string, limit int) []Hit {
 		}
 		vectorScore := 0
 		if len(queryVector) > 0 && len(entry.vector) == len(queryVector) {
-			if similarity := cosine(queryVector, entry.vector); similarity > 0.25 {
+			if similarity := localvec.Cosine(queryVector, entry.vector); similarity > 0.25 {
 				vectorScore = int(math.Round(similarity * 6))
 			}
 		}
@@ -173,7 +174,7 @@ func searchEntries(entries []Entry, query string, limit int) []Hit {
 		}
 		hits = append(hits, Hit{
 			Entry: entry, Score: keywordScore + vectorScore,
-			Snippet: snippet(entry.Text, terms, 180),
+			Snippet: localvec.Snippet(entry.Text, terms, 180),
 		})
 	}
 	sort.SliceStable(hits, func(i, j int) bool {
@@ -186,83 +187,4 @@ func searchEntries(entries []Entry, query string, limit int) []Hit {
 		hits = hits[:limit]
 	}
 	return hits
-}
-
-// queryTerms 把查询拆成拉丁词与中文双字词，便于本地召回。
-func queryTerms(query string) []string {
-	query = strings.ToLower(query)
-	seen := map[string]bool{}
-	var terms []string
-	add := func(term string) {
-		if term == "" || seen[term] {
-			return
-		}
-		seen[term] = true
-		terms = append(terms, term)
-	}
-	var latin, cjk []rune
-	flushLatin := func() {
-		if len(latin) > 1 {
-			add(string(latin))
-		}
-		latin = latin[:0]
-	}
-	flushCJK := func() {
-		if len(cjk) == 1 {
-			add(string(cjk))
-		}
-		for i := 0; i+1 < len(cjk); i++ {
-			add(string(cjk[i : i+2]))
-		}
-		cjk = cjk[:0]
-	}
-	for _, r := range query {
-		switch {
-		case unicode.IsLetter(r) && r < 128 || unicode.IsDigit(r):
-			flushCJK()
-			latin = append(latin, r)
-		case unicode.Is(unicode.Han, r):
-			flushLatin()
-			cjk = append(cjk, r)
-		default:
-			flushLatin()
-			flushCJK()
-		}
-	}
-	flushLatin()
-	flushCJK()
-	return terms
-}
-
-// snippet 截取包含关键词的上下文。
-func snippet(text string, terms []string, limit int) string {
-	trimmed := strings.TrimSpace(text)
-	if trimmed == "" {
-		return ""
-	}
-	runes := []rune(trimmed)
-	at := 0
-	lower := strings.ToLower(trimmed)
-	for _, term := range terms {
-		if index := strings.Index(lower, term); index >= 0 {
-			at = len([]rune(lower[:index]))
-			break
-		}
-	}
-	start := at - limit/3
-	if start < 0 {
-		start = 0
-	}
-	end := start + limit
-	if end > len(runes) {
-		end = len(runes)
-	}
-	result := string(runes[start:end])
-	if start > 0 {
-		result = "…" + result
-	}
-	if end < len(runes) {
-		result += "…"
-	}
-	return result
 }

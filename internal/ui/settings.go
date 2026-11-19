@@ -589,7 +589,7 @@ func renderSettingsData(c *ui.Context, s *Shell, t *ui.Theme, settings Settings)
 	uiCard(c, t, func() {
 		sectionHeading(c, t, "本机存储", "SQLite 单文件，不需要安装数据库服务")
 		metaRow(c, t, "配置目录", orUnknown(settings.ConfigRoot), ui.Color{})
-		metaRow(c, t, "SQLite", "mygo-seo.db（任务、计划、记忆、排名）", ui.Color{})
+		metaRow(c, t, "SQLite", "mygo-seo.db（任务、计划、记忆、文档、排名）", ui.Color{})
 		metaRow(c, t, "偏好", "workspace-prefs.json", ui.Color{})
 		metaRow(c, t, "通知", "notifications.json（0600）", ui.Color{})
 		metaRow(c, t, "GA4 绑定", "ga4-bindings.json", ui.Color{})

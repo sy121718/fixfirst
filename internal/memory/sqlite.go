@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"mygo-seo/internal/localvec"
 )
 
 // OpenSQLite 使用嵌入式 SQLite 存储记忆；legacyPath 存在时导入旧 JSON。
@@ -80,9 +82,9 @@ func (s *Store) addSQL(entry Entry) (Entry, bool, error) {
 }
 
 func (s *Store) insertSQL(entry Entry) error {
-	vector := featureVector(entry.Title + "\n" + entry.Text)
+	vector := localvec.Vector(entry.Title + "\n" + entry.Text)
 	_, err := s.db.Exec(`INSERT OR IGNORE INTO memory_entries(id,kind,title,text,source,created_at,vector,vector_space) VALUES(?,?,?,?,?,?,?,?)`,
-		entry.ID, entry.Kind, entry.Title, entry.Text, entry.Source, entry.CreatedAt.UnixNano(), encodeVector(vector), featureSpace)
+		entry.ID, entry.Kind, entry.Title, entry.Text, entry.Source, entry.CreatedAt.UnixNano(), localvec.Encode(vector), localvec.Space)
 	return err
 }
 
@@ -117,7 +119,7 @@ func scanEntry(row scanner, entry *Entry) error {
 		return err
 	}
 	entry.CreatedAt = timeFromNano(created)
-	entry.vector = decodeVector(vector)
+	entry.vector = localvec.Decode(vector)
 	return nil
 }
 
@@ -138,7 +140,7 @@ func (s *Store) backfillVectors() {
 	rows.Close()
 	for _, current := range items {
 		_, _ = s.db.Exec(`UPDATE memory_entries SET vector=?, vector_space=? WHERE id=?`,
-			encodeVector(featureVector(current.title+"\n"+current.text)), featureSpace, current.id)
+			localvec.Encode(localvec.Vector(current.title+"\n"+current.text)), localvec.Space, current.id)
 	}
 }
 

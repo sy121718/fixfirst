@@ -49,6 +49,7 @@ type Deps struct {
 	SkillRunner   automation.SkillRunner
 	Notifications NotificationSource
 	Rankings      RankSource
+	Documents     DocumentSource
 }
 
 // MemorySource 提供本地资料与任务记忆的关键词召回。
@@ -167,6 +168,18 @@ type Shell struct {
 	memoryBody         string
 	memoryNotice       string
 	memoryComposerOpen bool
+
+	knowledgeTab    int
+	docQuery        string
+	docCategory     string
+	docNewCategory  string
+	docTags         string
+	docDir          string
+	docTitle        string
+	docSourceURL    string
+	docBody         string
+	docNotice       string
+	docComposerOpen bool
 
 	notifyLoaded    bool
 	notifyConfig    notify.Config
@@ -829,7 +842,7 @@ func panelHint(panel string) string {
 	case PanelSkills:
 		return "本机可执行的 Skill 包"
 	case PanelKnowledge:
-		return "资料、笔记与任务记忆的本地召回"
+		return "SQLite 文档分类、引用与记忆召回"
 	case PanelTools:
 		return "15 个标准 MCP 工具与作用域"
 	case PanelCapabilities:
