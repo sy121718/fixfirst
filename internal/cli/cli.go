@@ -37,6 +37,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if args[0] == "content" && len(args) > 1 && args[1] == "optimize" {
 		return runReportCommand("content-optimization", args[1:], stdout, stderr)
 	}
+	if args[0] == "crawl-queue" {
+		return runCrawlQueue(args[1:], stdout, stderr)
+	}
 	if reportID, ok := reportCommandIDs[args[0]]; ok {
 		return runReportCommand(reportID, args[1:], stdout, stderr)
 	}

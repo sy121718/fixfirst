@@ -4,9 +4,9 @@
 
 ## 当前汇总（2026-11-19）
 
-- implemented：219
+- implemented：220
 - planned：0
-- dependency_missing：6
+- dependency_missing：5
 - contract_pass：0
 - live_pass：0
 
@@ -31,6 +31,7 @@
 | 15 个 SEO Skills 原生工作流与绑定 | `go test ./tests/contract -run '^(TestNativeSkillWorkflows|TestNativeDailyMonitoring|TestNativeContentWorkflows|TestNativeGeoSummary|TestNativeAvoidAIWriting|TestNativeSkillBindings)$'` |
 | 92 项 CLI 管理入口路由与本地副作用 | `go test ./tests/contract -run '^TestCLIManagement(Surface|Local)$'` |
 | data/gsc-query/export/analytics report/updates | `go test ./tests/contract -run '^TestCLIManagementSurface$'` + `TestProductionDepsAdapters` |
+| crawl-queue（抓取后排序整改队列） | `go test ./tests/contract -run '^TestCLICrawlQueue$'` |
 | MCP stdio JSON-RPC 协议 | `go test ./tests/contract -run '^TestMCPStdioProtocol$'` |
 | Google OAuth 登录/刷新与 GA4 属性 | `go test ./tests/contract -run '^(TestOAuth|TestGA4Properties|TestLocalOAuthTokenStoreRefreshes)'` |
 | 生产 DataDeps 适配器（GSC/GA4/Bing + Crawl/Performance） | `go test ./tests/contract -run '^TestProductionDepsAdapters$'` |
@@ -39,7 +40,7 @@
 
 ## 剩余 dependency_missing / live_pending
 
-1. **外部执行（2 项 dependency_missing）**：`login`（seoskill.dev 托管账号关联，本项目自有账号服务尚未实现）与 `crawl-queue`（持久抓取队列）仍显式降级；`research`/`submit`/`providers run` 已接服务但需要数据库、凭据与 `--confirm`，真实付费/写入仍 live_pending。
+1. **外部执行（1 项 dependency_missing）**：`login`（seoskill.dev 托管账号关联）仍显式降级；本机 Google 授权请使用 `auth login`。`research`/`submit`/`providers run` 已接服务但需要数据库、凭据与 `--confirm`，真实付费/写入仍 live_pending。
 2. **真实依赖验收**：GSC/GA4/Bing/Clicky/Simple Analytics、DataForSEO/Ahrefs、IndexNow/Index My Site、Webhook/邮件、GUI 实机均 `live_pending`。MCP stdio 协议已可启动；真实数据通过 `SEO_GSC_ACCESS_TOKEN`/`SEO_GA4_ACCESS_TOKEN`/`SEO_BING_API_KEY` 注入，尚未做真实账号验收。
 3. **报告 golden**：需从上游固定提交取得离线行级夹具，才能从 implemented 推进到 contract_pass。
 

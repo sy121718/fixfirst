@@ -439,3 +439,77 @@ func writeJSONError(stdout io.Writer, code, message string) {
 		Error: errorBody{Code: code, Message: message, Retryable: false},
 	})
 }
+
+// runCrawlQueue 对应上游 crawl-queue：抓取后返回排序后的整改队列。
+// 本实现复用 top-fixes 报告与 T04 抓取器，不是持久任务队列。
+func runCrawlQueue(args []string, stdout, stderr io.Writer) int {
+	rawParams, ok := flagValue(args, "--params")
+	if !ok {
+		rawParams = "{}"
+	}
+	params, err := mergeCrawlQueueParams(rawParams, args)
+	if err != nil {
+		return writeCLIError(args, stdout, stderr, "INVALID_INPUT", err.Error(), 2)
+	}
+	spec, err := reports.Describe("top-fixes")
+	if err != nil {
+		return writeCLIError(args, stdout, stderr, "UNKNOWN_REPORT", err.Error(), 2)
+	}
+	if err := reports.ValidateParams(spec, params); err != nil {
+		return writeCLIError(args, stdout, stderr, "INVALID_INPUT", err.Error(), 2)
+	}
+	scope, err := scopeFromArgs(args)
+	if err != nil {
+		return writeCLIError(args, stdout, stderr, "SCOPE_REQUIRED", err.Error(), 2)
+	}
+	service := reports.NewService(reports.ProductionDepsFromEnv())
+	result, runErr := service.RunReport(context.Background(), scope, "top-fixes", params)
+	if runErr != nil {
+		return writeResultError(args, stdout, stderr, runErr)
+	}
+	return writeResult(args, stdout, stderr, result)
+}
+
+func mergeCrawlQueueParams(raw string, args []string) (json.RawMessage, error) {
+	if raw == "" {
+		raw = "{}"
+	}
+	var params map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &params); err != nil {
+		return nil, fmt.Errorf("--params 必须是 JSON 对象: %w", err)
+	}
+	if params == nil {
+		params = map[string]json.RawMessage{}
+	}
+	if _, exists := params["url"]; !exists {
+		target, _ := flagValue(args, "--url")
+		if target == "" {
+			target = firstPositional(args)
+		}
+		if target == "" {
+			if site, ok := flagValue(args, "--site"); ok {
+				target = crawlSiteURL(site)
+			}
+		}
+		if target == "" {
+			return nil, fmt.Errorf("crawl-queue 需要 CRAWLURL、--url 或 --site")
+		}
+		params["url"] = json.RawMessage(strconv.Quote(target))
+	}
+	if limit, ok := flagValue(args, "--limit"); ok {
+		if parsed, err := strconv.Atoi(limit); err == nil {
+			params["limit"] = json.RawMessage(strconv.Itoa(parsed))
+		}
+	}
+	return json.Marshal(params)
+}
+
+func crawlSiteURL(site string) string {
+	site = strings.TrimSpace(site)
+	if strings.HasPrefix(site, "http://") || strings.HasPrefix(site, "https://") {
+		return site
+	}
+	site = strings.TrimPrefix(site, "sc-domain:")
+	site = strings.TrimPrefix(site, "domain:")
+	return "https://" + site
+}
