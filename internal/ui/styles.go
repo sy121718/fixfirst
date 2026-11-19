@@ -6,17 +6,17 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// uiCard 绘制统一的内容卡片：白底、细边框与轻微阴影。
+// uiCard 绘制 Apple 风格的内容卡片：白色分组、圆角与极轻阴影。
 func uiCard(c *ui.Context, t *ui.Theme, fn func()) ui.Element {
-	return ui.Column(c).FillWidth().Gap(12).Padding(18).Radius(10).
-		Background(t.Background).Border(1, t.Border).
-		Shadow(0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.05)).Children(fn)
+	return ui.Column(c).FillWidth().Gap(12).Padding(20).Radius(12).
+		Background(cardColor(t)).Border(1, hairlineColor(t).Alpha(0.55)).
+		Shadow(0, 1, 3, 0, cardShadow(t)).Children(fn)
 }
 
 // sectionHeading 绘制分区标题与右侧元信息。
 func sectionHeading(c *ui.Context, t *ui.Theme, title, meta string) {
 	ui.Row(c).AlignItems(ui.Baseline).Gap(8).Children(func() {
-		ui.Text(c, title).FontSize(15).Bold()
+		ui.Text(c, title).FontSize(15).FontWeight(600)
 		if meta != "" {
 			ui.Text(c, meta).FontSize(12).TextColor(t.TextMuted)
 		}
@@ -35,19 +35,28 @@ func metaRow(c *ui.Context, t *ui.Theme, label, value string, color ui.Color) {
 	})
 }
 
-// emptyState 绘制带标题、说明与操作的空白状态卡片。
+// emptyState 绘制居中的 Apple 风格空白状态卡片。
 func emptyState(c *ui.Context, t *ui.Theme, status LoadStatus, title, detail string, actions func()) {
-	uiCard(c, t, func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Badge(c, StatusLabel(status)).TextColor(statusColor(t, status))
-			if status == StatusError {
-				ui.Text(c, "需要处理后才能继续").FontSize(12).TextColor(t.TextMuted)
-			}
-		})
-		ui.Text(c, title).FontSize(19).Bold()
-		ui.Text(c, detail).FontSize(13).TextColor(t.TextMuted)
+	color := statusColor(t, status)
+	icon := iconSearch
+	switch status {
+	case StatusError, StatusDependencyMissing:
+		icon = iconAlert
+	case StatusLoading:
+		icon = iconRefresh
+	case StatusEmpty:
+		icon = iconSearch
+	}
+	ui.Column(c).FillWidth().MaxWidth(560).Margin(0, ui.Auto).
+		Gap(14).Padding(36, 32).Radius(16).AlignItems(ui.Center).
+		Background(cardColor(t)).Border(1, hairlineColor(t).Alpha(0.55)).
+		Shadow(0, 2, 8, 0, cardShadow(t)).Children(func() {
+		iconTile(c, icon, color, 52)
+		tintedBadge(c, StatusLabel(status), color)
+		ui.Text(c, title).FontSize(20).FontWeight(600).TextAlign(ui.Center)
+		ui.Text(c, detail).FontSize(13).TextColor(t.TextMuted).TextAlign(ui.Center)
 		if actions != nil {
-			ui.Row(c).Gap(8).Children(actions)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.Center).Children(actions)
 		}
 	})
 }

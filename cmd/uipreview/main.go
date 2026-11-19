@@ -83,6 +83,19 @@ func main() {
 	shot := func(name string, view func(*ui.Context)) {
 		shotSize(name, view, 1180, 760)
 	}
+	shotDark := func(name string, view func(*ui.Context)) {
+		tester := ui.NewTesterWith(view, 1180, 760, ui.TesterOptions{Dark: true})
+		img := tester.Image()
+		file, err := os.Create("/tmp/" + name + ".png")
+		if err != nil {
+			panic(err)
+		}
+		defer file.Close()
+		if err := png.Encode(file, img); err != nil {
+			panic(err)
+		}
+		fmt.Println("/tmp/" + name + ".png")
+	}
 
 	dep := appui.Deps{
 		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{},
@@ -104,4 +117,7 @@ func main() {
 
 	broken := appui.NewShell(appui.Deps{Sites: failingSites{}, Skills: fakes{}, Settings: fakes{}})
 	shot("preview-error", broken.Render)
+
+	shell.NavTo(appui.PanelSettings)
+	shotDark("preview-settings-dark", shell.Render)
 }

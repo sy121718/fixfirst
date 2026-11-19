@@ -139,11 +139,12 @@ func renderApprovals(c *ui.Context, s *Shell) {
 	}
 	for _, approval := range view.Approvals {
 		approval := approval
-		ui.Column(c).FillWidth().Gap(6).Padding(14, 16).Radius(8).
-			Background(t.Background).Border(1, t.Border).Children(func() {
+		ui.Column(c).FillWidth().Gap(8).Padding(16).Radius(12).
+			Background(cardColor(t)).Border(1, hairlineColor(t).Alpha(0.55)).
+			Shadow(0, 1, 3, 0, cardShadow(t)).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, approval.Title).FontSize(14).Bold()
-				ui.Badge(c, StatusLabel(StatusWaitingApproval)).TextColor(t.Warning)
+				ui.Text(c, approval.Title).FontSize(14).FontWeight(600)
+				tintedBadge(c, StatusLabel(StatusWaitingApproval), t.Warning)
 				ui.Spacer(c)
 				if ui.Button(c, "审阅").Clicked() {
 					s.selectedApproval = approval.ID
@@ -166,8 +167,8 @@ func renderApprovals(c *ui.Context, s *Shell) {
 // renderApprovalDiff 展示精确差异，并给出批准/拒绝入口。
 func renderApprovalDiff(c *ui.Context, t *ui.Theme, s *Shell, approval Approval) {
 	diff := approval.Diff
-	ui.Column(c).Gap(2).Padding(8, 10).Radius(6).
-		Background(t.Background).Children(func() {
+	ui.Column(c).Gap(3).Padding(12).Radius(8).
+		Background(subtleColor(t)).Children(func() {
 		ui.Text(c, "站点："+orUnknown(diff.Site))
 		ui.Text(c, "对象："+orUnknown(diff.Object))
 		ui.Text(c, "字段："+orUnknown(diff.Field))
@@ -212,12 +213,12 @@ func renderSettingsCenter(c *ui.Context, s *Shell) {
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Text(c, "Google 账号").FontSize(12).TextColor(t.TextMuted)
-				ui.Text(c, orUnknown(settings.OAuth)).FontSize(15).Bold()
+				ui.Text(c, orUnknown(settings.OAuth)).FontSize(17).FontWeight(600)
 			})
 			if strings.Contains(settings.OAuth, "已登录") {
-				ui.Badge(c, "已授权").TextColor(t.Success)
+				tintedBadge(c, "已授权", t.Success)
 			} else {
-				ui.Badge(c, "未授权").TextColor(t.Warning)
+				tintedBadge(c, "未授权", t.Warning)
 			}
 		})
 		if s.dep.AuthLogin != nil {

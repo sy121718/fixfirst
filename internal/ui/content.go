@@ -61,10 +61,10 @@ func renderContentCenter(c *ui.Context, s *Shell) {
 }
 
 func renderContentItem(c *ui.Context, t *ui.Theme, item ContentItem) {
-	ui.Column(c).FillWidth().Gap(4).Padding(10, 12).Radius(6).Background(t.Surface).
+	ui.Column(c).FillWidth().Gap(4).Padding(10, 12).Radius(6).Background(cardColor(t)).
 		Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, item.Title).Bold()
+				ui.Text(c, item.Title).FontSize(14).FontWeight(600)
 				ui.Text(c, item.URL).TextColor(t.TextMuted)
 			})
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {

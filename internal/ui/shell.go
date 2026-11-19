@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 
@@ -485,7 +486,7 @@ func Panels() []struct{ ID, Label string } {
 // Render 绘制整个操作面：左侧全高 Sidebar，右侧标题栏与滚动内容区。
 // 布局遵循 MyGo 的 Row/Column 约束：Row 必须 Stretch，右列必须 Grow 且 MinWidth(0)。
 func (s *Shell) Render(c *ui.Context) {
-	t := c.Theme()
+	t := applyAppleTheme(c)
 	s.drainSiteLoad()
 	if s.dep.Sites != nil && s.sitesStatus == "" {
 		// 首帧立即绘制，站点在后台读取；完成后请求重绘。
@@ -495,7 +496,6 @@ func (s *Shell) Render(c *ui.Context) {
 		s.renderSidebar(c, t)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			s.renderHeader(c, t)
-			ui.Divider(c)
 			// 站点工作区会把失败原因与重试操作放在内容区，避免重复横幅。
 			if s.errText != "" && s.panel != PanelSites {
 				s.renderErrorBanner(c, t)
@@ -503,7 +503,7 @@ func (s *Shell) Render(c *ui.Context) {
 			ui.Scroll(c).Grow(1).Children(func() {
 				// 宽屏下限制阅读宽度，避免表格与卡片被拉得过散。
 				ui.Column(c).FillWidth().MaxWidth(1200).
-					Gap(20).Padding(24, 28).Children(func() {
+					Gap(22).Padding(16, 32, 32).Children(func() {
 					s.renderPanel(c)
 				})
 			})
@@ -513,24 +513,35 @@ func (s *Shell) Render(c *ui.Context) {
 
 // renderSidebar 绘制品牌、分区导航与底部状态。
 func (s *Shell) renderSidebar(c *ui.Context, t *ui.Theme) {
-	ui.Column(c).Width(220).Shrink(0).FillHeight().Background(t.Surface).Children(func() {
-		ui.Column(c).Gap(3).Padding(20, 20, 10).Children(func() {
-			ui.Text(c, "MyGo SEO").FontSize(16).Bold()
-			ui.Text(c, "SEO 工作台").FontSize(11).TextColor(t.TextMuted)
+	ui.Column(c).Width(236).Shrink(0).FillHeight().Background(sidebarColor(t)).
+		BorderWidth(0, 1, 0, 0).BorderColor(hairlineColor(t)).Children(func() {
+		ui.Row(c).Padding(18, 16, 10).Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Size(30, 30).Radius(9).Gradient(ui.Hex("#0A84FF"), ui.Hex("#0057D9"), 145).
+				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(c, "S").FontSize(16).FontWeight(700).TextColor(ui.Hex("#FFFFFF"))
+			})
+			ui.Column(c).Gap(1).Children(func() {
+				ui.Text(c, "MyGo SEO").FontSize(13).FontWeight(600)
+				ui.Text(c, "SEO 工作台").FontSize(11).TextColor(t.TextMuted)
+			})
 		})
 		ui.Sidebar(c, &s.panel, func() {
 			ui.SidebarSection(c, "工作台", nil, func() {
 				for _, panel := range Panels() {
-					ui.SidebarItem(c, panel.ID, nil, panel.Label)
+					ui.SidebarItem(c, panel.ID, panelIcon(panel.ID), panel.Label)
 				}
 			})
-		}).Grow(1).Label("工作台分区")
-		ui.Column(c).Gap(4).Padding(16, 20).Children(func() {
+		}).Grow(1).Background(sidebarColor(t)).Label("工作台分区")
+		ui.Divider(c)
+		ui.Column(c).Gap(5).Padding(14, 16).Children(func() {
+			ui.Text(c, "当前站点").FontSize(11).TextColor(t.TextMuted)
 			if s.currentSite != nil {
-				ui.Text(c, "当前站点").FontSize(11).TextColor(t.TextMuted)
-				ui.Text(c, s.currentSite.Label).FontSize(12).Bold().SingleLine()
+				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Box(c).Size(6, 6).Radius(999).Background(t.Success)
+					ui.Text(c, s.currentSite.Label).FontSize(12).FontWeight(600).SingleLine()
+				})
 			} else {
-				ui.Text(c, "未选择站点").FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, "未选择").FontSize(12).TextColor(t.TextMuted)
 			}
 		})
 	})
@@ -595,10 +606,10 @@ func panelHint(panel string) string {
 
 // renderHeader 绘制大标题、当前站点切换与刷新入口。
 func (s *Shell) renderHeader(c *ui.Context, t *ui.Theme) {
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(16).Padding(16, 28).
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(16).Padding(24, 32, 12).
 		Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, panelLabel(s.panel)).FontSize(22).Bold()
+				ui.Text(c, panelLabel(s.panel)).FontSize(26).FontWeight(600)
 				if hint := panelHint(s.panel); hint != "" {
 					ui.Text(c, hint).FontSize(12).TextColor(t.TextMuted)
 				}
@@ -612,7 +623,7 @@ func (s *Shell) renderHeader(c *ui.Context, t *ui.Theme) {
 				if s.currentSite != nil {
 					current = s.currentSite.Label
 				}
-				if ui.Select(c, &current, labels).Width(220).Label("当前站点").Changed() {
+				if ui.Select(c, &current, labels).Width(210).Label("当前站点").Changed() {
 					for _, site := range s.sites {
 						if site.Label == current {
 							if err := s.SelectSite(context.Background(), site.ID); err != nil {
@@ -631,15 +642,20 @@ func (s *Shell) renderHeader(c *ui.Context, t *ui.Theme) {
 		})
 }
 
-// renderErrorBanner 绘制全局错误横幅；原始错误收进可折叠详情。
+// renderErrorBanner 绘制全局错误卡片；原始错误收进可折叠详情。
 func (s *Shell) renderErrorBanner(c *ui.Context, t *ui.Theme) {
 	title, detail := friendlyError(s.errText)
-	ui.Column(c).FillWidth().Gap(8).Padding(12, 28).Background(t.Danger.Alpha(0.08)).
-		Children(func() {
+	color := t.Warning
+	if strings.Contains(title, "授权") {
+		color = t.Danger
+	}
+	ui.Column(c).FillWidth().Padding(0, 32, 12).Children(func() {
+		ui.Column(c).FillWidth().Gap(6).Padding(12, 16).Radius(12).
+			Background(color.Alpha(0.10)).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-				ui.Badge(c, "连接失败").TextColor(t.Danger)
+				iconTile(c, iconAlert, color, 28)
 				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-					ui.Text(c, title).FontSize(13).Bold()
+					ui.Text(c, title).FontSize(13).FontWeight(600)
 					ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted)
 				})
 				if ui.Button(c, "重试").Clicked() {
@@ -650,6 +666,7 @@ func (s *Shell) renderErrorBanner(c *ui.Context, t *ui.Theme) {
 				ui.Text(c, s.errText).FontSize(11).TextColor(t.TextMuted)
 			})
 		})
+	})
 }
 
 // SetAuthState 记录登录状态；异步登录完成时由 goroutine 调用。

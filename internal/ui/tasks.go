@@ -126,7 +126,8 @@ func renderTaskCenter(c *ui.Context, s *Shell) {
 	for _, task := range view.Tasks[start:end] {
 		task := task
 		row := ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).
-			Padding(8, 10).Radius(6).Background(t.Surface)
+			Padding(12, 14).Radius(10).Background(cardColor(t)).
+			Border(1, hairlineColor(t).Alpha(0.55)).Shadow(0, 1, 2, 0, cardShadow(t))
 		row.Children(func() {
 			ui.Badge(c, string(task.State)).TextColor(jobStateColor(t, task.State))
 			ui.Text(c, task.Goal)

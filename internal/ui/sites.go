@@ -98,13 +98,13 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 
 	if current := view.Site; current != nil {
 		uiCard(c, t, func() {
-			ui.Text(c, "当前站点").FontSize(12).TextColor(t.TextMuted)
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, current.Label).FontSize(26).Bold()
+			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+					ui.Text(c, "当前站点").FontSize(12).TextColor(t.TextMuted)
+					ui.Text(c, current.Label).FontSize(26).FontWeight(600)
 					ui.Text(c, current.Domain).FontSize(13).TextColor(t.TextMuted)
 				})
-				ui.Badge(c, "GSC 已连接").TextColor(t.Success)
+				tintedBadge(c, "GSC 已连接", t.Success)
 			})
 			ui.Divider(c)
 			metaRow(c, t, "权限", orUnknown(current.Connection), ui.Color{})
@@ -127,36 +127,37 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 	}
 
 	sectionHeading(c, t, "Search Console 属性", fmt.Sprintf("%d 个", len(view.Sites)))
-	ui.Column(c).Gap(8).Children(func() {
-		for _, site := range view.Sites {
-			site := site
-			isCurrent := view.Site != nil && view.Site.ID == site.ID
-			card := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).
-				Padding(14, 16).Radius(8).Background(t.Background).Border(1, t.Border)
-			if isCurrent {
-				card.BorderColor(t.Accent)
-			}
-			card.Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, site.Label).FontSize(14).Bold().SingleLine()
-						if isCurrent {
-							ui.Badge(c, "当前").TextColor(t.Accent)
-						}
-					})
-					ui.Text(c, site.Domain).FontSize(12).TextColor(t.TextMuted).SingleLine()
-				})
-				ui.Badge(c, orUnknown(site.Connection))
-				if isCurrent {
-					ui.Text(c, "已选择").FontSize(12).TextColor(t.TextMuted)
-				} else if ui.Button(c, "切换").Clicked() {
-					if err := s.SelectSite(context.Background(), site.ID); err != nil {
-						s.setError(err)
-					}
+	ui.Column(c).FillWidth().Clip().Radius(12).Background(cardColor(t)).
+		Border(1, hairlineColor(t).Alpha(0.55)).Shadow(0, 1, 3, 0, cardShadow(t)).
+		Children(func() {
+			for i, site := range view.Sites {
+				site := site
+				if i > 0 {
+					ui.Divider(c)
 				}
-			})
-		}
-	})
+				isCurrent := view.Site != nil && view.Site.ID == site.ID
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).
+					Padding(12, 16).Children(func() {
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+							ui.Text(c, site.Label).FontSize(14).FontWeight(600).SingleLine()
+							if isCurrent {
+								tintedBadge(c, "当前", t.Accent)
+							}
+						})
+						ui.Text(c, site.Domain).FontSize(12).TextColor(t.TextMuted).SingleLine()
+					})
+					ui.Text(c, orUnknown(site.Connection)).FontSize(12).TextColor(t.TextMuted)
+					if isCurrent {
+						ui.Text(c, "已选择").FontSize(12).TextColor(t.TextMuted)
+					} else if ui.Button(c, "切换").Clicked() {
+						if err := s.SelectSite(context.Background(), site.ID); err != nil {
+							s.setError(err)
+						}
+					}
+				})
+			}
+		})
 }
 
 // renderStatus 绘制统一的状态提示；未知状态不会显示为成功。
@@ -172,7 +173,7 @@ func statusColor(t *ui.Theme, status LoadStatus) ui.Color {
 	switch status {
 	case StatusError:
 		return t.Danger
-	case StatusPartial, StatusWaitingApproval:
+	case StatusPartial, StatusWaitingApproval, StatusDependencyMissing:
 		return t.Warning
 	case StatusReady:
 		return t.Success

@@ -29,8 +29,6 @@ type Citation struct {
 // renderKnowledgeCenter 绘制知识库检索结果：条目原文与引用。
 func renderKnowledgeCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
-	ui.Text(c, "知识库是可检索的资料与引用，不是自动记忆。").
-		FontSize(12).TextColor(t.TextMuted)
 	if s.currentSite == nil {
 		emptyState(c, t, StatusDependencyMissing, "先选择站点",
 			"知识库按站点作用域检索。", func() {
@@ -68,10 +66,10 @@ func renderKnowledgeCenter(c *ui.Context, s *Shell) {
 }
 
 func renderKnowledgeEntry(c *ui.Context, t *ui.Theme, entry KnowledgeEntry) {
-	ui.Column(c).FillWidth().Gap(4).Padding(10, 12).Radius(6).Background(t.Surface).
+	ui.Column(c).FillWidth().Gap(4).Padding(10, 12).Radius(6).Background(cardColor(t)).
 		Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, entry.Title).Bold()
+				ui.Text(c, entry.Title).FontSize(14).FontWeight(600)
 				ui.Text(c, entry.Source).TextColor(t.TextMuted)
 				ui.Badge(c, "修订 "+orUnknown(entry.Revision))
 				ui.Badge(c, "索引："+orUnknown(entry.IndexState))

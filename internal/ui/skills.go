@@ -66,14 +66,15 @@ func renderSkillsCenter(c *ui.Context, s *Shell) {
 }
 
 func renderSkillCard(c *ui.Context, t *ui.Theme, skill Skill) {
-	ui.Column(c).FillWidth().Gap(6).Padding(12, 14).Radius(8).
-		Background(t.Background).Border(1, t.Border).Children(func() {
+	ui.Column(c).FillWidth().Gap(6).Padding(14, 16).Radius(12).
+		Background(cardColor(t)).Border(1, hairlineColor(t).Alpha(0.55)).
+		Shadow(0, 1, 3, 0, cardShadow(t)).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, skill.Name).FontSize(13).Bold().Grow(1).MinWidth(0).SingleLine()
+			ui.Text(c, skill.Name).FontSize(14).FontWeight(600).Grow(1).MinWidth(0).SingleLine()
 			if skill.Enabled {
-				ui.Badge(c, "启用").TextColor(t.Success)
+				tintedBadge(c, "启用", t.Success)
 			} else {
-				ui.Badge(c, "停用").TextColor(t.TextMuted)
+				tintedBadge(c, "停用", t.TextMuted)
 			}
 		})
 		ui.Text(c, orUnknown(skill.Version)+" · "+orUnknown(skill.Scope)).

@@ -247,7 +247,7 @@ func statusBadge(status string) (badge, hint string) {
 func (v *ReportView) Render(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Badge(c, v.Badge).TextColor(reportBadgeColor(t, v.Status))
+		tintedBadge(c, v.Badge, reportBadgeColor(t, v.Status))
 		ui.Text(c, v.CompletionHint).TextColor(t.TextMuted)
 	})
 	if len(v.Warnings) > 0 {
@@ -304,8 +304,8 @@ func renderReportTable(c *ui.Context, t *ui.Theme, table ReportTable) {
 		ui.Text(c, "无可用列").FontSize(12).TextColor(t.TextMuted)
 		return
 	}
-	ui.Column(c).FillWidth().Clip().Radius(8).Border(1, t.Border).Children(func() {
-		ui.Row(c).FillWidth().Padding(8, 12).Gap(12).Background(t.Surface).Children(func() {
+	ui.Column(c).FillWidth().Clip().Radius(10).Border(1, hairlineColor(t).Alpha(0.7)).Children(func() {
+		ui.Row(c).FillWidth().Padding(8, 12).Gap(12).Background(subtleColor(t)).Children(func() {
 			for _, column := range table.Columns {
 				ui.Text(c, column).FontSize(11).Bold().TextColor(t.TextMuted).
 					Grow(1).MinWidth(0).MaxLines(1)
@@ -373,8 +373,8 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 
 	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Text(c, "当前站点").FontSize(12).TextColor(t.TextMuted)
-		ui.Text(c, s.currentSite.Label).FontSize(14).Bold()
-		ui.Badge(c, "GSC")
+		ui.Text(c, s.currentSite.Label).FontSize(14).FontWeight(600)
+		tintedBadge(c, "GSC", t.Accent)
 	})
 	ui.Text(c, "选择一份报告立即执行。结果保留数据完整性状态与来源，不会把缺失数据当成 0。").
 		FontSize(12).TextColor(t.TextMuted)
@@ -398,13 +398,17 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 		ui.Grid(c).Columns(2).Gap(12).Children(func() {
 			for _, spec := range specs {
 				spec := spec
-				ui.Column(c).FillWidth().Gap(8).Padding(14).Radius(8).
-					Background(t.Background).Border(1, t.Border).Children(func() {
-					ui.Text(c, spec.Name).FontSize(14).Bold().MaxLines(2)
+				ui.Column(c).FillWidth().Gap(8).Padding(16).Radius(12).
+					Background(cardColor(t)).Border(1, hairlineColor(t).Alpha(0.55)).
+					Shadow(0, 1, 3, 0, cardShadow(t)).Children(func() {
+					ui.Text(c, spec.Name).FontSize(14).FontWeight(600).MaxLines(2)
 					ui.Text(c, spec.ID).FontSize(11).TextColor(t.TextMuted).SingleLine()
 					ui.Text(c, spec.Description).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
 					ui.Row(c).Children(func() {
-						if ui.Button(c, "运行 "+spec.ID).Clicked() {
+						run := ui.Button(c, "运行").Label("运行 "+spec.Name).
+							Padding(4, 12).Radius(7).TextColor(t.Accent).
+							Background(t.Accent.Alpha(0.12))
+						if run.Clicked() {
 							s.startReport(c, spec.ID)
 						}
 					})
@@ -422,7 +426,7 @@ func (s *Shell) renderReportResult(c *ui.Context, t *ui.Theme,
 		if ui.Button(c, "返回报告列表").Clicked() {
 			back = true
 		}
-		ui.Text(c, reportTitle).FontSize(19).Bold()
+		ui.Text(c, reportTitle).FontSize(20).FontWeight(600)
 		ui.Text(c, reportID).FontSize(12).TextColor(t.TextMuted)
 	})
 	if back {
