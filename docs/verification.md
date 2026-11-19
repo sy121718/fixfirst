@@ -40,15 +40,19 @@
 
 ## 剩余 dependency_missing / live_pending
 
-1. **外部执行（1 项 dependency_missing）**：`login`（seoskill.dev 托管账号关联）仍显式降级；本机 Google 授权请使用 `auth login`。`research`/`submit`/`providers run` 已接服务但需要数据库、凭据与 `--confirm`，真实付费/写入仍 live_pending。
+1. **延后项（按用户决定）**：`login` 所代表的 seoskill.dev 托管账号关联与云同步暂不实现，后续单独规划；本机 Google 授权使用 `auth login`。该状态不视为本轮缺口。
+2. `research`/`submit`/`providers run` 已接服务，但需要数据库、凭据与 `--confirm`，真实付费/写入仍 `live_pending`。
 2. **真实依赖验收**：GSC/GA4/Bing/Clicky/Simple Analytics、DataForSEO/Ahrefs、IndexNow/Index My Site、Webhook/邮件、GUI 实机均 `live_pending`。MCP stdio 协议已可启动；真实数据通过 `SEO_GSC_ACCESS_TOKEN`/`SEO_GA4_ACCESS_TOKEN`/`SEO_BING_API_KEY` 注入，尚未做真实账号验收。
 3. **报告 golden**：需从上游固定提交取得离线行级夹具，才能从 implemented 推进到 contract_pass。
 
-## Skills 范围
+## 范围与延后项
 
 15 个 SEO 流程/验收/解析类 Skills 已完成 Go 原生工作流并通过测试：seo、seo-daily-monitoring、seo-site-onboarding、wp-gsc-seo、content-writer、content-auditor、keyword-research、serp-analysis、competitor-analysis、content-gap-analysis、on-page-seo-checker、geo、geo-content-optimizer、pagespeed-audit、avoid-ai-writing。
 
-按用户范围排除 4 个（标 `dependency_missing`，不计入本轮缺口）：SEMrush 浏览器自动化、Namecheap DNS、AliDNS、图片中继生成。
+按用户范围延后/排除（标 `dependency_missing`，不计入本轮缺口）：
+
+- `login`：seoskill.dev 托管账号关联与云同步，后续单独规划；本机授权使用 `auth login`
+- SEMrush 浏览器自动化、Namecheap DNS、AliDNS、图片中继生成
 
 ## 严格门禁
 

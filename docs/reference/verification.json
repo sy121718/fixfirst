@@ -16,7 +16,8 @@
     "MCP stdio JSON-RPC 服务已实现（initialize/tools.list/tools.call）；生产 DataDeps 适配器已支持 GSC/GA4/Bing 环境令牌与抓取/性能注入。",
     "data/gsc-query/export/analytics google report/updates/Clicky/Simple Analytics 报告已接原生提供方或官方事件表；真实账号验收仍 live_pending。",
     "Google OAuth loopback+PKCE 登录/刷新、本地令牌自动刷新与 GA4 Admin 属性列表已实现。",
-    "crawl-queue 按上游语义实现为“抓取后返回排序整改队列”，复用 T04 抓取与 top-fixes 报告，并非持久任务队列。"
+    "crawl-queue 按上游语义实现为“抓取后返回排序整改队列”，复用 T04 抓取与 top-fixes 报告，并非持久任务队列。",
+    "seoskill.dev 托管账号/云同步按用户决定暂不实现；login 作为延后项，不视为本轮缺口。本机授权使用 auth login。"
   ],
   "records": [
     {
@@ -484,7 +485,7 @@
       "status": "dependency_missing",
       "testCommand": "go test ./tests/contract -run '^TestCLIManagement(Surface|Local)$'",
       "evidence": "tests/contract/cli_manage_test.go",
-      "dependency": "CLI 路由已实现；真实账号/数据/付费服务适配器未配置，保持 dependency_missing。",
+      "dependency": "按用户决定暂不实现 seoskill.dev 托管账号关联与云同步；后续单独规划。本机 Google 授权使用 auth login。",
       "liveResult": ""
     },
     {
