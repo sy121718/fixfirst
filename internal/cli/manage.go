@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +16,9 @@ import (
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/localcfg"
 	"mygo-seo/internal/mcp"
+	"mygo-seo/internal/providers"
+	"mygo-seo/internal/providers/clicky"
+	"mygo-seo/internal/providers/simpleanalytics"
 	"mygo-seo/internal/reports"
 	"mygo-seo/internal/skills/native"
 	"mygo-seo/internal/store"
@@ -70,8 +74,12 @@ func runManaged(args []string, stdout, stderr io.Writer) (int, bool) {
 		return runExport(words, args, stdout, stderr), true
 	case "lint":
 		return runLint(args, stdout, stderr), true
-	case "data", "gsc-query", "research", "submit", "updates", "crawl-queue":
-		return managedMissing(args, stdout, stderr, words[0]+" 的生产数据/服务适配器"), true
+	case "data", "gsc-query":
+		return runGSCData(words[0], args, stdout, stderr), true
+	case "updates":
+		return runUpdates(args, stdout, stderr), true
+	case "research", "submit", "crawl-queue":
+		return managedMissing(args, stdout, stderr, words[0]+" 的生产服务适配器"), true
 	}
 	return 0, false
 }
@@ -522,7 +530,10 @@ func runAnalytics(storeCfg *localcfg.Store, words []string, args []string, stdou
 		if len(words) < 3 {
 			return groupHelp(args, stdout, stderr, "analytics google", []string{"properties", "report"})
 		}
-		return managedMissing(args, stdout, stderr, "Google Analytics 连接与属性读取")
+		if words[2] == "report" {
+			return runGA4Report(args, stdout, stderr)
+		}
+		return managedMissing(args, stdout, stderr, "Google Analytics 属性列表")
 	default:
 		return managedErr(args, stdout, stderr, "unknown_command", "未知 analytics 子命令", 2)
 	}
@@ -562,7 +573,7 @@ func analyticsAction(storeCfg *localcfg.Store, provider, action string, args []s
 		}
 		return managedResult(args, stdout, stderr, contracts.StatusComplete, conn, nil)
 	case "report":
-		return managedMissing(args, stdout, stderr, "统计提供方报告执行器")
+		return analyticsReport(storeCfg, provider, args, stdout, stderr)
 	default:
 		return managedErr(args, stdout, stderr, "unknown_command", "未知 analytics 动作", 2)
 	}
@@ -744,7 +755,129 @@ func runExport(words []string, args []string, stdout, stderr io.Writer) int {
 	if len(words) < 2 {
 		return groupHelp(args, stdout, stderr, "export", []string{"update-postmortem", "refresh-priorities"})
 	}
-	return managedMissing(args, stdout, stderr, "导出所需的报告数据依赖")
+	reportID := map[string]string{
+		"update-postmortem":  "update-postmortem",
+		"refresh-priorities": "refresh-priorities",
+	}[words[1]]
+	if reportID == "" {
+		return managedErr(args, stdout, stderr, "unknown_command", "未知 export 子命令", 2)
+	}
+	site, ok := flagValue(args, "--site")
+	if !ok || site == "" {
+		return managedErr(args, stdout, stderr, "missing_argument", "export 需要 --site", 2)
+	}
+	scope, err := scopeFromArgs(args)
+	if err != nil {
+		return managedErr(args, stdout, stderr, "scope_required", err.Error(), 2)
+	}
+	service := reports.NewService(reports.ProductionDepsFromEnv())
+	result, runErr := service.RunReport(context.Background(), scope, reportID,
+		json.RawMessage(`{"site":`+strconv.Quote(site)+`}`))
+	if runErr != nil {
+		return managedErr(args, stdout, stderr, "export_failed", runErr.Error(), 3)
+	}
+	if output, ok := flagValue(args, "--output"); ok && output != "" {
+		payload := map[string]any{"status": result.Status, "warnings": result.Warnings}
+		if len(result.Data) > 0 {
+			var data any
+			if err := json.Unmarshal(result.Data, &data); err == nil {
+				payload["data"] = data
+			}
+		}
+		encoded, _ := json.MarshalIndent(payload, "", "  ")
+		if err := os.WriteFile(output, append(encoded, '\n'), 0o600); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+	}
+	return writeResult(args, stdout, stderr, result)
+}
+
+func runGSCData(kind string, args []string, stdout, stderr io.Writer) int {
+	site, ok := flagValue(args, "--site")
+	if !ok || site == "" {
+		return managedErr(args, stdout, stderr, "missing_argument", "需要 --site", 2)
+	}
+	scope, err := scopeFromArgs(args)
+	if err != nil {
+		return managedErr(args, stdout, stderr, "scope_required", err.Error(), 2)
+	}
+	deps := reports.ProductionDepsFromEnv()
+	if deps.GSC == nil {
+		return managedMissing(args, stdout, stderr, "GSC 访问令牌（SEO_GSC_ACCESS_TOKEN/PROPERTY）")
+	}
+	dimensions := []string{"query", "page"}
+	if kind == "gsc-query" {
+		dimensions = []string{"query"}
+	}
+	if raw, ok := flagValue(args, "--dimensions"); ok {
+		dimensions = nil
+		for _, part := range strings.Split(raw, ",") {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
+				dimensions = append(dimensions, trimmed)
+			}
+		}
+	}
+	days, _ := intFlag(args, "--days", 0)
+	limit, _ := intFlag(args, "--limit", 0)
+	startDate, _ := flagValue(args, "--start-date")
+	endDate, _ := flagValue(args, "--end-date")
+	searchType, _ := flagValue(args, "--type")
+	data, dataErr := deps.GSC(context.Background(), scope, reports.GSCQuery{
+		Site: site, Dimensions: dimensions, Days: days,
+		StartDate: startDate, EndDate: endDate, SearchType: searchType,
+		RowLimit: limit, Refresh: hasFlag(args, "--refresh"),
+	})
+	if dataErr != nil {
+		return managedErr(args, stdout, stderr, "provider_failed", dataErr.Error(), 3)
+	}
+	return managedResult(args, stdout, stderr, data.Status, data, data.Warnings)
+}
+
+func runGA4Report(args []string, stdout, stderr io.Writer) int {
+	property, ok := flagValue(args, "--property")
+	if !ok || property == "" {
+		return managedErr(args, stdout, stderr, "missing_argument", "需要 --property", 2)
+	}
+	scope, err := scopeFromArgs(args)
+	if err != nil {
+		return managedErr(args, stdout, stderr, "scope_required", err.Error(), 2)
+	}
+	deps := reports.ProductionDepsFromEnv()
+	if deps.GA4 == nil {
+		return managedMissing(args, stdout, stderr, "GA4 访问令牌（SEO_GA4_ACCESS_TOKEN/PROPERTY）")
+	}
+	dimensions := []string{"landingPage"}
+	if raw, ok := flagValue(args, "--dimensions"); ok {
+		dimensions = nil
+		for _, part := range strings.Split(raw, ",") {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
+				dimensions = append(dimensions, trimmed)
+			}
+		}
+	}
+	limit, _ := intFlag(args, "--limit", 0)
+	startDate, _ := flagValue(args, "--start-date")
+	endDate, _ := flagValue(args, "--end-date")
+	data, dataErr := deps.GA4(context.Background(), scope, reports.GA4Query{
+		Property: property, Dimensions: dimensions, Limit: limit,
+		StartDate: startDate, EndDate: endDate, Refresh: hasFlag(args, "--refresh"),
+	})
+	if dataErr != nil {
+		return managedErr(args, stdout, stderr, "provider_failed", dataErr.Error(), 3)
+	}
+	return managedResult(args, stdout, stderr, data.Status, data, data.Warnings)
+}
+
+func intFlag(args []string, name string, fallback int) (int, bool) {
+	value, ok := flagValue(args, name)
+	if !ok {
+		return fallback, false
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil {
+		return fallback, false
+	}
+	return parsed, true
 }
 
 func runLint(args []string, stdout, stderr io.Writer) int {
@@ -819,4 +952,109 @@ func copyDir(source, dest string) error {
 		}
 		return os.WriteFile(target, data, 0o644)
 	})
+}
+
+func runUpdates(args []string, stdout, stderr io.Writer) int {
+	product, _ := flagValue(args, "--product")
+	if product == "" {
+		product = "Ranking"
+	}
+	limit, _ := intFlag(args, "--limit", 10)
+	updates := reports.RankingUpdates(product, limit)
+	status := contracts.StatusComplete
+	warnings := []string{}
+	if len(updates) == 0 {
+		status = contracts.StatusEmpty
+		warnings = append(warnings, "没有匹配的官方更新事件")
+	}
+	return managedResult(args, stdout, stderr, status, map[string]any{
+		"source": "Google Search Status Dashboard", "product": product, "updates": updates,
+	}, warnings)
+}
+
+func analyticsReport(storeCfg *localcfg.Store, provider string, args []string, stdout, stderr io.Writer) int {
+	connections, _ := storeCfg.Connections()
+	conn := connections["analytics:"+provider]
+	if !conn.Connected || conn.CredentialRef == "" {
+		return managedMissing(args, stdout, stderr, provider+" 统计连接")
+	}
+	secret, err := resolveCredential(conn.CredentialRef)
+	if err != nil {
+		return managedErr(args, stdout, stderr, "credential_missing", err.Error(), 3)
+	}
+	scope, err := scopeFromArgs(args)
+	if err != nil {
+		return managedErr(args, stdout, stderr, "scope_required", err.Error(), 2)
+	}
+	limit, _ := intFlag(args, "--limit", 1000)
+	var dataset providers.Dataset
+	switch provider {
+	case "clicky":
+		siteID := conn.Property
+		if value, ok := flagValue(args, "--property"); ok && value != "" {
+			siteID = value
+		}
+		if siteID == "" {
+			return managedErr(args, stdout, stderr, "missing_argument", "Clicky 需要站点 ID（connect --property 或 --property）", 2)
+		}
+		types, _ := flagValue(args, "--type")
+		if types == "" {
+			types = "pages"
+		}
+		date, _ := flagValue(args, "--date")
+		if date == "" {
+			date = "last-30-days"
+		}
+		input, _ := json.Marshal(map[string]any{"type": types, "date": date, "limit": limit})
+		var fetchErr error
+		dataset, fetchErr = clicky.New(clicky.Config{SiteID: siteID, Sitekey: secret}).Fetch(context.Background(), scope, input)
+		if fetchErr != nil {
+			return managedErr(args, stdout, stderr, "provider_failed", fetchErr.Error(), 3)
+		}
+		dataset = dataset
+	case "simple-analytics":
+		hostname := conn.Property
+		if value, ok := flagValue(args, "--hostname"); ok && value != "" {
+			hostname = value
+		}
+		if hostname == "" {
+			return managedErr(args, stdout, stderr, "missing_argument", "Simple Analytics 需要 hostname（connect --property 或 --hostname）", 2)
+		}
+		input := map[string]any{"hostname": hostname, "limit": limit}
+		if value, ok := flagValue(args, "--start-date"); ok {
+			input["startDate"] = value
+		}
+		if value, ok := flagValue(args, "--end-date"); ok {
+			input["endDate"] = value
+		}
+		raw, _ := json.Marshal(input)
+		var fetchErr error
+		dataset, fetchErr = simpleanalytics.New(simpleanalytics.Config{APIKey: secret}).Fetch(context.Background(), scope, raw)
+		if fetchErr != nil {
+			return managedErr(args, stdout, stderr, "provider_failed", fetchErr.Error(), 3)
+		}
+		dataset = dataset
+	default:
+		return managedErr(args, stdout, stderr, "unknown_provider", "未知统计提供方", 2)
+	}
+	return managedResult(args, stdout, stderr, dataset.Status, dataset, dataset.Warnings)
+}
+
+func resolveCredential(ref string) (string, error) {
+	switch {
+	case strings.HasPrefix(ref, "env:"):
+		value := strings.TrimSpace(os.Getenv(strings.TrimPrefix(ref, "env:")))
+		if value == "" {
+			return "", fmt.Errorf("凭据引用 %s 对应的环境变量为空", ref)
+		}
+		return value, nil
+	case strings.HasPrefix(ref, "file:"):
+		data, err := os.ReadFile(strings.TrimPrefix(ref, "file:"))
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(string(data)), nil
+	default:
+		return "", fmt.Errorf("凭据引用必须是 env:NAME 或 file:/path，不保存明文密钥")
+	}
 }
