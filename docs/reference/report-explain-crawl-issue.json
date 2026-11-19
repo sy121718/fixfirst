@@ -1,0 +1,66 @@
+{
+  "report": {
+    "id": "explain-crawl-issue",
+    "category": "crawl",
+    "name": "Explain a crawl issue",
+    "description": "Explain what one crawler rule means, why it may matter, and how to verify a fix.",
+    "useWhen": [
+      "A crawl returned a rule ID you do not recognize.",
+      "You need implementation and verification guidance before creating work."
+    ],
+    "avoidWhen": [
+      "You need the URLs affected by the rule.",
+      "You have not selected a valid crawler rule ID."
+    ],
+    "outcome": "A plain-English rule explanation with fix and verification steps.",
+    "readOrder": [
+      "category, default severity, and why it matters",
+      "fix steps and ignored impact",
+      "verification method and agent hints"
+    ],
+    "doNotClaim": [
+      "Guidance describes the checked condition, not a search-engine penalty or guaranteed ranking effect.",
+      "Default severity is generic prioritization metadata, not actual urgency.",
+      "The rule definition alone does not prove any page triggered it."
+    ],
+    "verify": "Pair the definition with the matching issues from a site crawl and confirm the per-URL evidence.",
+    "related": [
+      {
+        "id": "crawler-rules",
+        "reason": "Finds a rule id."
+      },
+      {
+        "id": "top-fixes",
+        "reason": "Ranks the fix queue."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "explain-crawl-issue",
+          "view": "actions"
+        },
+        "cli": "seo reports run explain-crawl-issue --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "ruleId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ruleId"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

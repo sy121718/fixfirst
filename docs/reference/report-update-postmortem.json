@@ -1,0 +1,87 @@
+{
+  "report": {
+    "id": "update-postmortem",
+    "category": "workflows",
+    "name": "Google update impact review",
+    "description": "Find the pages and queries that gained or lost around a confirmed Google ranking update.",
+    "useWhen": [
+      "You need winners and losers around a known update window.",
+      "You want to compare affected segments and known site changes."
+    ],
+    "avoidWhen": [
+      "You want the report to claim the update caused every change.",
+      "The comparison periods are incomplete or contain major unrecorded changes."
+    ],
+    "outcome": "A post-update review of winners, losers, confounders, and next checks.",
+    "readOrder": [
+      "workflow step statuses, finalized date windows, and source completeness",
+      "failed measurements, retained limits, and caveats",
+      "update, insights, templateMovement, and segments"
+    ],
+    "doNotClaim": [
+      "The cause remains not established even when dates overlap.",
+      "Retained winners and losers are not a complete inventory when sources are capped or filtered.",
+      "Do not claim update causation, recovery probability, or future traffic."
+    ],
+    "verify": "Inspect representative URLs from affected segments and reproduce technical changes before any rollback.",
+    "related": [
+      {
+        "id": "update-correlation",
+        "reason": "Adds update timing."
+      },
+      {
+        "id": "segment-impact",
+        "reason": "Shows where movement sits."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "update-postmortem",
+          "view": "actions"
+        },
+        "cli": "seo reports run update-postmortem --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "recentDays": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "knownConfounders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

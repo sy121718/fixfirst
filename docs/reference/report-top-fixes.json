@@ -1,0 +1,101 @@
+{
+  "report": {
+    "id": "top-fixes",
+    "category": "crawl",
+    "name": "Top technical SEO fixes",
+    "description": "Turn crawl findings into a short, ranked queue of technical issues to investigate first.",
+    "useWhen": [
+      "A crawl contains too many findings to review at once.",
+      "You need representative URLs and reasons for the highest priorities."
+    ],
+    "avoidWhen": [
+      "You need every affected URL for one rule.",
+      "You plan to treat rank as proof of business impact."
+    ],
+    "outcome": "A focused technical fix queue with issue evidence and example URLs.",
+    "readOrder": [
+      "dataSources, summary, warnings, and caveats",
+      "per-item rule id, affected count, sample URLs, scoreFactors, and whyThisRanks",
+      "effort, fix guidance, and verification"
+    ],
+    "doNotClaim": [
+      "Rank means highest among retained eligible findings, not globally highest, because the crawl or category may be capped.",
+      "Missing provider joins stay unavailable and a numeric zero is meaningful only when the source is complete.",
+      "This is not a forecast of rankings, traffic, or revenue."
+    ],
+    "verify": "Repeat the same crawl configuration after implementation and confirm the rule no longer triggers.",
+    "related": [
+      {
+        "id": "explain-crawl-issue",
+        "reason": "Explains the rule."
+      },
+      {
+        "id": "site-crawl",
+        "reason": "Provides the source crawl."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "top-fixes",
+          "view": "actions"
+        },
+        "cli": "seo reports run top-fixes --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "site": {
+          "type": "string"
+        },
+        "maxPages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "maxDepth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "fetchIntervalCap": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fetchIntervalMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "category": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

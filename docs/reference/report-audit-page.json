@@ -1,0 +1,80 @@
+{
+  "report": {
+    "id": "audit-page",
+    "category": "reporting",
+    "name": "Single-page SEO audit",
+    "description": "Check one URL for response, indexability, metadata, headings, links, and page content evidence.",
+    "useWhen": [
+      "One page needs a technical review before you change it.",
+      "A broader report points to a specific URL."
+    ],
+    "avoidWhen": [
+      "You need to discover issues across a whole site.",
+      "The page requires a logged-in browser session."
+    ],
+    "outcome": "A page-level audit that separates observed evidence from review advice.",
+    "readOrder": [
+      "fetchDiagnostics, warnings, and the final fetched URL",
+      "observed page fields and structured-data findings",
+      "issues and recommendations"
+    ],
+    "doNotClaim": [
+      "One page cannot support a sitewide conclusion.",
+      "Title pixel width is a review estimator, not a Google limit.",
+      "The fetched version is not proof that Google indexed that version."
+    ],
+    "verify": "Re-fetch the URL after the edit and confirm the observed field changed.",
+    "related": [
+      {
+        "id": "redirect-trace",
+        "reason": "Debugs the redirect chain."
+      },
+      {
+        "id": "performance-audit",
+        "reason": "Adds page speed evidence."
+      },
+      {
+        "id": "content-optimization",
+        "reason": "Builds a query-led brief."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "audit-page",
+          "view": "actions"
+        },
+        "cli": "seo reports run audit-page --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "site": {
+          "type": "string"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,114 @@
+{
+  "report": {
+    "id": "decaying-pages",
+    "category": "opportunities",
+    "name": "Pages losing search clicks",
+    "description": "Find pages and queries with meaningful click declines across comparable Search Console periods.",
+    "useWhen": [
+      "You want to investigate a sustained organic search decline.",
+      "You need the pages and queries behind lost clicks."
+    ],
+    "avoidWhen": [
+      "The newer period is incomplete or not comparable.",
+      "You want to assume every decline is caused by old content."
+    ],
+    "outcome": "A ranked investigation list with before-and-after search evidence.",
+    "readOrder": [
+      "dataStatus, ranges, and source.completeness",
+      "current and previous fetched rows, caps, truncation, and invalid rows in selection",
+      "summary.observedRetainedQueryClickLoss versus the returned subset",
+      "per-item clicks, impressions, CTR, position, and signals"
+    ],
+    "doNotClaim": [
+      "A diagnosis such as lost_position or lost_ctr labels correlated movement, not a cause.",
+      "Missing retained rows are not zero traffic.",
+      "Do not sum capped rows into a property-wide loss."
+    ],
+    "verify": "Check deployments, live indexability, and SERP composition for the affected URLs before editing.",
+    "related": [
+      {
+        "id": "refresh-priorities",
+        "reason": "Combines decline signals."
+      },
+      {
+        "id": "segment-impact",
+        "reason": "Shows where movement concentrates."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "decaying-pages",
+          "view": "actions"
+        },
+        "cli": "seo reports run decaying-pages --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "comparison": {
+          "type": "string",
+          "enum": [
+            "previous-period",
+            "year-over-year"
+          ]
+        },
+        "minDropPct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "minPreviousClicks": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "minClickLoss": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

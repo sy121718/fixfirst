@@ -1,0 +1,6 @@
+# Local credentials and private configuration
+config.local.json
+config.local.json.*
+.env
+.env.*
+!.env.example

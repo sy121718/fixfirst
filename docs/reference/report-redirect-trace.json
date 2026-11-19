@@ -1,0 +1,81 @@
+{
+  "report": {
+    "id": "redirect-trace",
+    "category": "monitoring",
+    "name": "Redirect trace",
+    "description": "Follow every redirect hop and check the final page, indexability, and canonical signals.",
+    "useWhen": [
+      "A URL redirects unexpectedly or through several hops.",
+      "You need to verify the final destination after a migration."
+    ],
+    "avoidWhen": [
+      "You need to discover redirect issues across a whole site.",
+      "The URL requires a signed-in browser session."
+    ],
+    "outcome": "The complete redirect chain with final response and page checks.",
+    "readOrder": [
+      "chain in order with requested URL, status, Location, resolved next, and duration",
+      "finalUrl versus finalPage and summary.finalStatus",
+      "summary.issues",
+      "metaRobots, xRobotsTag, canonical, and warnings"
+    ],
+    "doNotClaim": [
+      "The trace is one observation from the machine and time that ran it, and CDNs, geography, cookies, or later deploys can differ.",
+      "A canonical elsewhere or a 302 can be intentional.",
+      "JavaScript rendering affects final-page extraction, not the HTTP chain."
+    ],
+    "verify": "Re-run the trace after deployment and confirm the intended destination and status.",
+    "related": [
+      {
+        "id": "link-recovery",
+        "reason": "Prioritises search-value URLs."
+      },
+      {
+        "id": "audit-page",
+        "reason": "Audits the final page."
+      },
+      {
+        "id": "audit-urls",
+        "reason": "Runs bounded checks."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "redirect-trace",
+          "view": "actions"
+        },
+        "cli": "seo reports run redirect-trace --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "maxHops": {
+          "type": "number"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

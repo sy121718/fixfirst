@@ -1,0 +1,54 @@
+{
+  "schema": "mygo-seo/upstream-behavior/v1",
+  "upstream": {
+    "package": "seo",
+    "version": "0.24.0",
+    "commit": "dc76da230f2b21c1272db22097ce07bbc95bcf2d"
+  },
+  "method": "隔离 HOME、DO_NOT_TRACK=1、CI=1；仅 --version、未知命令、缺参、MCP 构造测试；未访问账号或付费接口。",
+  "cases": [
+    {
+      "args": [
+        "--version"
+      ],
+      "exitCode": 0,
+      "stdout": "0.24.0\n",
+      "stderr": ""
+    },
+    {
+      "args": [
+        "no-such-command"
+      ],
+      "exitCode": 2,
+      "stdout": "",
+      "stderr": "Error: Unknown command no-such-command\n"
+    },
+    {
+      "args": [
+        "quick-wins"
+      ],
+      "exitCode": 2,
+      "stdout": "",
+      "stderr": "`seo quick-wins` is now `seo report --section quick-wins`. The old name stops working in 1.0.0.\nError: No site given. Pass --site with a domain, URL or sc-domain: property. Run `seo sites` to list your Search Console properties.\n"
+    },
+    {
+      "args": [
+        "reports",
+        "run"
+      ],
+      "exitCode": 2,
+      "stdout": "",
+      "stderr": "Error: Missing required positional argument: ID\n"
+    },
+    {
+      "args": [
+        "mcp",
+        "serve",
+        "--test"
+      ],
+      "exitCode": 0,
+      "stdout": "seo MCP server constructed successfully.\n",
+      "stderr": ""
+    }
+  ]
+}

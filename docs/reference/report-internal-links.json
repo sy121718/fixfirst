@@ -1,0 +1,92 @@
+{
+  "report": {
+    "id": "internal-links",
+    "category": "opportunities",
+    "name": "Internal links",
+    "description": "Crawl a site and find the internal links it is missing, across the whole site or to one target URL, each placed in a real sentence with a real phrase as anchor text.",
+    "useWhen": [
+      "Pages that belong together do not link to each other.",
+      "A target page needs more contextual links from the rest of the site."
+    ],
+    "avoidWhen": [
+      "You want links added automatically.",
+      "The site cannot be crawled from this machine."
+    ],
+    "outcome": "Links to add with the source sentence and anchor, judged by Jev when a TypeSafe key is set, plus orphan and weakly linked pages.",
+    "readOrder": [
+      "dataStatus, target verification, aliases, canonical, and technical signals",
+      "source completeness and selection attempted, checked, failed, unchecked, and exclusions",
+      "per-item exact versus lexical matches and linkEvidence",
+      "per-item placement: the sentence where a link fits, its anchors, and contentSimilarity"
+    ],
+    "doNotClaim": [
+      "The live check stops at 40 source pages, so unchecked candidates can remain and absence is not proven.",
+      "Query overlap does not prove a link belongs or that adding one improves rankings.",
+      "Priority is a heuristic, not estimated impact.",
+      "Placement sentences, anchors and contentSimilarity are text heuristics; they do not prove the link helps a reader."
+    ],
+    "verify": "Read the source passage, add one contextual link if the target is genuinely useful, and re-crawl to confirm it.",
+    "related": [
+      {
+        "id": "cannibalisation",
+        "reason": "Checks URL overlap."
+      },
+      {
+        "id": "content-optimization",
+        "reason": "Builds a page brief."
+      },
+      {
+        "id": "page-opportunities",
+        "reason": "Reviews one URL."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "internal-links",
+          "view": "actions"
+        },
+        "cli": "seo reports run internal-links --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "targetUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "maxPages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        },
+        "startDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "endDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

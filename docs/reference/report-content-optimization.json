@@ -1,0 +1,103 @@
+{
+  "report": {
+    "id": "content-optimization",
+    "category": "ai-search",
+    "name": "Search-led content brief",
+    "description": "Turn a page and its Search Console queries into a practical brief for improving relevance and coverage.",
+    "useWhen": [
+      "An existing page has search demand but needs a clearer improvement plan.",
+      "You want first-party query evidence beside the current page content."
+    ],
+    "avoidWhen": [
+      "The URL has no useful Search Console history.",
+      "You want generated copy or a traffic forecast."
+    ],
+    "outcome": "A page brief with query evidence, content checks, and specific review points.",
+    "readOrder": [
+      "sourceReport dataStatus, selection, benchmark.possiblyTruncated, and verification.status",
+      "summary.score and primaryIntent as heuristics",
+      "topActions separating technical-check and unverified from verified observations",
+      "intentMix and the source query metrics"
+    ],
+    "doNotClaim": [
+      "estimatedClickLift and score are prioritisation heuristics, not forecasts or quality grades.",
+      "Query wording is not a content mandate.",
+      "Adding suggested wording is not guaranteed traffic."
+    ],
+    "verify": "Fetch the page after the edit and confirm the missing answer block or clearer framing is present.",
+    "related": [
+      {
+        "id": "page-opportunities",
+        "reason": "Adds query-level opportunities."
+      },
+      {
+        "id": "internal-links",
+        "reason": "Finds contextual links."
+      },
+      {
+        "id": "quick-wins",
+        "reason": "Ranks CTR opportunities."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "content-optimization",
+          "view": "actions"
+        },
+        "cli": "seo reports run content-optimization --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "minImpressions": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "verifyContent": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": [
+        "site",
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

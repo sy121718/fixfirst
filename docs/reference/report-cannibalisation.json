@@ -1,0 +1,240 @@
+{
+  "report": {
+    "id": "cannibalisation",
+    "category": "opportunities",
+    "name": "Query and URL overlap",
+    "description": "Find search queries that appear across several URLs and decide whether the overlap needs attention.",
+    "useWhen": [
+      "Several pages may be competing for the same search intent.",
+      "You want query-level evidence before merging or redirecting pages."
+    ],
+    "avoidWhen": [
+      "You plan to treat every multi-URL query as a problem.",
+      "The site has too little Search Console data for meaningful overlap."
+    ],
+    "outcome": "A ranked review list of queries, URLs, and their share of search exposure.",
+    "readOrder": [
+      "dataStatus and both source.pageExposure and source.propertyDemand with validation counts and completeness",
+      "selection to see why groups were excluded or suppressed",
+      "per-page clicks, impressions, position, impression share, reviewContext, and HHI",
+      "priority.score and suggestedOwnerUrl",
+      "dataSource plus evidence.imports file dates, hashes, and row quality when the run used researchFiles"
+    ],
+    "doNotClaim": [
+      "URL overlap is a review candidate, not proven harmful cannibalisation.",
+      "suggestedOwnerUrl is a low-confidence mechanical pick that requires intent review.",
+      "priority.score is a heuristic, not estimated click lift, and a partial source cannot support an all-clear.",
+      "Research-import rows are provider estimates that support multiple-ranking-URL claims only, not traffic or Search Console-verified cannibalisation."
+    ],
+    "verify": "Compare intent and live SERPs for the overlapping URLs before consolidating anything.",
+    "related": [
+      {
+        "id": "query-clusters",
+        "reason": "Groups related query themes."
+      },
+      {
+        "id": "internal-links",
+        "reason": "Clarifies link ownership."
+      },
+      {
+        "id": "content-optimization",
+        "reason": "Differentiates page intent."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "cannibalisation",
+          "view": "actions"
+        },
+        "cli": "seo reports run cannibalisation --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "minImpressions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "researchFiles": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "dataset": {
+                "type": "string",
+                "const": "ranked-keywords"
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "dataforseo",
+                  "ahrefs"
+                ]
+              },
+              "exportedAt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "csv",
+                  "json",
+                  "jsonl"
+                ]
+              },
+              "rowLimit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "columns": {
+                "type": "object",
+                "properties": {
+                  "keyword": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing the search query."
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing the ranking URL."
+                  },
+                  "position": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing grouped position."
+                  },
+                  "absolutePosition": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing absolute result position."
+                  },
+                  "searchVolume": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing monthly search volume."
+                  },
+                  "keywordDifficulty": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing keyword difficulty."
+                  },
+                  "cpc": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing cost per click."
+                  },
+                  "paidCompetition": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing paid competition."
+                  },
+                  "intent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing search intent."
+                  },
+                  "resultCount": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing estimated result count."
+                  },
+                  "estimatedTraffic": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing estimated monthly visits."
+                  },
+                  "resultType": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing result type."
+                  },
+                  "searchVolumeUpdatedAt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing the search volume update date."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Optional canonical field to source column mapping. Named fields override automatic header matching."
+              }
+            },
+            "required": [
+              "dataset",
+              "file",
+              "provider",
+              "exportedAt"
+            ],
+            "additionalProperties": false
+          },
+          "description": "One to four local ranked-keyword exports from the same provider and market."
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

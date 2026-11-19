@@ -1,0 +1,119 @@
+{
+  "report": {
+    "id": "segment-impact",
+    "category": "diagnosis",
+    "name": "Search impact by segment",
+    "description": "Compare page or query groups across equal periods to find which parts of a site moved.",
+    "useWhen": [
+      "A traffic change may be concentrated in one directory, page type, or query group.",
+      "You need to separate broad movement from a local segment issue."
+    ],
+    "avoidWhen": [
+      "The periods are incomplete or not comparable.",
+      "Missing Search Console rows would be mistaken for zero activity."
+    ],
+    "outcome": "A segment comparison showing where clicks and impressions changed.",
+    "readOrder": [
+      "before, after, and rangeDays",
+      "dataStatus and source.before, source.after, and completeness for caps and truncation",
+      "selection invalid, duplicate, conflicting, matched, unmatched, returned, and limited rows",
+      "per-item clickDelta, impressionDelta, and positionDelta, then unmatchedSegments"
+    ],
+    "doNotClaim": [
+      "A positive positionDelta is worse because a larger average position is lower in results.",
+      "unmatchedSegments are retained in one window only and are not gains from or losses to zero.",
+      "A limited or truncated result cannot support an inventory-wide winner or loser."
+    ],
+    "verify": "Audit the top matched movers pages and query intent before drawing a segment conclusion.",
+    "related": [
+      {
+        "id": "traffic-anomaly",
+        "reason": "Confirms movement first."
+      },
+      {
+        "id": "decaying-pages",
+        "reason": "Shows click declines."
+      },
+      {
+        "id": "update-postmortem",
+        "reason": "Frames movement around an update."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "segment-impact",
+          "view": "actions"
+        },
+        "cli": "seo reports run segment-impact --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string",
+          "minLength": 1
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 240
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "dimension": {
+          "type": "string",
+          "enum": [
+            "page",
+            "query",
+            "country",
+            "device"
+          ]
+        },
+        "compareDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 240
+        },
+        "startDate": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "endDate": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "maxRows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 250000
+        },
+        "unmatchedLimit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

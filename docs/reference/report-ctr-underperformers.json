@@ -1,0 +1,97 @@
+{
+  "report": {
+    "id": "ctr-underperformers",
+    "category": "opportunities",
+    "name": "CTR underperformers",
+    "description": "Find high-impression queries whose click-through rate trails comparable queries at similar positions.",
+    "useWhen": [
+      "You want title or snippet review candidates backed by Search Console data.",
+      "You need to compare CTR fairly across similar average positions."
+    ],
+    "avoidWhen": [
+      "You want a promised click uplift.",
+      "The comparison groups have too little data."
+    ],
+    "outcome": "A ranked list of query and page pairs with CTR comparison evidence.",
+    "readOrder": [
+      "dataStatus, range, source.completeness, possiblyTruncated, and validation counts",
+      "brand terms used, then selection before the queue; rows at average position 4 or worse belong to quick-wins",
+      "per-item query, URL, impressions, position, observed CTR, target CTR, benchmark source, and queryFlags",
+      "estimated shortfall"
+    ],
+    "doNotClaim": [
+      "The shortfall is directional prioritisation math, not a traffic forecast.",
+      "Page-one average position hides day, device, geography, and result-feature variation.",
+      "A partial empty result is not an all-clear."
+    ],
+    "verify": "Inspect the current SERP and displayed title link, then compare a complete later period after testing framing.",
+    "related": [
+      {
+        "id": "quick-wins",
+        "reason": "Ranks position 4-10 opportunities."
+      },
+      {
+        "id": "page-opportunities",
+        "reason": "Reviews one URL."
+      },
+      {
+        "id": "content-optimization",
+        "reason": "Builds a page brief."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "ctr-underperformers",
+          "view": "actions"
+        },
+        "cli": "seo reports run ctr-underperformers --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string",
+          "minLength": 1
+        },
+        "minImpressions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

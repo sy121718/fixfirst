@@ -1,0 +1,182 @@
+{
+  "reports": [
+    {
+      "id": "ai-referrals",
+      "category": "ai-search",
+      "name": "AI referral traffic",
+      "description": "Find visits from known AI products in Google Analytics and see a ranked, bounded set of landing pages that received them."
+    },
+    {
+      "id": "audit-page",
+      "category": "reporting",
+      "name": "Single-page SEO audit",
+      "description": "Check one URL for response, indexability, metadata, headings, links, and page content evidence."
+    },
+    {
+      "id": "audit-urls",
+      "category": "crawl",
+      "name": "Selected URL audit",
+      "description": "Audit a specific list of pages without crawling the rest of the site."
+    },
+    {
+      "id": "cannibalisation",
+      "category": "opportunities",
+      "name": "Query and URL overlap",
+      "description": "Find search queries that appear across several URLs and decide whether the overlap needs attention."
+    },
+    {
+      "id": "content-optimization",
+      "category": "ai-search",
+      "name": "Search-led content brief",
+      "description": "Turn a page and its Search Console queries into a practical brief for improving relevance and coverage."
+    },
+    {
+      "id": "crawler-rules",
+      "category": "crawl",
+      "name": "Crawler rule catalog",
+      "description": "Find the available technical check IDs and the evidence each crawler rule looks for."
+    },
+    {
+      "id": "ctr-underperformers",
+      "category": "opportunities",
+      "name": "CTR underperformers",
+      "description": "Find high-impression queries whose click-through rate trails comparable queries at similar positions."
+    },
+    {
+      "id": "decaying-pages",
+      "category": "opportunities",
+      "name": "Pages losing search clicks",
+      "description": "Find pages and queries with meaningful click declines across comparable Search Console periods."
+    },
+    {
+      "id": "explain-crawl-issue",
+      "category": "crawl",
+      "name": "Explain a crawl issue",
+      "description": "Explain what one crawler rule means, why it may matter, and how to verify a fix."
+    },
+    {
+      "id": "index-coverage",
+      "category": "monitoring",
+      "name": "Index coverage signals",
+      "description": "Compare the pages your site exposes with pages that had Google Search visibility, then choose representative URLs for URL Inspection."
+    },
+    {
+      "id": "internal-links",
+      "category": "opportunities",
+      "name": "Internal links",
+      "description": "Crawl a site and find the internal links it is missing, across the whole site or to one target URL, each placed in a real sentence with a real phrase as anchor text."
+    },
+    {
+      "id": "link-recovery",
+      "category": "monitoring",
+      "name": "Recover broken search-value URLs",
+      "description": "Find URLs that previously earned search clicks but now fail, redirect poorly, or block indexing."
+    },
+    {
+      "id": "page-opportunities",
+      "category": "ai-search",
+      "name": "Opportunities for one page",
+      "description": "Find Search Console queries and page evidence that point to useful improvements for one URL."
+    },
+    {
+      "id": "performance-audit",
+      "category": "ai-search",
+      "name": "Page performance audit",
+      "description": "Run Lighthouse lab checks and add CrUX field Core Web Vitals when that data is available."
+    },
+    {
+      "id": "query-clusters",
+      "category": "opportunities",
+      "name": "Search query clusters",
+      "description": "Group related Search Console queries so repeated demand themes are easier to review."
+    },
+    {
+      "id": "quick-wins",
+      "category": "opportunities",
+      "name": "Page-one CTR opportunities",
+      "description": "Find page-one query and URL pairs whose CTR deserves a closer look."
+    },
+    {
+      "id": "redirect-trace",
+      "category": "monitoring",
+      "name": "Redirect trace",
+      "description": "Follow every redirect hop and check the final page, indexability, and canonical signals."
+    },
+    {
+      "id": "refresh-priorities",
+      "category": "workflows",
+      "name": "Content refresh priorities",
+      "description": "Combine search declines and near-term opportunities into a ranked content review queue."
+    },
+    {
+      "id": "search-performance-overview",
+      "category": "workflows",
+      "name": "Search performance overview",
+      "description": "Find where Google Search performance changed and choose the next focused report to inspect it."
+    },
+    {
+      "id": "second-page",
+      "category": "reporting",
+      "name": "Second-page opportunities",
+      "description": "Find URLs averaging positions 11 to 20 and see the queries behind each opportunity."
+    },
+    {
+      "id": "segment-impact",
+      "category": "diagnosis",
+      "name": "Search impact by segment",
+      "description": "Compare page or query groups across equal periods to find which parts of a site moved."
+    },
+    {
+      "id": "setup-check",
+      "category": "setup",
+      "name": "Check local setup",
+      "description": "Check Google login, scopes, local configuration, and saved defaults before running reports."
+    },
+    {
+      "id": "site-crawl",
+      "category": "crawl",
+      "name": "Sitemap health pass and technical site crawl",
+      "description": "Start with a lightweight sitemap health pass, then run a full technical crawl only when page bodies and content-level evidence are needed."
+    },
+    {
+      "id": "striking-distance",
+      "category": "diagnosis",
+      "name": "Queries near page one",
+      "description": "Find Search Console query and page pairs averaging positions 11 to 20."
+    },
+    {
+      "id": "top-fixes",
+      "category": "crawl",
+      "name": "Top technical SEO fixes",
+      "description": "Turn crawl findings into a short, ranked queue of technical issues to investigate first."
+    },
+    {
+      "id": "traffic-anomaly",
+      "category": "diagnosis",
+      "name": "Unusual search traffic changes",
+      "description": "Find recent clicks or impressions that moved beyond the site's normal Search Console pattern."
+    },
+    {
+      "id": "update-correlation",
+      "category": "diagnosis",
+      "name": "Google update correlation",
+      "description": "Compare search movement dates with official Google ranking update windows."
+    },
+    {
+      "id": "update-postmortem",
+      "category": "workflows",
+      "name": "Google update impact review",
+      "description": "Find the pages and queries that gained or lost around a confirmed Google ranking update."
+    }
+  ],
+  "categories": [
+    "ai-search",
+    "crawl",
+    "diagnosis",
+    "monitoring",
+    "opportunities",
+    "reporting",
+    "setup",
+    "workflows"
+  ]
+}

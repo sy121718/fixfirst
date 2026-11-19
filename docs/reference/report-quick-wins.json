@@ -1,0 +1,127 @@
+{
+  "report": {
+    "id": "quick-wins",
+    "category": "opportunities",
+    "name": "Page-one CTR opportunities",
+    "description": "Find page-one query and URL pairs whose CTR deserves a closer look.",
+    "useWhen": [
+      "You want high-impression title and snippet review candidates.",
+      "You need page-one opportunities ranked from Search Console data."
+    ],
+    "avoidWhen": [
+      "You want a promised click gain.",
+      "You plan to treat a CTR heuristic as a Google requirement."
+    ],
+    "outcome": "A ranked review queue with CTR, position, impressions, and comparison evidence.",
+    "readOrder": [
+      "dataStatus, date range, source row cap, possiblyTruncated, selection.invalidRows, and filters",
+      "methodology and each item benchmark confidence before using targetCtr",
+      "estimatedCtrClickShortfall and priority",
+      "verification requested, attempted, verified, failed, and technical counts"
+    ],
+    "doNotClaim": [
+      "estimatedCtrClickShortfall and priority score are heuristics, explicitly not estimated lift.",
+      "Average position is not a stable rank, and an unverified item cannot support a content-coverage conclusion.",
+      "Filtered or capped evidence is not an all-clear."
+    ],
+    "verify": "Inspect the live SERP, test clearer snippet framing, then compare a later complete window.",
+    "related": [
+      {
+        "id": "ctr-underperformers",
+        "reason": "Adds CTR peer evidence."
+      },
+      {
+        "id": "page-opportunities",
+        "reason": "Reviews one URL."
+      },
+      {
+        "id": "striking-distance",
+        "reason": "Finds rows near page one."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "quick-wins",
+          "view": "actions"
+        },
+        "cli": "seo reports run quick-wins --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "minImpressions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "verifyContent": {
+          "type": "boolean"
+        },
+        "verifyLimit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "fetchConcurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "fetchIntervalCap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "fetchIntervalMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

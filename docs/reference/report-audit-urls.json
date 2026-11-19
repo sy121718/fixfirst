@@ -1,0 +1,116 @@
+{
+  "report": {
+    "id": "audit-urls",
+    "category": "crawl",
+    "name": "Selected URL audit",
+    "description": "Audit a specific list of pages without crawling the rest of the site.",
+    "useWhen": [
+      "You already know which URLs need checking.",
+      "You want a repeatable pre-release or post-release check for key pages."
+    ],
+    "avoidWhen": [
+      "You need the crawler to discover pages for you.",
+      "You only need a deep review of one page."
+    ],
+    "outcome": "Consistent technical checks for each supplied URL.",
+    "readOrder": [
+      "requested versus attempted, fetched, failed, retained, and omitted counts",
+      "topFixes AND reviewObservations together; the two lists are the complete grouped issue inventory, so carry every group from both into findings",
+      "response evidence and issue summaries",
+      "requestEvidenceStatus, warnings, and caveats"
+    ],
+    "doNotClaim": [
+      "A successful sample does not prove the same template works everywhere.",
+      "A failed request may be transient network, not a persistent defect.",
+      "A bounded audit is never complete site coverage."
+    ],
+    "verify": "Re-run the identical URL list after deployment; a URL dropped from the request is not a verified fix.",
+    "related": [
+      {
+        "id": "audit-page",
+        "reason": "Inspects one page in depth."
+      },
+      {
+        "id": "site-crawl",
+        "reason": "Discovers pages instead."
+      },
+      {
+        "id": "redirect-trace",
+        "reason": "Traces a redirecting URL."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "audit-urls",
+          "view": "actions"
+        },
+        "cli": "seo reports run audit-urls --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "urls": {
+          "minItems": 1,
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "site": {
+          "type": "string"
+        },
+        "googleAnalyticsPropertyId": {
+          "type": "string"
+        },
+        "clickySiteId": {
+          "type": "string",
+          "pattern": "^\\d{1,30}$"
+        },
+        "maxPages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "fetchIntervalCap": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fetchIntervalMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "includePages": {
+          "type": "boolean"
+        },
+        "includeIssues": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "urls"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

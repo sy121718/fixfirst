@@ -1,0 +1,108 @@
+{
+  "report": {
+    "id": "ai-referrals",
+    "category": "ai-search",
+    "name": "AI referral traffic",
+    "description": "Find visits from known AI products in Google Analytics and see a ranked, bounded set of landing pages that received them.",
+    "useWhen": [
+      "You want measured AI referral traffic from Google Analytics.",
+      "You need the landing pages and sources behind those visits."
+    ],
+    "avoidWhen": [
+      "Google Analytics is not connected or does not track the site.",
+      "You want to measure citations or unclicked mentions inside AI answers."
+    ],
+    "outcome": "A source and landing-page breakdown of identifiable AI referrals.",
+    "readOrder": [
+      "dataStatus, range, methodology, and dataSource partialReasons",
+      "possiblyTruncated and per-query statuses",
+      "selection.landingPages before treating landingPages as complete",
+      "sources observedSessionSources for attribution evidence"
+    ],
+    "doNotClaim": [
+      "An empty result is not proof that no AI system sent or cited the site.",
+      "Referral sessions did not necessarily cause conversions and are not all AI traffic.",
+      "totalUsers is not additive and must not be reconstructed by summing rows."
+    ],
+    "verify": "Compare complete like-for-like Google Analytics periods and check whether high-session landing pages answer the referring context.",
+    "related": [],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "ai-referrals",
+          "view": "actions"
+        },
+        "cli": "seo reports run ai-referrals --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "property": {
+          "type": "string",
+          "minLength": 1
+        },
+        "startDate": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:today|yesterday|\\d+daysAgo)$"
+            }
+          ],
+          "description": "Use YYYY-MM-DD or a Google Analytics relative date."
+        },
+        "endDate": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:today|yesterday|\\d+daysAgo)$"
+            }
+          ],
+          "description": "Use YYYY-MM-DD or a Google Analytics relative date."
+        },
+        "maxRows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "Maximum retained Google Analytics rows. If limit is also supplied, both values must match."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "Legacy alias for maxRows. If maxRows is also supplied, both values must match."
+        },
+        "resultLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Maximum ranked landing pages returned. Defaults to 25."
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "property"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

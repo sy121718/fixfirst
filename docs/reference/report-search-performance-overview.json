@@ -1,0 +1,86 @@
+{
+  "report": {
+    "id": "search-performance-overview",
+    "category": "workflows",
+    "name": "Search performance overview",
+    "description": "Find where Google Search performance changed and choose the next focused report to inspect it.",
+    "useWhen": [
+      "You are starting an investigation and do not yet know which pages or queries moved.",
+      "You want one view of declines, gains, overlap, and near-term opportunities."
+    ],
+    "avoidWhen": [
+      "You already know the exact question and can run a focused report.",
+      "You need a technical crawl without Search Console analysis."
+    ],
+    "outcome": "A clear search performance summary with a short list of next reports.",
+    "readOrder": [
+      "workflow envelope with summary, steps, actions, and output",
+      "report dataStatus, skipped sections, and partial reasons",
+      "priorities",
+      "nested anomaly, update, segment, decay, cannibalisation, striking-distance, and quick-win results"
+    ],
+    "doNotClaim": [
+      "One complete section must not hide a failed or capped neighbour.",
+      "Sparse data may legitimately skip a section.",
+      "Update overlap, opportunity scores, average position, and timing are investigation signals, not causation or forecasts."
+    ],
+    "verify": "Run the focused report named in actions and confirm affected URLs and provider dates before editing.",
+    "related": [
+      {
+        "id": "segment-impact",
+        "reason": "Shows where movement sits."
+      },
+      {
+        "id": "quick-wins",
+        "reason": "Ranks CTR opportunities."
+      },
+      {
+        "id": "striking-distance",
+        "reason": "Finds rows near page one."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "search-performance-overview",
+          "view": "actions"
+        },
+        "cli": "seo reports run search-performance-overview --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "recentDays": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

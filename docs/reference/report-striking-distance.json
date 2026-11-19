@@ -1,0 +1,127 @@
+{
+  "report": {
+    "id": "striking-distance",
+    "category": "diagnosis",
+    "name": "Queries near page one",
+    "description": "Find Search Console query and page pairs averaging positions 11 to 20.",
+    "useWhen": [
+      "You want existing search demand close to page one.",
+      "You need a compact list of queries and URLs for content review."
+    ],
+    "avoidWhen": [
+      "You want average position treated as an exact daily rank.",
+      "You need a promised ranking or click gain."
+    ],
+    "outcome": "A ranked list of near-page-one query and URL pairs with search evidence.",
+    "readOrder": [
+      "range, rangeDays, dataStatus, and source",
+      "source.possiblyTruncated and retained-row completeness",
+      "selection invalid, out-of-range, branded, below-threshold, eligible, returned, and limited",
+      "methodology, then per-item metrics and contentVerification"
+    ],
+    "doNotClaim": [
+      "The 11-20 band is a heuristic boundary and average position is not a literal second results page.",
+      "Unverified or failed pages keep lower confidence.",
+      "The priority score is not expected traffic or ranking lift."
+    ],
+    "verify": "Audit a small number of high-impression candidates and fix verified technical problems first.",
+    "related": [
+      {
+        "id": "second-page",
+        "reason": "Covers positions 10-20."
+      },
+      {
+        "id": "quick-wins",
+        "reason": "Ranks CTR opportunities."
+      },
+      {
+        "id": "page-opportunities",
+        "reason": "Reviews one URL."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "striking-distance",
+          "view": "actions"
+        },
+        "cli": "seo reports run striking-distance --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "minImpressions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "verifyContent": {
+          "type": "boolean"
+        },
+        "verifyLimit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "fetchConcurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "fetchIntervalCap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "fetchIntervalMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

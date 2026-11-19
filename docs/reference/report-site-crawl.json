@@ -1,0 +1,144 @@
+{
+  "report": {
+    "id": "site-crawl",
+    "category": "crawl",
+    "name": "Sitemap health pass and technical site crawl",
+    "description": "Start with a lightweight sitemap health pass, then run a full technical crawl only when page bodies and content-level evidence are needed.",
+    "useWhen": [
+      "You need a fast first check of sitemap URLs, statuses, redirects, robots decisions, or access blocks.",
+      "You need to discover technical issues across linked pages.",
+      "You want a crawl snapshot for later filtering or comparison."
+    ],
+    "avoidWhen": [
+      "You only need to check one page or a known URL list.",
+      "Do not run a full crawl on a large or unknown site before health=true, or when important content requires browser rendering that is not enabled."
+    ],
+    "outcome": "A fast sitemap response gate or a full crawl summary with page evidence, technical findings, crawler identity and access guidance.",
+    "readOrder": [
+      "config.strategy first; use health before full on large or unknown sites",
+      "status, requestEvidenceStatus, attempted and fetched counts, failures, retained pages, and pageLimitReached",
+      "access crawler identity, blockedRequests, provider counts, and samples",
+      "data-source states",
+      "topFixes AND reviewObservations together; the two lists are the complete grouped issue inventory, so carry every group from both into findings",
+      "warnings and caveats, then opt-in pages, requests, and issues"
+    ],
+    "doNotClaim": [
+      "A partial or capped crawl cannot support an all-clear or a definitive zero.",
+      "A crawl is not an index, traffic source, or guarantee of complete site coverage.",
+      "A health pass checks response access, status, and redirects only. It does not download page bodies or evaluate content, metadata, canonicals, indexability directives, internal links, or rendered HTML. For full crawls, state when JavaScript rendering was disabled.",
+      "A User-Agent can be spoofed. Never ask the user for a broad firewall bypass based on crawler identity alone."
+    ],
+    "verify": "Re-run the same health configuration first. Use a full crawl only when the health evidence is clean and the question needs page-body analysis.",
+    "related": [
+      {
+        "id": "top-fixes",
+        "reason": "Ranks the fix queue."
+      },
+      {
+        "id": "index-coverage",
+        "reason": "Checks coverage signals."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "site-crawl",
+          "view": "actions"
+        },
+        "cli": "seo reports run site-crawl --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "description": "Site start URL. Optional when sitemapUrl supplies the health-pass scope.",
+          "type": "string",
+          "format": "uri"
+        },
+        "health": {
+          "description": "Run the fast sitemap health pass before a full crawl. Downloads no page bodies and writes no page cache entries.",
+          "type": "boolean"
+        },
+        "sitemapUrl": {
+          "description": "Explicit sitemap or sitemap index URL for the health pass.",
+          "type": "string",
+          "format": "uri"
+        },
+        "site": {
+          "type": "string"
+        },
+        "googleAnalyticsPropertyId": {
+          "type": "string"
+        },
+        "clickySiteId": {
+          "type": "string",
+          "pattern": "^\\d{1,30}$"
+        },
+        "maxPages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "maxDepth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "fetchIntervalCap": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fetchIntervalMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "useSitemap": {
+          "type": "boolean"
+        },
+        "respectRobots": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "includePages": {
+          "type": "boolean"
+        },
+        "includeIssues": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

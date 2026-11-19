@@ -1,0 +1,80 @@
+{
+  "report": {
+    "id": "traffic-anomaly",
+    "category": "diagnosis",
+    "name": "Unusual search traffic changes",
+    "description": "Find recent clicks or impressions that moved beyond the site's normal Search Console pattern.",
+    "useWhen": [
+      "You want an early signal of an unusual search change.",
+      "You need to know whether recent movement stands out from normal variation."
+    ],
+    "avoidWhen": [
+      "There is too little history for a useful baseline.",
+      "You want the report to identify the cause of the change."
+    ],
+    "outcome": "A statistical movement signal with the dates, baseline, and limits shown.",
+    "readOrder": [
+      "coverage with requested dates, expected versus observed days, missing days, invalid rows, and status",
+      "anomalies with metric, baseline and comparison dates, percentChange, zScore, and significanceMethod",
+      "direction and significant",
+      "detection, changeDate and the detection thresholds: a step change compares every day before its change date with every day from it"
+    ],
+    "doNotClaim": [
+      "Statistical unusualness does not identify a cause, diagnose a defect, or prove an external event affected the property.",
+      "A null percentage from a zero baseline differs from zero change.",
+      "Partial coverage can change the baseline."
+    ],
+    "verify": "If movement is significant and coverage is adequate, run segment-impact for pages and queries.",
+    "related": [
+      {
+        "id": "segment-impact",
+        "reason": "Shows where movement sits."
+      },
+      {
+        "id": "update-correlation",
+        "reason": "Adds update timing."
+      },
+      {
+        "id": "decaying-pages",
+        "reason": "Shows click declines."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "traffic-anomaly",
+          "view": "actions"
+        },
+        "cli": "seo reports run traffic-anomaly --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "recentDays": {
+          "type": "number"
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,126 @@
+{
+  "report": {
+    "id": "second-page",
+    "category": "reporting",
+    "name": "Second-page opportunities",
+    "description": "Find URLs averaging positions 11 to 20 and see the queries behind each opportunity.",
+    "useWhen": [
+      "You want existing pages that may deserve closer review near page one.",
+      "You need page-level evidence across all matching queries."
+    ],
+    "avoidWhen": [
+      "You want average position treated as a fixed rank.",
+      "You need proof that a change will move the page to page one."
+    ],
+    "outcome": "A ranked URL list with query, click, impression, and position evidence.",
+    "readOrder": [
+      "source completeness, date range, selection, methodology, provenance, and brand filtering",
+      "per-item impressions, clicks, CTR, and average position",
+      "the priority value"
+    ],
+    "doNotClaim": [
+      "Average position is aggregated across searches, locations, devices, and time and is not an exact rank.",
+      "Retained limits mean the output is not a complete inventory.",
+      "Priority is a transparent heuristic, not expected click lift, and one row is not cannibalisation."
+    ],
+    "verify": "Inspect the live page and search intent and confirm the query suits the URL before one defensible change.",
+    "related": [
+      {
+        "id": "striking-distance",
+        "reason": "Covers positions 11-20."
+      },
+      {
+        "id": "quick-wins",
+        "reason": "Ranks CTR opportunities."
+      },
+      {
+        "id": "page-opportunities",
+        "reason": "Reviews one URL."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "second-page",
+          "view": "actions"
+        },
+        "cli": "seo reports run second-page --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "range": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "minImpressions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "verifyContent": {
+          "type": "boolean"
+        },
+        "verifyLimit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "fetchConcurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "fetchIntervalCap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "fetchIntervalMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

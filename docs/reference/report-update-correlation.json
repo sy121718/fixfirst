@@ -1,0 +1,82 @@
+{
+  "report": {
+    "id": "update-correlation",
+    "category": "diagnosis",
+    "name": "Google update correlation",
+    "description": "Compare search movement dates with official Google ranking update windows.",
+    "useWhen": [
+      "A traffic change overlaps a confirmed Google ranking update.",
+      "You need a timeline before investigating affected pages and queries."
+    ],
+    "avoidWhen": [
+      "You want overlap presented as proof of causation.",
+      "The traffic window does not cover the update dates."
+    ],
+    "outcome": "A traffic and update timeline with overlaps clearly labelled as correlation.",
+    "readOrder": [
+      "classification with attribution and confidence, returned as not-established and none",
+      "anomalies, overlappingUpdates, and confounders",
+      "evidence, caveats, and source"
+    ],
+    "doNotClaim": [
+      "Overlap cannot show the update caused a gain or loss even with large movement and no other recorded change.",
+      "update-overlap-without-significant-movement is not an impact result and no-update-overlap does not explain remaining movement.",
+      "Temporal overlap is not a penalty, reward, or confirmed effect."
+    ],
+    "verify": "Test saved deploys, redirects, and content changes that overlap the window before attributing movement.",
+    "related": [
+      {
+        "id": "update-postmortem",
+        "reason": "Maps winners and losers."
+      },
+      {
+        "id": "segment-impact",
+        "reason": "Shows where movement sits."
+      },
+      {
+        "id": "traffic-anomaly",
+        "reason": "Confirms movement first."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "update-correlation",
+          "view": "actions"
+        },
+        "cli": "seo reports run update-correlation --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "recentDays": {
+          "type": "number"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "paddingDays": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

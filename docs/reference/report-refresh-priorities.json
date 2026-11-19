@@ -1,0 +1,94 @@
+{
+  "report": {
+    "id": "refresh-priorities",
+    "category": "workflows",
+    "name": "Content refresh priorities",
+    "description": "Combine search declines and near-term opportunities into a ranked content review queue.",
+    "useWhen": [
+      "You need to decide which existing pages to review first.",
+      "You want several Search Console signals ranked in one queue."
+    ],
+    "avoidWhen": [
+      "You need a technical crawl plan.",
+      "You want the ranking treated as a traffic forecast."
+    ],
+    "outcome": "A focused list of pages and queries to investigate next, with reasons.",
+    "readOrder": [
+      "workflow steps and skipped states",
+      "per-item source, impactKind, score breakdown, date window, completeness, verification status, and rationale",
+      "the top few URLs manually"
+    ],
+    "doNotClaim": [
+      "A click decline, low CTR, second-page position, and Google Analytics session signal have different semantics and are not interchangeable.",
+      "Missing Google Analytics or failed fetches stay unavailable, not zero-weight proof.",
+      "The score is not expected clicks, revenue, ranking lift, or causal confidence."
+    ],
+    "verify": "Confirm query intent, current content, and internal links for the top URLs before choosing a bounded edit.",
+    "related": [
+      {
+        "id": "decaying-pages",
+        "reason": "Shows click declines."
+      },
+      {
+        "id": "quick-wins",
+        "reason": "Ranks CTR opportunities."
+      },
+      {
+        "id": "second-page",
+        "reason": "Finds rows near page one."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "refresh-priorities",
+          "view": "actions"
+        },
+        "cli": "seo reports run refresh-priorities --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "recentDays": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "verifyContent": {
+          "type": "boolean"
+        },
+        "verifyLimit": {
+          "type": "number"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "googleAnalyticsPropertyId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

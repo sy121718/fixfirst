@@ -1,0 +1,97 @@
+{
+  "report": {
+    "id": "query-clusters",
+    "category": "opportunities",
+    "name": "Search query clusters",
+    "description": "Group related Search Console queries so repeated demand themes are easier to review.",
+    "useWhen": [
+      "A large query list needs a clearer topic structure.",
+      "You want to find repeated wording within a site section."
+    ],
+    "avoidWhen": [
+      "You need semantic or intent classification beyond shared query terms.",
+      "You want clusters turned into new pages automatically."
+    ],
+    "outcome": "Stable query groups with the search demand behind each theme.",
+    "readOrder": [
+      "summary cluster and query counts, clicks, impressions, threshold, limit, and brand filtering",
+      "per-cluster member queries, pages, demand, and performance",
+      "each cluster recommendation"
+    ],
+    "doNotClaim": [
+      "Token overlap does not prove shared intent, justify a new page, or establish that current URLs compete.",
+      "Page-two clusters do not claim a CTR-only click lift.",
+      "Queries below the threshold or outside the cap are outside the conclusion, not absent demand."
+    ],
+    "verify": "Check whether a cluster maps to one intent before changing section structure or navigation.",
+    "related": [
+      {
+        "id": "cannibalisation",
+        "reason": "Checks URL overlap."
+      },
+      {
+        "id": "content-optimization",
+        "reason": "Builds a page brief."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "query-clusters",
+          "view": "actions"
+        },
+        "cli": "seo reports run query-clusters --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string",
+          "minLength": 1
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "minImpressions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

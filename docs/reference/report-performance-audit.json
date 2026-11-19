@@ -1,0 +1,78 @@
+{
+  "report": {
+    "id": "performance-audit",
+    "category": "ai-search",
+    "name": "Page performance audit",
+    "description": "Run Lighthouse lab checks and add CrUX field Core Web Vitals when that data is available.",
+    "useWhen": [
+      "You need actionable performance diagnostics for a page.",
+      "You want lab findings kept separate from real-user field data."
+    ],
+    "avoidWhen": [
+      "You want Lighthouse scores presented as field Core Web Vitals.",
+      "The page cannot be fetched from the local machine."
+    ],
+    "outcome": "Lab diagnostics plus clearly labelled field metrics when available.",
+    "readOrder": [
+      "dataStatus, source, labDataStatus, and fieldDataStatus",
+      "Lighthouse score, lab metrics, and labInsights",
+      "CrUX fieldData.metrics with scope, formFactor, and collectionPeriod",
+      "fetch-fallback fields when source is fetch-fallback"
+    ],
+    "doNotClaim": [
+      "Origin-level CrUX data is not page-level evidence.",
+      "A fetch-fallback duration is the local fetch workflow, not TTFB, LCP, CLS, TBT, or INP, and never earns a score.",
+      "Do not combine lab and field values into a new score, compare mobile with desktop as equal populations, or claim a ranking outcome."
+    ],
+    "verify": "Reproduce the relevant lab issue and re-run the audit after the change.",
+    "related": [
+      {
+        "id": "audit-page",
+        "reason": "Runs an on-page audit."
+      },
+      {
+        "id": "site-crawl",
+        "reason": "Builds the site inventory."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "performance-audit",
+          "view": "actions"
+        },
+        "cli": "seo reports run performance-audit --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "mobile",
+            "desktop"
+          ]
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

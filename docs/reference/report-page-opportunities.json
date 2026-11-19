@@ -1,0 +1,103 @@
+{
+  "report": {
+    "id": "page-opportunities",
+    "category": "ai-search",
+    "name": "Opportunities for one page",
+    "description": "Find Search Console queries and page evidence that point to useful improvements for one URL.",
+    "useWhen": [
+      "You want to improve an existing page using its own search demand.",
+      "You need query themes and page checks in one result."
+    ],
+    "avoidWhen": [
+      "The page has no useful Search Console data.",
+      "You want a guaranteed traffic gain."
+    ],
+    "outcome": "A ranked page improvement list tied to real queries and current content.",
+    "readOrder": [
+      "dataStatus, range, source.targetRowsFetched, selection, and benchmark",
+      "benchmark.possiblyTruncated",
+      "verification.status and reason",
+      "per-item query metrics, opportunity type, and benchmark and verification evidence"
+    ],
+    "doNotClaim": [
+      "Only verified results support live-page coverage observations.",
+      "estimatedCtrClickShortfall is a directional calculation, not a click forecast.",
+      "summary.opportunities is a review queue, not a defect count, and partial data is not an all-clear."
+    ],
+    "verify": "Inspect the live SERP and resolve any status or indexability contradiction before editing.",
+    "related": [
+      {
+        "id": "content-optimization",
+        "reason": "Builds a page brief."
+      },
+      {
+        "id": "quick-wins",
+        "reason": "Ranks CTR opportunities."
+      },
+      {
+        "id": "internal-links",
+        "reason": "Finds contextual links."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "page-opportunities",
+          "view": "actions"
+        },
+        "cli": "seo reports run page-opportunities --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "minImpressions": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "verifyContent": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": [
+        "site",
+        "url"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

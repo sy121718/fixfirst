@@ -1,0 +1,88 @@
+{
+  "report": {
+    "id": "link-recovery",
+    "category": "monitoring",
+    "name": "Recover broken search-value URLs",
+    "description": "Find URLs that previously earned search clicks but now fail, redirect poorly, or block indexing.",
+    "useWhen": [
+      "You suspect valuable URLs broke during a migration or release.",
+      "You want to prioritize technical recovery using Search Console evidence."
+    ],
+    "avoidWhen": [
+      "You want a backlink report.",
+      "You have no Search Console page history for the site."
+    ],
+    "outcome": "A ranked recovery list with current URL checks and prior search value.",
+    "readOrder": [
+      "range and summary.checked with severity totals",
+      "per-item original and final URL, GSC metrics, issue lists, and redirect trace",
+      "chain status, final-page indexability, canonicals, and warnings"
+    ],
+    "doNotClaim": [
+      "clicksAtRisk and impressionsAtRisk describe the checked period, not a forecast of loss or recovery.",
+      "Prior visibility orders the queue but does not prove fixing a URL restores traffic.",
+      "Failed checks or selection limits constrain coverage."
+    ],
+    "verify": "Add one direct 301 to the closest equivalent destination only after confirming the page should still exist, then re-trace.",
+    "related": [
+      {
+        "id": "redirect-trace",
+        "reason": "Traces one URL chain."
+      },
+      {
+        "id": "decaying-pages",
+        "reason": "Shows click declines."
+      },
+      {
+        "id": "audit-urls",
+        "reason": "Runs bounded checks."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "link-recovery",
+          "view": "actions"
+        },
+        "cli": "seo reports run link-recovery --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "minImpressions": {
+          "type": "number"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "minClicks": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

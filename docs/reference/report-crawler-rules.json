@@ -1,0 +1,75 @@
+{
+  "report": {
+    "id": "crawler-rules",
+    "category": "crawl",
+    "name": "Crawler rule catalog",
+    "description": "Find the available technical check IDs and the evidence each crawler rule looks for.",
+    "useWhen": [
+      "You need a valid rule ID for another crawl report.",
+      "You want to see which technical checks are available by category."
+    ],
+    "avoidWhen": [
+      "You need affected pages or live crawl results."
+    ],
+    "outcome": "A searchable catalog of crawler rules, severity, and guidance.",
+    "readOrder": [
+      "each rule id, title, and category",
+      "default severity as triage metadata",
+      "guidance metadata"
+    ],
+    "doNotClaim": [
+      "Listing a rule does not mean the site triggered it or that the convention is a search-engine requirement.",
+      "Default severity is generic triage metadata, not actual priority.",
+      "Similarly named rules may not share source semantics."
+    ],
+    "verify": "Pass the exact rule id to explain-crawl-issue, then check the matching issues in a site crawl.",
+    "related": [
+      {
+        "id": "explain-crawl-issue",
+        "reason": "Returns the rule contract."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "crawler-rules",
+          "view": "actions"
+        },
+        "cli": "seo reports run crawler-rules --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "canonical",
+            "content",
+            "response",
+            "headings",
+            "images",
+            "indexability",
+            "international",
+            "links",
+            "metadata",
+            "mobile",
+            "performance",
+            "security",
+            "social",
+            "structured-data",
+            "agents"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

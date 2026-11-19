@@ -1,0 +1,111 @@
+{
+  "report": {
+    "id": "index-coverage",
+    "category": "monitoring",
+    "name": "Index coverage signals",
+    "description": "Compare the pages your site exposes with pages that had Google Search visibility, then choose representative URLs for URL Inspection.",
+    "useWhen": [
+      "You need to find crawlable pages that did not appear in the Search Console results returned for the selected period.",
+      "You want a focused review list before spending URL Inspection quota."
+    ],
+    "avoidWhen": [
+      "You need proof that a URL is indexed or excluded. Use URL Inspection for that URL.",
+      "The site blocks crawlers, so the crawl cannot list its pages."
+    ],
+    "outcome": "Cross-source URL groups with clear evidence limits and a representative review queue for URL Inspection.",
+    "readOrder": [
+      "sources completeness, rowLimit, rowLimitReached, date range, and invalid rows",
+      "retainedSearchVisibility and crawlableWithoutRetainedSearchVisibility",
+      "blockedOrNonIndexable, sitemapOnly, searchConsoleOnly, and templateReview",
+      "each group count, returned, and omitted"
+    ],
+    "doNotClaim": [
+      "A page is not indexed because it had Search Analytics visibility, nor unindexed because no row appeared.",
+      "A missing Search Analytics row is not proof a page is unindexed.",
+      "Do not turn a limited or incomplete source into a whole-site coverage percentage."
+    ],
+    "verify": "Run seo page --url on representative URLs to collect exact URL Inspection verdicts.",
+    "related": [
+      {
+        "id": "site-crawl",
+        "reason": "Provides the source crawl."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "index-coverage",
+          "view": "actions"
+        },
+        "cli": "seo reports run index-coverage --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "description": "Start URL to crawl. Defaults to the home page.",
+          "type": "string",
+          "format": "uri"
+        },
+        "sitemaps": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "rowLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 250000
+        },
+        "maxSitemapUrls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 250000
+        },
+        "itemsPerSection": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "templateClusters": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "templateSamples": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
