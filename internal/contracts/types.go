@@ -118,10 +118,10 @@ type OperationSpec struct {
 
 // 统一错误码。详细上游错误映射在后续任务冻结。
 const (
-	CodeScopeRequired      = "scope_required"
-	CodeScopeMismatch      = "scope_mismatch"
-	CodeUnknownOperation   = "unknown_operation"
-	CodeInvalidParams      = "invalid_params"
+	CodeScopeRequired       = "scope_required"
+	CodeScopeMismatch       = "scope_mismatch"
+	CodeUnknownOperation    = "unknown_operation"
+	CodeInvalidParams       = "invalid_params"
 	CodeNotImplemented      = "not_implemented"
 	CodeRemovedOperation    = "removed_operation"
 	CodeGroupNotExecutable  = "group_not_executable"
