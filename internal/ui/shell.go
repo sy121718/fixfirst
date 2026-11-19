@@ -14,6 +14,7 @@ import (
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/dashboard"
 	"mygo-seo/internal/memory"
+	"mygo-seo/internal/notify"
 	"mygo-seo/internal/reports"
 )
 
@@ -29,23 +30,25 @@ type JobEvent struct {
 // Deps 是桌面操作面的全部注入依赖。
 // 未注入的依赖在对应面板显示 dependency_missing，而不是伪造数据。
 type Deps struct {
-	Sites       SiteSource
-	Tasks       TaskSource
-	Events      EventSource
-	TaskCtl     TaskController
-	Reports     ReportRunner
-	Approvals   ApprovalSource
-	Content     ContentSource
-	Skills      SkillSource
-	Knowledge   KnowledgeSource
-	Settings    SettingsSource
-	Audit       AuditSource
-	AuthLogin   AuthLoginSource
-	Overview    dashboard.Runner
-	Automation  AutomationSource
-	Preferences PreferencesSource
-	Memory      MemorySource
-	SkillRunner automation.SkillRunner
+	Sites         SiteSource
+	Tasks         TaskSource
+	Events        EventSource
+	TaskCtl       TaskController
+	Reports       ReportRunner
+	Approvals     ApprovalSource
+	Content       ContentSource
+	Skills        SkillSource
+	Knowledge     KnowledgeSource
+	Settings      SettingsSource
+	Audit         AuditSource
+	AuthLogin     AuthLoginSource
+	Overview      dashboard.Runner
+	Automation    AutomationSource
+	Preferences   PreferencesSource
+	Memory        MemorySource
+	SkillRunner   automation.SkillRunner
+	Notifications NotificationSource
+	Rankings      RankSource
 }
 
 // MemorySource 提供本地资料与任务记忆的关键词召回。
@@ -66,6 +69,7 @@ type AutomationSource interface {
 	AddSchedule(site Site, workflowID, frequency string, hour, minute int) error
 	ToggleSchedule(id string, enabled bool)
 	EnsureScheduler()
+	StopScheduler()
 }
 
 // AuthState 是桌面登录状态快照。
@@ -148,6 +152,7 @@ type Shell struct {
 	scheduleFrequency  int
 	scheduleTime       string
 	scheduleNotice     string
+	schedulerNotice    string
 
 	prefsLoaded    bool
 	systemCaptured bool
@@ -162,6 +167,21 @@ type Shell struct {
 	memoryBody         string
 	memoryNotice       string
 	memoryComposerOpen bool
+
+	notifyLoaded    bool
+	notifyConfig    notify.Config
+	notifyEmailPort string
+	notifyNotice    string
+
+	rankPhrase      string
+	rankCountry     int
+	rankDevice      int
+	rankConfirmCost bool
+	rankNotice      string
+	rankMu          sync.Mutex
+	rankRunning     bool
+	rankToken       int
+	alertNotice     string
 
 	capabilityQuery   string
 	capabilitySurface int
@@ -180,6 +200,8 @@ const (
 	PanelAutomation = "automation"
 	// PanelAlerts 是派生自任务的异常/警告中心。
 	PanelAlerts = "alerts"
+	// PanelRankings 是独立关键词排名跟踪。
+	PanelRankings = "rankings"
 	// PanelSites 是站点工作区。
 	PanelSites = "sites"
 	// PanelTasks 是任务中心。
@@ -568,6 +590,7 @@ func mustJSON(v any) json.RawMessage {
 func Panels() []struct{ ID, Label string } {
 	return []struct{ ID, Label string }{
 		{PanelOverview, "概览"},
+		{PanelRankings, "排名"},
 		{PanelSites, "站点组合"},
 		{PanelAlerts, "警报"},
 		{PanelReports, "分析中心"},
@@ -593,6 +616,7 @@ func PanelGroups() []PanelGroup {
 	return []PanelGroup{
 		{Title: "运营", Items: []struct{ ID, Label string }{
 			{PanelOverview, "概览"},
+			{PanelRankings, "排名"},
 			{PanelSites, "站点组合"},
 			{PanelAlerts, "警报"},
 			{PanelReports, "分析中心"},
@@ -763,6 +787,8 @@ func (s *Shell) renderPanel(c *ui.Context) {
 		renderSettingsCenter(c, s)
 	case PanelSites:
 		renderSiteWorkspace(c, s)
+	case PanelRankings:
+		renderRankings(c, s)
 	case PanelAlerts:
 		renderAlerts(c, s)
 	default:
@@ -786,6 +812,8 @@ func panelHint(panel string) string {
 	switch panel {
 	case PanelSites:
 		return "Google Search Console 属性与连接状态"
+	case PanelRankings:
+		return "独立关键词的 SERP 排名与历史变化"
 	case PanelAlerts:
 		return "失败任务与报告警告的统一收件箱"
 	case PanelOverview:

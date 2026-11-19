@@ -55,3 +55,26 @@ func TestAlertsDeriveFromTaskAndData(t *testing.T) {
 		t.Fatalf("缺少点击下降警报: %+v", dataItems)
 	}
 }
+
+func TestSpecificResultAlerts(t *testing.T) {
+	indexTask := automation.Task{
+		ID: "index", SiteLabel: "站点 A", Workflow: "index-health",
+		UpdatedAt: time.Now(),
+		Result:    &contracts.Result{Data: []byte(`{"dataStatus":"complete","findings":{"snapshot":{"available":true,"indexed":8,"notIndexed":2,"total":10}}}`)},
+	}
+	alerts := deriveAlerts([]automation.Task{indexTask})
+	if len(alerts) != 1 || alerts[0].Title != "索引覆盖需要复查" || alerts[0].Severity != "warning" {
+		t.Fatalf("索引警报 = %+v", alerts)
+	}
+	performanceTask := automation.Task{
+		ID: "perf", SiteLabel: "站点 A", Workflow: "performance-health",
+		UpdatedAt: time.Now(),
+		Result: &contracts.Result{Data: []byte(`{"score":42,"labMetrics":{
+			"largest_contentful_paint":{"value":5200,"unit":"ms","rating":"poor"}
+		}}`)},
+	}
+	alerts = deriveAlerts([]automation.Task{performanceTask})
+	if len(alerts) != 1 || alerts[0].Title != "Core Web Vitals 需要关注" || alerts[0].Severity != "error" {
+		t.Fatalf("CWV 警报 = %+v", alerts)
+	}
+}

@@ -19,6 +19,8 @@ var (
 	iconTasks = icon(`<rect x="3.4" y="3.4" width="13.2" height="13.2" rx="3.2"/>` +
 		`<path d="m6.8 8.2 1.4 1.4 2.4-2.6"/>` +
 		`<path d="M11.6 8.2h3.2M6.8 13.4h7.6"/>`)
+	iconRank = icon(`<path d="M3.2 16.5 8 10.8l3.2 2.6L16.8 6"/>` +
+		`<path d="M13 6h4.2v4.2"/>`)
 	iconReports = icon(`<path d="M3.2 16.8h13.6"/>` +
 		`<path d="M5.6 16.8V10M10 16.8V4.4M14.4 16.8v-4.6"/>`)
 	iconContent = icon(`<path d="M5.2 2.8h6.2l3.4 3.4v11H5.2z"/>` +
@@ -51,6 +53,8 @@ func panelIcon(panel string) *ui.SVG {
 		return iconGlobe
 	case PanelAlerts:
 		return iconAlert
+	case PanelRankings:
+		return iconRank
 	case PanelTasks:
 		return iconTasks
 	case PanelReports:

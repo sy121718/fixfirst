@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -10,6 +13,7 @@ import (
 	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/dashboard"
+	"mygo-seo/internal/notify"
 )
 
 // alertItem 是由任务结果或首页数据派生的警报。
@@ -51,6 +55,16 @@ func renderAlerts(c *ui.Context, s *Shell) {
 	})
 	if loading && len(items) == 0 {
 		renderStatus(c, t, StatusLoading, "正在读取首页数据以评估异常")
+	}
+	if len(items) > 0 && s.dep.Notifications != nil {
+		ui.Row(c).Children(func() {
+			if ui.Button(c, "发送警报摘要").Clicked() {
+				s.sendAlertDigest(c, items)
+			}
+		})
+	}
+	if s.alertNotice != "" {
+		ui.Text(c, s.alertNotice).FontSize(11).TextColor(t.TextMuted)
 	}
 	if len(items) == 0 {
 		emptyState(c, t, StatusEmpty, "没有需要处理的警报",
@@ -116,7 +130,9 @@ func deriveAlerts(tasks []automation.Task) []alertItem {
 					Reason: "报告依赖缺失；结果不代表没有数据", TaskID: task.ID})
 				continue
 			}
-			if len(task.Result.Warnings) > 0 {
+			specific := specificResultAlerts(task)
+			items = append(items, specific...)
+			if len(task.Result.Warnings) > 0 && len(specific) == 0 {
 				items = append(items, alertItem{Title: task.Title, Site: task.SiteLabel,
 					At: task.UpdatedAt, Severity: "warning",
 					Reason: fmt.Sprintf("报告有 %d 条警告：%s", len(task.Result.Warnings), task.Result.Warnings[0]),
@@ -186,4 +202,165 @@ func formatMetric(value float64) string {
 		return fmt.Sprintf("%.2f", value)
 	}
 	return formatCount(value)
+}
+
+// specificResultAlerts 解析索引与性能报告，生成具体警报。
+func specificResultAlerts(task automation.Task) []alertItem {
+	if task.Result == nil || len(task.Result.Data) == 0 {
+		return nil
+	}
+	switch task.Workflow {
+	case "index-health":
+		return indexAlerts(task)
+	case "performance-health":
+		return performanceAlerts(task)
+	default:
+		return nil
+	}
+}
+
+func indexAlerts(task automation.Task) []alertItem {
+	var payload struct {
+		DataStatus string `json:"dataStatus"`
+		Findings   struct {
+			Snapshot struct {
+				Available  bool `json:"available"`
+				Indexed    *int `json:"indexed"`
+				NotIndexed *int `json:"notIndexed"`
+				Total      *int `json:"total"`
+			} `json:"snapshot"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal(task.Result.Data, &payload); err != nil {
+		return nil
+	}
+	snapshot := payload.Findings.Snapshot
+	if !snapshot.Available || snapshot.NotIndexed == nil || snapshot.Total == nil || *snapshot.Total <= 0 {
+		return nil
+	}
+	if *snapshot.NotIndexed <= 0 {
+		return nil
+	}
+	ratio := float64(*snapshot.NotIndexed) / float64(*snapshot.Total) * 100
+	severity := "warning"
+	if ratio >= 30 {
+		severity = "error"
+	}
+	reason := fmt.Sprintf("未收录 %d / 总计 %d（%.1f%%）", *snapshot.NotIndexed, *snapshot.Total, ratio)
+	if payload.DataStatus != "" {
+		reason += "；数据状态：" + payload.DataStatus
+	}
+	return []alertItem{{
+		Title: "索引覆盖需要复查", Site: task.SiteLabel, At: task.UpdatedAt,
+		Severity: severity, Reason: reason, TaskID: task.ID,
+	}}
+}
+
+func performanceAlerts(task automation.Task) []alertItem {
+	var payload struct {
+		Score         *int `json:"score"`
+		LabDataStatus struct {
+			Status string `json:"status"`
+		} `json:"labDataStatus"`
+		FieldDataStatus struct {
+			Status string `json:"status"`
+		} `json:"fieldDataStatus"`
+		LabMetrics map[string]struct {
+			Value  *float64 `json:"value"`
+			Unit   string   `json:"unit"`
+			Rating string   `json:"rating"`
+		} `json:"labMetrics"`
+		FieldMetrics map[string]struct {
+			P75    *float64 `json:"p75"`
+			Unit   string   `json:"unit"`
+			Rating string   `json:"rating"`
+		} `json:"fieldMetrics"`
+	}
+	if err := json.Unmarshal(task.Result.Data, &payload); err != nil {
+		return nil
+	}
+	type finding struct {
+		label, value, rating string
+		bad                  bool
+	}
+	var findings []finding
+	for _, metric := range []struct {
+		key, label, unit string
+		good, poor       float64
+	}{
+		{"largest_contentful_paint", "LCP", "ms", 2500, 4000},
+		{"cumulative_layout_shift", "CLS", "", 0.1, 0.25},
+		{"interaction_to_next_paint", "INP", "ms", 200, 500},
+	} {
+		if field, ok := payload.FieldMetrics[metric.key]; ok && field.P75 != nil {
+			bad := field.Rating == "poor" || *field.P75 > metric.good
+			if bad {
+				findings = append(findings, finding{
+					label: metric.label, value: fmt.Sprintf("%.0f%s", *field.P75, metric.unit),
+					rating: field.Rating, bad: true,
+				})
+			}
+			continue
+		}
+		if lab, ok := payload.LabMetrics[metric.key]; ok && lab.Value != nil {
+			bad := lab.Rating == "poor" || *lab.Value > metric.good
+			if bad {
+				findings = append(findings, finding{
+					label: metric.label, value: fmt.Sprintf("%.0f%s", *lab.Value, metric.unit),
+					rating: lab.Rating, bad: true,
+				})
+			}
+		}
+	}
+	if len(findings) == 0 && (payload.Score == nil || *payload.Score >= 50) {
+		return nil
+	}
+	var parts []string
+	for _, item := range findings {
+		parts = append(parts, item.label+" "+item.value)
+	}
+	if payload.Score != nil && *payload.Score < 50 {
+		parts = append(parts, fmt.Sprintf("Lighthouse 性能分 %d", *payload.Score))
+	}
+	severity := "warning"
+	for _, item := range findings {
+		if item.rating == "poor" {
+			severity = "error"
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return []alertItem{{
+		Title: "Core Web Vitals 需要关注", Site: task.SiteLabel, At: task.UpdatedAt,
+		Severity: severity, Reason: strings.Join(parts, "；"), TaskID: task.ID,
+	}}
+}
+
+// sendAlertDigest 把当前警报摘要发送到已配置的外部渠道。
+func (s *Shell) sendAlertDigest(c *ui.Context, items []alertItem) {
+	if s.dep.Notifications == nil {
+		return
+	}
+	var lines []string
+	for i, item := range items {
+		if i >= 20 {
+			lines = append(lines, "…其余警报请在应用内查看")
+			break
+		}
+		lines = append(lines, fmt.Sprintf("· [%s] %s（%s）：%s",
+			item.Severity, item.Title, item.Site, item.Reason))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	err := s.dep.Notifications.SendMessage(ctx, notify.Message{
+		Title: "MyGo SEO 警报摘要",
+		Body:  strings.Join(lines, "\n"),
+		At:    time.Now(),
+	})
+	if err != nil {
+		s.alertNotice = "发送失败：" + err.Error()
+	} else {
+		s.alertNotice = "警报摘要已发送"
+	}
 }

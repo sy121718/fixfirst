@@ -24,6 +24,13 @@ builds:
       - CGO_ENABLED=0
     goos: [linux]
     goarch: [amd64]
+  - id: scheduler
+    main: ./cmd/scheduler
+    binary: mygo-seo-scheduler
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
 
 archives:
   - id: seoapp
@@ -41,6 +48,10 @@ archives:
     builds: [desktop]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}-desktop_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+  - id: scheduler
+    builds: [scheduler]
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}-scheduler_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
 
 checksum:
   name_template: checksums.txt

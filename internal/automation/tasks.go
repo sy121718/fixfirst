@@ -122,6 +122,22 @@ func OpenStore(path string) (*Store, error) {
 	return store, nil
 }
 
+// reloadLocked 在每次读写前同步磁盘，桌面与常驻执行器共用同一文件。
+func (s *Store) reloadLocked() {
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		return
+	}
+	var payload struct {
+		Tasks     []Task     `json:"tasks"`
+		Schedules []Schedule `json:"schedules"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return
+	}
+	s.tasks, s.schedules = payload.Tasks, payload.Schedules
+}
+
 // saveLocked 原子写入任务文件；调用方必须持有锁。
 func (s *Store) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
@@ -146,9 +162,10 @@ func (s *Store) saveLocked() error {
 func (s *Store) Create(task Task) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	s.seq++
 	if task.ID == "" {
-		task.ID = fmt.Sprintf("%d-%d", time.Now().Unix(), s.seq)
+		task.ID = fmt.Sprintf("%d-%d", time.Now().UnixNano(), s.seq)
 	}
 	now := time.Now().UTC()
 	if task.CreatedAt.IsZero() {
@@ -167,6 +184,7 @@ func (s *Store) Create(task Task) (Task, error) {
 func (s *Store) Update(id string, mutate func(*Task)) (Task, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	for i := range s.tasks {
 		if s.tasks[i].ID != id {
 			continue
@@ -183,6 +201,7 @@ func (s *Store) Update(id string, mutate func(*Task)) (Task, bool) {
 func (s *Store) List() []Task {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	out := append([]Task(nil), s.tasks...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out
@@ -192,6 +211,7 @@ func (s *Store) List() []Task {
 func (s *Store) Get(id string) (Task, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	for _, task := range s.tasks {
 		if task.ID == id {
 			return task, true
@@ -204,8 +224,9 @@ func (s *Store) Get(id string) (Task, bool) {
 func (s *Store) AddSchedule(schedule Schedule, now time.Time) (Schedule, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	s.seq++
-	schedule.ID = fmt.Sprintf("plan-%d-%d", now.Unix(), s.seq)
+	schedule.ID = fmt.Sprintf("plan-%d-%d", now.UnixNano(), s.seq)
 	schedule.Enabled = true
 	schedule.NextRun = nextRun(schedule, now)
 	s.schedules = append(s.schedules, schedule)
@@ -220,6 +241,7 @@ func (s *Store) AddSchedule(schedule Schedule, now time.Time) (Schedule, error) 
 func (s *Store) ListSchedules() []Schedule {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	out := append([]Schedule(nil), s.schedules...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].NextRun.Before(out[j].NextRun) })
 	return out
@@ -229,6 +251,7 @@ func (s *Store) ListSchedules() []Schedule {
 func (s *Store) ToggleSchedule(id string, enabled bool, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	for i := range s.schedules {
 		if s.schedules[i].ID != id {
 			continue
@@ -247,6 +270,7 @@ func (s *Store) ToggleSchedule(id string, enabled bool, now time.Time) bool {
 func (s *Store) DueSchedules(now time.Time) []Schedule {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	var out []Schedule
 	for _, schedule := range s.schedules {
 		if !schedule.Enabled || schedule.NextRun.IsZero() || schedule.NextRun.After(now) {
@@ -261,6 +285,7 @@ func (s *Store) DueSchedules(now time.Time) []Schedule {
 func (s *Store) MarkScheduleRun(id string, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.reloadLocked()
 	for i := range s.schedules {
 		if s.schedules[i].ID != id {
 			continue

@@ -86,6 +86,7 @@ type Service struct {
 	reports  ReportRunner
 	skills   SkillRunner
 	onChange func()
+	notifier func(Task)
 }
 
 // NewService 创建任务服务。
@@ -98,6 +99,9 @@ func (s *Service) SetOnChange(fn func()) { s.onChange = fn }
 
 // SetSkillRunner 注入原生 Skill 执行器。
 func (s *Service) SetSkillRunner(runner SkillRunner) { s.skills = runner }
+
+// SetNotifier 设置任务终态通知回调；不要在这里阻塞执行。
+func (s *Service) SetNotifier(fn func(Task)) { s.notifier = fn }
 
 // Presets 返回可运行的工作流。
 func (s *Service) Presets() []Workflow { return Workflows() }
@@ -178,6 +182,7 @@ func (s *Service) run(site Site, workflow Workflow, taskID string) {
 			task.Steps[0].Status = StatusFailed
 			task.Steps[0].Detail = err.Error()
 		})
+		s.notifyFinished(taskID)
 		return
 	}
 	if result.Status == contracts.StatusFailed {
@@ -187,6 +192,7 @@ func (s *Service) run(site Site, workflow Workflow, taskID string) {
 			task.Steps[0].Status = StatusFailed
 			task.Steps[0].Detail = "报告返回失败状态"
 		})
+		s.notifyFinished(taskID)
 		return
 	}
 	s.update(taskID, func(task *Task) {
@@ -211,6 +217,7 @@ func (s *Service) run(site Site, workflow Workflow, taskID string) {
 		task.Steps[2].Status = StatusComplete
 		task.Steps[2].Detail = "任务完成（报告状态：" + task.Result.Status + "）"
 	})
+	s.notifyFinished(taskID)
 }
 
 // summarizeData 生成有界的证据摘要，避免把完整 JSON 塞进列表。
@@ -229,6 +236,16 @@ func summarizeData(result contracts.Result) string {
 func (s *Service) update(id string, mutate func(*Task)) {
 	if _, ok := s.store.Update(id, mutate); ok {
 		s.notify()
+	}
+}
+
+// notifyFinished 在任务进入终态后触发一次外部通知。
+func (s *Service) notifyFinished(taskID string) {
+	if s.notifier == nil {
+		return
+	}
+	if task, ok := s.store.Get(taskID); ok {
+		s.notifier(task)
 	}
 }
 

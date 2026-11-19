@@ -16,7 +16,9 @@ import (
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/dashboard"
 	"mygo-seo/internal/memory"
+	"mygo-seo/internal/notify"
 	"mygo-seo/internal/providers"
+	"mygo-seo/internal/rank"
 	appui "mygo-seo/internal/ui"
 )
 
@@ -72,6 +74,19 @@ func (memoryFake) Search(query string, limit int) []memory.Hit {
 	return hits
 }
 
+type notificationFake struct{}
+
+func (notificationFake) Load() (notify.Config, error) {
+	return notify.Config{Enabled: true, WebhookURL: "https://example.com/hook", TelegramChatID: "42"}, nil
+}
+func (notificationFake) Save(notify.Config) error                      { return nil }
+func (notificationFake) SendTest(context.Context, notify.Config) error { return nil }
+func (notificationFake) SendMessage(context.Context, notify.Message) error {
+	return nil
+}
+func (notificationFake) NotifyTask(automation.Task)      {}
+func (notificationFake) LastStatus() (time.Time, string) { return time.Now(), "" }
+
 type themePrefs struct {
 	themeID string
 	mode    string
@@ -84,6 +99,31 @@ func (themePrefs) Save(appui.Preferences) error { return nil }
 
 func (memoryFake) Add(entry memory.Entry) (memory.Entry, bool, error) { return entry, true, nil }
 func (memoryFake) SyncTasks([]automation.Task) (int, error)           { return 0, nil }
+
+type rankFake struct{}
+
+var demoKeywords = []rank.Keyword{
+	{ID: "kw-1", Phrase: "演示关键词 A", Domain: "https://demo-a.example/", SiteKey: "https://demo-a.example/", Country: "us", Device: "mobile"},
+	{ID: "kw-2", Phrase: "演示关键词 B", Domain: "https://demo-a.example/", SiteKey: "https://demo-a.example/", Country: "us", Device: "mobile"},
+	{ID: "kw-3", Phrase: "演示关键词 C", Domain: "https://demo-a.example/", SiteKey: "https://demo-a.example/", Country: "gb", Device: "desktop"},
+}
+
+func (rankFake) AddKeyword(appui.Site, string, string, string) (bool, error) { return true, nil }
+func (rankFake) ListKeywords(string) []rank.Keyword                          { return demoKeywords }
+func (rankFake) RemoveKeyword(string) bool                                   { return true }
+func (rankFake) Latest(id string) (rank.Check, bool) {
+	positions := map[string]int{"kw-1": 4, "kw-2": 12}
+	position, ok := positions[id]
+	return rank.Check{KeywordID: id, At: time.Now().Add(-time.Hour), Position: position, Found: ok}, true
+}
+func (rankFake) Previous(id string) (rank.Check, bool) {
+	positions := map[string]int{"kw-1": 7, "kw-2": 12}
+	position, ok := positions[id]
+	return rank.Check{KeywordID: id, At: time.Now().Add(-24 * time.Hour), Position: position, Found: ok}, true
+}
+func (rankFake) CheckSite(context.Context, string) ([]rank.Check, string, error) {
+	return nil, "", nil
+}
 
 type automationFake struct{}
 
@@ -164,6 +204,7 @@ func (automationFake) ListSchedules() []automation.Schedule {
 func (automationFake) AddSchedule(appui.Site, string, string, int, int) error { return nil }
 func (automationFake) ToggleSchedule(string, bool)                            {}
 func (automationFake) EnsureScheduler()                                       {}
+func (automationFake) StopScheduler()                                         {}
 
 type overviewFake struct{}
 
@@ -286,14 +327,18 @@ func main() {
 
 	dep := appui.Deps{
 		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{}, Overview: overviewFake{},
-		Automation: automationFake{},
-		Memory:     memoryFake{},
+		Automation:    automationFake{},
+		Memory:        memoryFake{},
+		Rankings:      rankFake{},
+		Notifications: notificationFake{},
 	}
 	shell := appui.NewShell(dep)
 	_ = shell.LoadSites(context.Background())
 
 	shell.NavTo(appui.PanelOverview)
 	shot("preview-overview", shell.Render)
+	shell.NavTo(appui.PanelRankings)
+	shot("preview-rankings", shell.Render)
 	shotSize("preview-overview-tall", shell.Render, 1180, 2000)
 	shotSize("preview-overview-compact", shell.Render, 760, 1000)
 	shell.NavTo(appui.PanelAlerts)
@@ -323,6 +368,7 @@ func main() {
 	shotClick("preview-settings-account", shell.Render, "账号与授权")
 	shotClick("preview-settings-sources", shell.Render, "数据源")
 	shotClick("preview-settings-data", shell.Render, "数据与存储")
+	shotClick("preview-settings-notify", shell.Render, "通知")
 	shotSize("preview-settings-compact", shell.Render, 760, 1000)
 
 	broken := appui.NewShell(appui.Deps{Sites: failingSites{}, Skills: fakes{}, Settings: fakes{}, Overview: overviewFake{}})

@@ -12,19 +12,22 @@ import (
 
 // LiveAutomation 把本地任务存储与当前报告通道接到桌面。
 type LiveAutomation struct {
-	reports ReportRunner
-	skills  automation.SkillRunner
+	reports  ReportRunner
+	skills   automation.SkillRunner
+	notifier func(automation.Task)
 
 	mu        sync.Mutex
 	service   *automation.Service
 	err       error
 	onChange  func()
 	scheduled bool
+	stop      chan struct{}
 }
 
 // NewLiveAutomation 创建自动化任务来源。
-func NewLiveAutomation(reports ReportRunner, skills automation.SkillRunner) *LiveAutomation {
-	return &LiveAutomation{reports: reports, skills: skills}
+func NewLiveAutomation(reports ReportRunner, skills automation.SkillRunner,
+	notifier func(automation.Task)) *LiveAutomation {
+	return &LiveAutomation{reports: reports, skills: skills, notifier: notifier}
 }
 
 // serviceOrError 打开本地任务文件；失败时保留可解释错误。
@@ -49,6 +52,7 @@ func (l *LiveAutomation) serviceOrError() (*automation.Service, error) {
 	}
 	service := automation.NewService(store, l.reports)
 	service.SetSkillRunner(l.skills)
+	service.SetNotifier(l.notifier)
 	if l.onChange != nil {
 		service.SetOnChange(l.onChange)
 	}
@@ -145,18 +149,46 @@ func (l *LiveAutomation) EnsureScheduler() {
 		l.mu.Unlock()
 		return
 	}
-	l.scheduled = true
 	l.mu.Unlock()
+	// 常驻执行器已经在运行时不再启动进程内调度，避免同一计划双跑。
+	if SchedulerStatus().Running {
+		return
+	}
 	service, err := l.serviceOrError()
 	if err != nil {
 		return
 	}
+	stop := make(chan struct{})
+	l.mu.Lock()
+	l.scheduled = true
+	l.stop = stop
+	l.mu.Unlock()
 	go func() {
 		service.RunDue(time.Now())
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
-		for now := range ticker.C {
-			service.RunDue(now)
+		for {
+			select {
+			case <-stop:
+				return
+			case now := <-ticker.C:
+				// 外部启动常驻执行器后，进程内调度自动让位。
+				if SchedulerStatus().Running {
+					return
+				}
+				service.RunDue(now)
+			}
 		}
 	}()
+}
+
+// StopScheduler 停止桌面进程内调度，用于切换到常驻执行器。
+func (l *LiveAutomation) StopScheduler() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.stop != nil {
+		close(l.stop)
+		l.stop = nil
+	}
+	l.scheduled = false
 }

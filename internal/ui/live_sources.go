@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"mygo-seo/internal/localcfg"
+	"mygo-seo/internal/notify"
 	"mygo-seo/internal/oauth"
 	"mygo-seo/internal/providers/google"
 )
@@ -165,10 +167,39 @@ func (LiveSettingsSource) LoadSettings(context.Context) (Settings, LoadStatus, e
 	}
 	bindings := map[string]string{}
 	_ = storeCfg.Load("ga4-bindings.json", &bindings)
+	var taskPayload struct {
+		Schedules []json.RawMessage `json:"schedules"`
+	}
+	scheduleText := "无计划任务"
+	_ = storeCfg.Load("automation-tasks.json", &taskPayload)
+	if len(taskPayload.Schedules) > 0 {
+		scheduleText = fmt.Sprintf("%d 个本地计划", len(taskPayload.Schedules))
+		if state := SchedulerStatus(); state.Running {
+			scheduleText += " · 常驻执行器运行中"
+		} else {
+			scheduleText += " · 桌面内执行"
+		}
+	}
+	notificationText := "未启用"
+	if cfg, err := notify.Load(storeCfg.Path("notifications.json")); err == nil && cfg.Enabled {
+		var channels []string
+		if cfg.WebhookURL != "" {
+			channels = append(channels, "Webhook")
+		}
+		if cfg.TelegramToken != "" {
+			channels = append(channels, "Telegram")
+		}
+		if cfg.Email.Enabled {
+			channels = append(channels, "邮件")
+		}
+		if len(channels) > 0 {
+			notificationText = joinStrings(channels, " / ")
+		}
+	}
 	return Settings{
 		Database: database, Model: "未配置", Provider: provider,
 		OAuth: oauthState, Browser: "HTTP 抓取（JS 渲染未启用）",
-		Budget: "未配置", Schedules: "无常驻服务", Notifications: "未配置",
+		Budget: "未配置", Schedules: scheduleText, Notifications: notificationText,
 		Backup: "见运维文档", DataDeletion: "见运维文档",
 		ConfigRoot: storeCfg.Root, GA4Bindings: bindings,
 	}, StatusReady, nil

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -199,6 +201,7 @@ var settingsTabs = []struct{ ID, Label string }{
 	{"account", "账号与授权"},
 	{"sources", "数据源"},
 	{"automation", "自动化"},
+	{"notify", "通知"},
 	{"data", "数据与存储"},
 	{"advanced", "高级与审计"},
 }
@@ -254,6 +257,8 @@ func renderSettingsSection(c *ui.Context, s *Shell, t *ui.Theme, settings Settin
 		renderSettingsSources(c, s, t, settings)
 	case "automation":
 		renderSettingsAutomation(c, s, t, settings)
+	case "notify":
+		renderSettingsNotify(c, s, t)
 	case "data":
 		renderSettingsData(c, s, t, settings)
 	case "advanced":
@@ -292,6 +297,8 @@ func settingsTabIcon(id string) *ui.SVG {
 		return iconGlobe
 	case "automation":
 		return iconTasks
+	case "notify":
+		return iconAlert
 	case "data":
 		return iconKnowledge
 	case "advanced":
@@ -535,13 +542,43 @@ func renderSettingsAutomation(c *ui.Context, s *Shell, t *ui.Theme, settings Set
 	})
 	uiCard(c, t, func() {
 		sectionHeading(c, t, "执行器", orUnknown(settings.Schedules))
-		ui.Text(c, "桌面内任务会立即执行并保存在本机；关闭桌面后不会继续。需要离开桌面仍运行，需配置常驻服务。").
-			FontSize(12).TextColor(t.TextMuted)
+		state := SchedulerStatus()
+		if state.Running {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				tintedBadge(c, "常驻执行器运行中", t.Success)
+				ui.Text(c, fmt.Sprintf("PID %d · %d 个计划 · %s 更新",
+					state.PID, state.Schedules, state.UpdatedAt.Local().Format("15:04:05"))).
+					FontSize(11).TextColor(t.TextMuted)
+			})
+		} else {
+			renderStatus(c, t, StatusDependencyMissing, "常驻执行器未运行；桌面关闭后计划任务暂停")
+			if state.Binary == "" {
+				ui.Text(c, "未找到 mygo-seo-scheduler；发行包会与桌面一起安装。").
+					FontSize(11).TextColor(t.TextMuted)
+			} else if ui.PrimaryButton(c, "启动常驻执行器").Clicked() {
+				if s.dep.Automation != nil {
+					s.dep.Automation.StopScheduler()
+				}
+				if err := StartScheduler(); err != nil {
+					s.schedulerNotice = "启动失败：" + err.Error()
+				} else {
+					s.schedulerNotice = "已启动，状态将在刷新后更新"
+				}
+			}
+		}
+		if s.schedulerNotice != "" {
+			ui.Text(c, s.schedulerNotice).FontSize(11).TextColor(t.TextMuted)
+		}
+		ui.Text(c, "常驻执行器读取本机自动化计划与通知配置；关闭桌面后仍按计划运行。").
+			FontSize(11).TextColor(t.TextMuted)
 		metaRow(c, t, "预算", orUnknown(settings.Budget), ui.Color{})
 		metaRow(c, t, "通知", orUnknown(settings.Notifications), ui.Color{})
 		ui.Row(c).Gap(8).Children(func() {
 			if ui.PrimaryButton(c, "打开自动化").Clicked() {
 				s.NavTo(PanelAutomation)
+			}
+			if ui.Button(c, "刷新状态").Clicked() {
+				s.schedulerNotice = ""
 			}
 		})
 	})
@@ -614,4 +651,106 @@ func renderSettingsAdvanced(c *ui.Context, s *Shell, t *ui.Theme, settings Setti
 				FontSize(12).TextColor(t.TextMuted)
 		}
 	})
+}
+
+// renderSettingsNotify 绘制 Webhook、Telegram 与 SMTP 通知配置。
+func renderSettingsNotify(c *ui.Context, s *Shell, t *ui.Theme) {
+	if s.dep.Notifications == nil {
+		emptyState(c, t, StatusDependencyMissing, "通知来源未接入",
+			"无法读写本机通知配置。", nil)
+		return
+	}
+	if !s.notifyLoaded {
+		cfg, err := s.dep.Notifications.Load()
+		if err != nil {
+			s.notifyNotice = "读取通知配置失败：" + err.Error()
+		} else {
+			s.notifyConfig = cfg
+			if cfg.Email.Port <= 0 {
+				s.notifyConfig.Email.Port = 587
+			}
+			s.notifyEmailPort = fmt.Sprint(s.notifyConfig.Email.Port)
+		}
+		s.notifyLoaded = true
+	}
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "通知", "任务完成/失败时推送到外部渠道")
+		ui.Checkbox(c, &s.notifyConfig.Enabled, "启用外部通知")
+		ui.Text(c, "Webhook 支持 HMAC 签名；Telegram 使用 Bot API；邮件使用 SMTP STARTTLS（推荐 587 端口）。").
+			FontSize(11).TextColor(t.TextMuted)
+	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "Webhook", "")
+		ui.TextInput(c, &s.notifyConfig.WebhookURL).Placeholder("https://example.com/hooks/seo").
+			Label("Webhook URL")
+		ui.TextInput(c, &s.notifyConfig.WebhookSecret).Placeholder("可选签名密钥").
+			Label("Webhook 签名密钥").Password()
+	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "Telegram", "")
+		ui.TextInput(c, &s.notifyConfig.TelegramToken).Placeholder("Bot token").
+			Label("Telegram Bot Token").Password()
+		ui.TextInput(c, &s.notifyConfig.TelegramChatID).Placeholder("chat id").
+			Label("Telegram Chat ID")
+	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "邮件", "SMTP")
+		ui.Checkbox(c, &s.notifyConfig.Email.Enabled, "启用邮件通知")
+		ui.Grid(c).Columns(gridColumns(c, 2)).GapX(24).GapY(8).Children(func() {
+			ui.TextInput(c, &s.notifyConfig.Email.Host).Placeholder("smtp.example.com").
+				Label("SMTP Host")
+			ui.TextInput(c, &s.notifyEmailPort).Placeholder("587").Label("SMTP 端口")
+			ui.TextInput(c, &s.notifyConfig.Email.Username).Placeholder("SMTP 用户名（可选）").
+				Label("SMTP 用户名")
+			ui.TextInput(c, &s.notifyConfig.Email.Password).Placeholder("SMTP 密码（可选）").
+				Label("SMTP 密码").Password()
+			ui.TextInput(c, &s.notifyConfig.Email.From).Placeholder("发件人邮箱").
+				Label("发件人")
+			ui.TextInput(c, &s.notifyConfig.Email.To).Placeholder("收件人邮箱").
+				Label("收件人")
+		})
+	})
+	ui.Row(c).Gap(8).Children(func() {
+		if ui.PrimaryButton(c, "保存通知设置").Clicked() {
+			if err := s.saveNotifyConfig(); err != nil {
+				s.notifyNotice = "保存失败：" + err.Error()
+			} else {
+				s.notifyNotice = "通知设置已保存（0600）"
+			}
+		}
+		if ui.Button(c, "发送测试通知").Clicked() {
+			if err := s.saveNotifyConfig(); err != nil {
+				s.notifyNotice = "配置不正确：" + err.Error()
+			} else {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				err := s.dep.Notifications.SendTest(ctx, s.notifyConfig)
+				cancel()
+				if err != nil {
+					s.notifyNotice = "测试失败：" + err.Error()
+				} else {
+					s.notifyNotice = "测试通知已发送"
+				}
+			}
+		}
+	})
+	if s.notifyNotice != "" {
+		ui.Text(c, s.notifyNotice).FontSize(11).TextColor(t.TextMuted)
+	}
+	if at, errText := s.dep.Notifications.LastStatus(); !at.IsZero() {
+		status := "最近发送成功 · " + at.Local().Format("01-02 15:04")
+		if errText != "" {
+			status = "最近发送失败 · " + errText
+		}
+		ui.Text(c, status).FontSize(10).TextColor(t.TextMuted)
+	}
+}
+
+// saveNotifyConfig 校验并保存通知配置。
+func (s *Shell) saveNotifyConfig() error {
+	port, err := strconv.Atoi(strings.TrimSpace(s.notifyEmailPort))
+	if err != nil || port <= 0 {
+		port = 587
+	}
+	s.notifyConfig.Email.Port = port
+	return s.dep.Notifications.Save(s.notifyConfig)
 }

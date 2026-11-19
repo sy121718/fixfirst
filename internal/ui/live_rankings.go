@@ -1,0 +1,109 @@
+package ui
+
+import (
+	"context"
+	"sync"
+
+	"mygo-seo/internal/localcfg"
+	"mygo-seo/internal/rank"
+)
+
+// RankSource 提供独立关键词排名跟踪。
+type RankSource interface {
+	AddKeyword(site Site, phrase, country, device string) (bool, error)
+	ListKeywords(siteKey string) []rank.Keyword
+	RemoveKeyword(id string) bool
+	Latest(keywordID string) (rank.Check, bool)
+	Previous(keywordID string) (rank.Check, bool)
+	CheckSite(ctx context.Context, siteKey string) ([]rank.Check, string, error)
+}
+
+// LiveRankings 使用本地 rank-tracking.json 与 DataForSEO SERP。
+type LiveRankings struct {
+	mu      sync.Mutex
+	service *rank.Service
+	err     error
+}
+
+// NewLiveRankings 创建排名跟踪来源。
+func NewLiveRankings() *LiveRankings { return &LiveRankings{} }
+
+func (l *LiveRankings) serviceOrError() (*rank.Service, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.service != nil {
+		return l.service, nil
+	}
+	if l.err != nil {
+		return nil, l.err
+	}
+	storeCfg, err := localcfg.Open()
+	if err != nil {
+		l.err = err
+		return nil, err
+	}
+	store, err := rank.Open(storeCfg.Path("rank-tracking.json"))
+	if err != nil {
+		l.err = err
+		return nil, err
+	}
+	l.service = rank.NewService(store, rank.NewDataForSEORunner())
+	return l.service, nil
+}
+
+// AddKeyword 添加关键词。
+func (l *LiveRankings) AddKeyword(site Site, phrase, country, device string) (bool, error) {
+	service, err := l.serviceOrError()
+	if err != nil {
+		return false, err
+	}
+	_, created, err := service.AddKeyword(rank.Site{
+		Key: site.Key, Domain: site.Domain, Label: site.Label,
+	}, phrase, country, device)
+	return created, err
+}
+
+// ListKeywords 返回站点关键词。
+func (l *LiveRankings) ListKeywords(siteKey string) []rank.Keyword {
+	service, err := l.serviceOrError()
+	if err != nil {
+		return nil
+	}
+	return service.ListKeywords(siteKey)
+}
+
+// RemoveKeyword 删除关键词。
+func (l *LiveRankings) RemoveKeyword(id string) bool {
+	service, err := l.serviceOrError()
+	if err != nil {
+		return false
+	}
+	return service.RemoveKeyword(id)
+}
+
+// Latest 返回最新检查。
+func (l *LiveRankings) Latest(keywordID string) (rank.Check, bool) {
+	service, err := l.serviceOrError()
+	if err != nil {
+		return rank.Check{}, false
+	}
+	return service.Latest(keywordID)
+}
+
+// Previous 返回上一次检查。
+func (l *LiveRankings) Previous(keywordID string) (rank.Check, bool) {
+	service, err := l.serviceOrError()
+	if err != nil {
+		return rank.Check{}, false
+	}
+	return service.Previous(keywordID)
+}
+
+// CheckSite 检查站点全部关键词。
+func (l *LiveRankings) CheckSite(ctx context.Context, siteKey string) ([]rank.Check, string, error) {
+	service, err := l.serviceOrError()
+	if err != nil {
+		return nil, "", err
+	}
+	return service.CheckSite(ctx, siteKey)
+}
