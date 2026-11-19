@@ -257,3 +257,34 @@ func (s *Store) ClearTokens() error {
 	}
 	return err
 }
+
+// PendingOAuth 是两步式 OAuth 登录的临时状态；文件 0600，完成后删除。
+type PendingOAuth struct {
+	State       string `json:"state"`
+	Verifier    string `json:"verifier"`
+	RedirectURI string `json:"redirectUri"`
+	Email       string `json:"email,omitempty"`
+	AuthURL     string `json:"authUrl"`
+	CreatedAt   string `json:"createdAt"`
+}
+
+// LoadPendingOAuth 读取待完成登录状态。
+func (s *Store) LoadPendingOAuth() (PendingOAuth, error) {
+	var pending PendingOAuth
+	err := s.Load("oauth_pending.json", &pending)
+	return pending, err
+}
+
+// SavePendingOAuth 保存待完成登录状态。
+func (s *Store) SavePendingOAuth(pending PendingOAuth) error {
+	return s.Save("oauth_pending.json", pending)
+}
+
+// ClearPendingOAuth 删除待完成登录状态。
+func (s *Store) ClearPendingOAuth() error {
+	err := os.Remove(s.Path("oauth_pending.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}

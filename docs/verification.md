@@ -10,7 +10,7 @@
 - contract_pass：0
 - live_pass：0
 
-没有 `live_pass`：真实账号、付费接口、Webhook/邮件与 GUI 实机均未验收，统一标 `live_pending`；不把替身或构建成功写成实机通过。
+`live_pass` 仍为 0：按状态阶梯需要先完成 contract_pass 与上游 golden；本轮只记录真实调用证据，不跳过契约验收。
 
 ## 已实现并验证
 
@@ -35,6 +35,17 @@
 | MCP stdio JSON-RPC 协议 | `go test ./tests/contract -run '^TestMCPStdioProtocol$'` |
 | Google OAuth 登录/刷新与 GA4 属性 | `go test ./tests/contract -run '^(TestOAuth|TestGA4Properties|TestLocalOAuthTokenStoreRefreshes)'` |
 | 生产 DataDeps 适配器（GSC/GA4/Bing + Crawl/Performance） | `go test ./tests/contract -run '^TestProductionDepsAdapters$'` |
+
+## 真实验收（2026-11-19）
+
+脱敏证据见 [live-evidence.json](reference/live-evidence.json)：
+
+- Google OAuth loopback+PKCE 登录成功（songyang121718@gmail.com）
+- GSC 属性 14 个、GA4 属性 17 个
+- `report.quick-wins` 真实运行返回 10 条（updvape.com，28 天）
+- `report.ai-referrals` 真实 GA4 运行完成（该窗口 0 条）
+- `cli.data` 真实 GSC 读取完成；`cli.export.refresh-priorities` 写出文件
+- DataForSEO `appendix/user_data` HTTP 200、cost 0，账号有效（未做付费调用）
 
 说明：28 报告当前使用合成契约夹具与 `TestReportParity` 比较器（排序、浮点容差、时间归一化）；上游逐字节 golden 夹具尚未取得，因此未标 `contract_pass`。
 

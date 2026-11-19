@@ -1,0 +1,50 @@
+{
+  "schema": "mygo-seo/live-evidence/v1",
+  "capturedAt": "2026-11-19",
+  "googleAccount": "songyang121718@gmail.com",
+  "checks": [
+    {
+      "capability": "cli.sites",
+      "command": "seoapp sites --json",
+      "status": "complete",
+      "result": "14 个 Search Console 属性，permissionLevel=siteOwner"
+    },
+    {
+      "capability": "cli.analytics.google.properties",
+      "command": "seoapp analytics google properties --workspace-id 1 --json",
+      "status": "complete",
+      "result": "17 个 GA4 属性（account sy1217）"
+    },
+    {
+      "capability": "report.quick-wins",
+      "command": "seoapp reports run quick-wins --params {\"site\":\"https://updvape.com/\",\"days\":28,\"limit\":10}",
+      "status": "complete",
+      "result": "10 条真实 GSC 机会行"
+    },
+    {
+      "capability": "report.ai-referrals",
+      "command": "seoapp reports run ai-referrals --params {\"property\":\"properties/546076990\",\"startDate\":\"2026-10-01\",\"endDate\":\"2026-10-28\"}",
+      "status": "complete",
+      "result": "真实 GA4 读取完成；该窗口内 0 条 AI 推荐落地页"
+    },
+    {
+      "capability": "cli.data",
+      "command": "seoapp data --site https://updvape.com/ --dimensions query --days 7 --limit 5",
+      "status": "complete",
+      "result": "真实 GSC 读取完成；7 天窗口返回 0 行"
+    },
+    {
+      "capability": "cli.export.refresh-priorities",
+      "command": "seoapp export refresh-priorities --site https://updvape.com/ --output <file>",
+      "status": "complete",
+      "result": "报告完成并写出 JSON 文件"
+    },
+    {
+      "capability": "providers.dataforseo.credentials",
+      "command": "GET https://api.dataforseo.com/v3/appendix/user_data",
+      "status": "complete",
+      "result": "HTTP 200, status_code 20000, cost 0, timezone Asia/Shanghai；未发起付费调用"
+    }
+  ],
+  "redaction": "未保存 OAuth token、OAuth secret、DataForSEO 凭据或原始 GSC/GA4 行数据；只保留状态、计数和命令。"
+}

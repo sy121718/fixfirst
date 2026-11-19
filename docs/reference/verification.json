@@ -17,7 +17,8 @@
     "data/gsc-query/export/analytics google report/updates/Clicky/Simple Analytics 报告已接原生提供方或官方事件表；真实账号验收仍 live_pending。",
     "Google OAuth loopback+PKCE 登录/刷新、本地令牌自动刷新与 GA4 Admin 属性列表已实现。",
     "crawl-queue 按上游语义实现为“抓取后返回排序整改队列”，复用 T04 抓取与 top-fixes 报告，并非持久任务队列。",
-    "seoskill.dev 托管账号/云同步按用户决定暂不实现；login 作为延后项，不视为本轮缺口。本机授权使用 auth login。"
+    "seoskill.dev 托管账号/云同步按用户决定暂不实现；login 作为延后项，不视为本轮缺口。本机授权使用 auth login。",
+    "2026-11-19 真实 Google OAuth 登录成功，GSC/GA4 真实读取与 quick-wins/ai-referrals 运行完成；DataForSEO 账号非收费端点验证通过（cost 0）。未标 live_pass 是因上游 golden/contract_pass 尚未完成。"
   ],
   "records": [
     {
@@ -98,7 +99,7 @@
       "status": "implemented",
       "testCommand": "go test ./tests/contract -run '^TestGA4Properties$'",
       "evidence": "tests/contract/ga4_admin_test.go",
-      "dependency": "真实 Google 账号授权与 live 结果仍 live_pending；令牌本地 0600 保存。",
+      "dependency": "2026-11-19 真实 GA4 属性列表（17 个）已验证；上游 golden/contract_pass 未做。",
       "liveResult": ""
     },
     {
@@ -350,7 +351,7 @@
       "status": "implemented",
       "testCommand": "go test ./tests/contract -run '^TestCLIManagementSurface$'",
       "evidence": "tests/contract/cli_manage_test.go",
-      "dependency": "命令与原生提供方适配已实现；真实账号/令牌与 live 结果仍 live_pending。",
+      "dependency": "2026-11-19 真实 GSC data 读取完成（7 天 0 行）；未标 live_pass，因为上游 golden/contract_pass 仍缺。",
       "liveResult": ""
     },
     {
@@ -395,7 +396,7 @@
       "status": "implemented",
       "testCommand": "go test ./tests/contract -run '^TestCLIManagementSurface$'",
       "evidence": "tests/contract/cli_manage_test.go",
-      "dependency": "命令与原生提供方适配已实现；真实账号/令牌与 live 结果仍 live_pending。",
+      "dependency": "2026-11-19 真实报告导出完成；未标 live_pass，因为上游 golden/contract_pass 仍缺。",
       "liveResult": ""
     },
     {
@@ -1007,7 +1008,7 @@
       "status": "implemented",
       "testCommand": "go test ./tests/contract -run '^TestCLIManagement(Surface|Local)$'",
       "evidence": "tests/contract/cli_manage_test.go",
-      "dependency": "本地管理已验证；真实账号/客户端配置仍为 live_pending。",
+      "dependency": "2026-11-19 真实 GSC 属性列表（14 个）已验证；上游 golden/contract_pass 未做。",
       "liveResult": ""
     },
     {
@@ -1178,7 +1179,7 @@
       "status": "implemented",
       "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
       "evidence": "tests/contract/report_parity_test.go",
-      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "dependency": "2026-11-19 真实 GA4 运行完成（该窗口 0 条）；未标 live_pass，因为上游 golden/contract_pass 仍缺。",
       "liveResult": ""
     },
     {
@@ -1313,7 +1314,7 @@
       "status": "implemented",
       "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
       "evidence": "tests/contract/report_parity_test.go",
-      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "dependency": "2026-11-19 真实 GSC 运行返回 10 条（updvape.com, 28 天）；未标 live_pass，因为上游 golden/contract_pass 仍缺。",
       "liveResult": ""
     },
     {
@@ -2045,5 +2046,7 @@
       "dependency": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。",
       "liveResult": ""
     }
-  ]
+  ],
+  "liveVerifiedAt": "2026-11-19",
+  "liveEvidence": "docs/reference/live-evidence.json"
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -613,6 +614,21 @@ func analyticsAction(storeCfg *localcfg.Store, provider, action string, args []s
 }
 
 func runSites(storeCfg *localcfg.Store, args []string, stdout, stderr io.Writer) int {
+	if tokenStore, err := oauth.StoreFromLocal(storeCfg); err == nil {
+		client := google.NewGSC(google.GSCConfig{
+			TokenStore: tokenStore,
+			SitesURL:   os.Getenv("SEO_GSC_SITES_URL"),
+		})
+		entries, listErr := client.ListSites(context.Background())
+		if listErr != nil {
+			return managedErr(args, stdout, stderr, "provider_failed", listErr.Error(), 3)
+		}
+		status := contracts.StatusComplete
+		if len(entries) == 0 {
+			status = contracts.StatusEmpty
+		}
+		return managedResult(args, stdout, stderr, status, map[string]any{"sites": entries}, nil)
+	}
 	connections, _ := storeCfg.Connections()
 	var sites []localcfg.Connection
 	for _, conn := range connections {
@@ -623,7 +639,7 @@ func runSites(storeCfg *localcfg.Store, args []string, stdout, stderr io.Writer)
 	sort.Slice(sites, func(i, j int) bool { return sites[i].Key < sites[j].Key })
 	warnings := []string{}
 	if len(sites) == 0 {
-		warnings = append(warnings, "尚未连接 GSC/统计属性；sites 列表为空")
+		warnings = append(warnings, "尚未登录 Google；sites 列表为空")
 	}
 	return managedResult(args, stdout, stderr, contracts.StatusComplete, sites, warnings)
 }
@@ -1286,6 +1302,12 @@ func oauthClientConfig(storeCfg *localcfg.Store, settings localcfg.Settings, arg
 }
 
 func oauthLogin(storeCfg *localcfg.Store, settings localcfg.Settings, args []string, stdout, stderr io.Writer) int {
+	if callback, ok := flagValue(args, "--callback"); ok && callback != "" {
+		return oauthComplete(storeCfg, settings, callback, args, stdout, stderr)
+	}
+	if hasFlag(args, "--start") {
+		return oauthStart(storeCfg, settings, args, stdout, stderr)
+	}
 	cfg, err := oauthClientConfig(storeCfg, settings, args)
 	if err != nil {
 		return managedMissing(args, stdout, stderr, "OAuth 客户端配置: "+err.Error())
@@ -1345,7 +1367,7 @@ func oauthLogin(storeCfg *localcfg.Store, settings localcfg.Settings, args []str
 	case code = <-codeCh:
 	case err := <-errCh:
 		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
-	case <-time.After(5 * time.Minute):
+	case <-time.After(10 * time.Minute):
 		return managedErr(args, stdout, stderr, "oauth_timeout", "等待 OAuth 回调超时", 3)
 	}
 	token, err := cfg.Exchange(context.Background(), &http.Client{Timeout: 30 * time.Second}, code, redirectURI, verifier)
@@ -1434,4 +1456,98 @@ func runGA4Properties(args []string, stdout, stderr io.Writer) int {
 		status = contracts.StatusEmpty
 	}
 	return managedResult(args, stdout, stderr, status, map[string]any{"properties": properties}, nil)
+}
+
+func oauthStart(storeCfg *localcfg.Store, settings localcfg.Settings, args []string, stdout, stderr io.Writer) int {
+	cfg, err := oauthClientConfig(storeCfg, settings, args)
+	if err != nil {
+		return managedMissing(args, stdout, stderr, "OAuth 客户端配置: "+err.Error())
+	}
+	verifier, err := oauth.GenerateVerifier()
+	if err != nil {
+		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
+	}
+	stateBytes := make([]byte, 16)
+	_, _ = rand.Read(stateBytes)
+	state := hex.EncodeToString(stateBytes)
+	redirectURI := "http://127.0.0.1:46123/oauth/callback"
+	if value, ok := flagValue(args, "--redirect"); ok && value != "" {
+		redirectURI = value
+	}
+	email, _ := flagValue(args, "--email")
+	authURL := cfg.AuthCodeURL(redirectURI, state, verifier)
+	pending := localcfg.PendingOAuth{
+		State: state, Verifier: verifier, RedirectURI: redirectURI,
+		Email: email, AuthURL: authURL, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	if err := storeCfg.SavePendingOAuth(pending); err != nil {
+		return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+	}
+	if hasFlag(args, "--json") {
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{
+			"authUrl": authURL,
+			"next":    "授权后浏览器会显示无法连接；复制地址栏完整 URL，运行 auth login --callback '<URL>'",
+		}, nil)
+	}
+	fmt.Fprintf(stdout, "在浏览器打开以下地址完成授权：\n%s\n\n", authURL)
+	fmt.Fprintf(stdout, "授权后浏览器会显示无法连接（本机未常驻监听）；复制地址栏完整 URL，运行：\n")
+	fmt.Fprintf(stdout, "  seoapp auth login --callback '<回调整 URL>'\n")
+	return 0
+}
+
+func oauthComplete(storeCfg *localcfg.Store, settings localcfg.Settings, callback string, args []string, stdout, stderr io.Writer) int {
+	parsed, err := neturl.Parse(strings.TrimSpace(callback))
+	if err != nil {
+		return managedErr(args, stdout, stderr, "oauth_failed", "回调 URL 非法: "+err.Error(), 2)
+	}
+	code := parsed.Query().Get("code")
+	state := parsed.Query().Get("state")
+	if code == "" {
+		if message := parsed.Query().Get("error"); message != "" {
+			return managedErr(args, stdout, stderr, "oauth_failed", "Google 返回错误: "+message, 3)
+		}
+		return managedErr(args, stdout, stderr, "oauth_failed", "回调 URL 缺少 code", 2)
+	}
+	pending, err := storeCfg.LoadPendingOAuth()
+	if err != nil || pending.State == "" {
+		return managedErr(args, stdout, stderr, "oauth_failed", "没有待完成的登录状态，请先运行 auth login --start", 2)
+	}
+	if state != "" && state != pending.State {
+		return managedErr(args, stdout, stderr, "oauth_failed", "OAuth state 不匹配", 2)
+	}
+	cfg, err := oauthClientConfig(storeCfg, settings, args)
+	if err != nil {
+		return managedMissing(args, stdout, stderr, "OAuth 客户端配置: "+err.Error())
+	}
+	token, err := cfg.Exchange(context.Background(), &http.Client{Timeout: 30 * time.Second}, code, pending.RedirectURI, pending.Verifier)
+	if err != nil {
+		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
+	}
+	email := pending.Email
+	if value, ok := flagValue(args, "--email"); ok && value != "" {
+		email = value
+	}
+	tokens := localcfg.Tokens{
+		AccessToken: token.AccessToken, RefreshToken: token.RefreshToken,
+		TokenType: token.TokenType, Scope: token.Scope,
+		Email: email, ClientID: cfg.ClientID, TokenURL: cfg.TokenURL,
+	}
+	if !token.Expiry.IsZero() {
+		tokens.Expiry = token.Expiry.UTC().Format(time.RFC3339)
+	}
+	if err := storeCfg.SaveTokens(tokens); err != nil {
+		return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+	}
+	_ = storeCfg.ClearPendingOAuth()
+	if email != "" {
+		accounts, _ := storeCfg.Accounts()
+		accounts = append(accounts, localcfg.Account{Email: email, AddedAt: time.Now().UTC().Format(time.RFC3339), Default: true})
+		_ = storeCfg.SaveAccounts(accounts)
+		settings.DefaultAccount = email
+		_ = saveSettings(storeCfg, settings)
+	}
+	return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{
+		"authorized": true, "email": email, "scope": token.Scope,
+		"expiry": tokens.Expiry, "tokenStorage": "local-config-0600",
+	}, nil)
 }

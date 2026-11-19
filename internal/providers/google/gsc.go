@@ -51,6 +51,8 @@ type GSCConfig struct {
 	Location *time.Location
 	// PageSize 是单页行数，默认 25000。
 	PageSize int
+	// SitesURL 覆盖属性列表端点，测试使用替身。
+	SitesURL string
 }
 
 // GSC 是 Search Console 提供方。
