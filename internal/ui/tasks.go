@@ -76,30 +76,36 @@ type Cost struct {
 // 等待原因与暂停/取消/恢复。状态只来自 JobState，不读取模型文本。
 func renderTaskCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
-	ui.Text(c, "任务中心").FontSize(17).Bold()
 	view := s.View()
 
 	switch {
 	case s.currentSite == nil:
-		renderStatus(c, t, StatusDependencyMissing, "先选择站点，任务按站点作用域加载")
+		emptyState(c, t, StatusDependencyMissing, "先选择站点",
+			"任务按站点作用域加载；选择站点后才会显示任务、事件与证据。", func() {
+				if ui.Button(c, "去站点工作区").Clicked() {
+					s.NavTo(PanelSites)
+				}
+			})
 		return
 	case s.dep.Tasks == nil:
-		renderStatus(c, t, StatusDependencyMissing, "任务数据源未接入")
+		emptyState(c, t, StatusDependencyMissing, "任务数据源未接入",
+			"桌面当前只连接了站点与报告。任务中心需要 PostgreSQL 任务适配器；运行后台任务前还需配置数据库。", nil)
 		return
 	}
 
 	switch view.TasksStatus {
 	case StatusLoading:
-		renderStatus(c, t, StatusLoading, "正在加载任务")
+		emptyState(c, t, StatusLoading, "正在加载任务", "按当前站点读取任务列表。", nil)
+		return
 	case StatusError:
-		renderStatus(c, t, StatusError, "任务加载失败："+view.Err)
+		emptyState(c, t, StatusError, "任务加载失败", view.Err, nil)
 		return
 	case StatusEmpty:
-		renderStatus(c, t, StatusEmpty, "当前站点还没有任务")
+		emptyState(c, t, StatusEmpty, "当前站点还没有任务",
+			"从分析中心或 Skills 发起的作业会显示在这里。", nil)
 		return
 	case StatusOffline:
 		renderStatus(c, t, StatusOffline, "离线：显示本地缓存，可能过期")
-		return
 	}
 
 	// 长列表分页：只画当前页的任务。

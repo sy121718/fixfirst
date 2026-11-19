@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/reports"
 )
 
 // ReportView 是报告结果的只读视图。
@@ -19,8 +21,10 @@ type ReportView struct {
 	Badge          string
 	CompletionHint string
 	Rows           []ReportRow
+	Tables         []ReportTable
 	Warnings       []string
 	Raw            string
+	ShowRaw        bool
 }
 
 // ReportRow 是报告中的一行动态数据，Missing 表示未采集而不是 0。
@@ -29,6 +33,21 @@ type ReportRow struct {
 	Value   string
 	Missing bool
 }
+
+// ReportTable 是报告中的二维数据，按表格展示而不是倾倒 map 字符串。
+type ReportTable struct {
+	Key          string
+	Columns      []string
+	ColumnsTotal int
+	Rows         [][]string
+	Total        int
+}
+
+// 表格最多展示的列与行；超出部分明确标注，不静默截断。
+const (
+	reportTableMaxColumns = 8
+	reportTableMaxRows    = 50
+)
 
 // BuildReportView 把 contracts.Result 转为界面视图。
 // 缺失值（null）显示为“未采集”，partial 显示为“部分数据/未达全通过”。
@@ -50,23 +69,161 @@ func BuildReportView(result contracts.Result) *ReportView {
 	}
 	keys := make([]string, 0, len(body))
 	for key := range body {
-		if key == "status" || key == "sources" {
+		if key == "status" {
 			continue
 		}
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		row := ReportRow{Key: key}
-		if body[key] == nil {
-			row.Value = "未采集"
-			row.Missing = true
-		} else {
-			row.Value = fmt.Sprint(body[key])
+		value := body[key]
+		switch typed := value.(type) {
+		case nil:
+			view.Rows = append(view.Rows, ReportRow{Key: key, Value: "未采集", Missing: true})
+		case []any:
+			if table, ok := reportTableFromArray(key, typed); ok {
+				view.Tables = append(view.Tables, table)
+			} else {
+				view.Rows = append(view.Rows, ReportRow{Key: key, Value: reportValueText(typed)})
+			}
+		case map[string]any:
+			view.Tables = append(view.Tables, reportTableFromMap(key, typed))
+		default:
+			view.Rows = append(view.Rows, ReportRow{Key: key, Value: reportValueText(typed)})
 		}
-		view.Rows = append(view.Rows, row)
 	}
 	return view
+}
+
+// reportTableFromArray 把对象数组转为列一致的表格；混合数组回退为单列。
+func reportTableFromArray(key string, items []any) (ReportTable, bool) {
+	if len(items) == 0 {
+		return ReportTable{Key: key, Columns: []string{"值"}, ColumnsTotal: 1, Total: 0}, true
+	}
+	allColumns := make([]string, 0, reportTableMaxColumns)
+	seen := map[string]bool{}
+	objects := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		object, ok := item.(map[string]any)
+		if !ok {
+			return ReportTable{
+				Key: key, Columns: []string{"值"}, ColumnsTotal: 1, Total: len(items),
+				Rows: [][]string{{reportValueText(items)}},
+			}, true
+		}
+		objects = append(objects, object)
+		for column := range object {
+			if !seen[column] {
+				seen[column] = true
+				allColumns = append(allColumns, column)
+			}
+		}
+	}
+	sortReportColumns(allColumns)
+	columns := allColumns
+	if len(columns) > reportTableMaxColumns {
+		columns = columns[:reportTableMaxColumns]
+	}
+	limit := len(objects)
+	if limit > reportTableMaxRows {
+		limit = reportTableMaxRows
+	}
+	rows := make([][]string, 0, limit)
+	for _, object := range objects[:limit] {
+		row := make([]string, len(columns))
+		for i, column := range columns {
+			row[i] = reportValueText(object[column])
+		}
+		rows = append(rows, row)
+	}
+	return ReportTable{
+		Key: key, Columns: columns, ColumnsTotal: len(allColumns),
+		Rows: rows, Total: len(items),
+	}, true
+}
+
+// reportColumnPriority 让常见 SEO 字段按阅读顺序排在前面。
+var reportColumnPriority = map[string]int{
+	"query": 0, "keyword": 1, "page": 2, "url": 3, "path": 4,
+	"clicks": 10, "impressions": 11, "ctr": 12, "position": 13,
+	"sessions": 20, "conversions": 21, "revenue": 22,
+}
+
+// sortReportColumns 按业务含义排序，未列出的字段按字母序放在后面。
+func sortReportColumns(columns []string) {
+	sort.SliceStable(columns, func(i, j int) bool {
+		left, leftOK := reportColumnPriority[columns[i]]
+		right, rightOK := reportColumnPriority[columns[j]]
+		switch {
+		case leftOK && rightOK:
+			return left < right
+		case leftOK != rightOK:
+			return leftOK
+		default:
+			return columns[i] < columns[j]
+		}
+	})
+}
+
+// reportTableFromMap 把对象转为字段/值两列表格。
+func reportTableFromMap(key string, object map[string]any) ReportTable {
+	keys := make([]string, 0, len(object))
+	for field := range object {
+		keys = append(keys, field)
+	}
+	sort.Strings(keys)
+	limit := len(keys)
+	if limit > reportTableMaxRows {
+		limit = reportTableMaxRows
+	}
+	rows := make([][]string, 0, limit)
+	for _, field := range keys[:limit] {
+		rows = append(rows, []string{field, reportValueText(object[field])})
+	}
+	return ReportTable{
+		Key: key, Columns: []string{"字段", "值"}, ColumnsTotal: 2,
+		Rows: rows, Total: len(keys),
+	}
+}
+
+// reportValueText 把 JSON 值转为可读文本；嵌套结构只在单元格内保留摘要。
+func reportValueText(value any) string {
+	switch typed := value.(type) {
+	case nil:
+		return "未采集"
+	case string:
+		if typed == "" {
+			return "—"
+		}
+		return typed
+	case float64:
+		return strconv.FormatFloat(typed, 'f', -1, 64)
+	case bool:
+		if typed {
+			return "是"
+		}
+		return "否"
+	case map[string]any, []any:
+		raw, err := json.Marshal(typed)
+		if err != nil {
+			return fmt.Sprint(typed)
+		}
+		return truncateText(string(raw), 80)
+	default:
+		return fmt.Sprint(typed)
+	}
+}
+
+// truncateText 按字符截断并加省略号，保留 UTF-8 完整字符。
+func truncateText(text string, limit int) string {
+	if limit <= 0 {
+		return text
+	}
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit]) + "…"
 }
 
 func statusBadge(status string) (badge, hint string) {
@@ -93,19 +250,76 @@ func (v *ReportView) Render(c *ui.Context) {
 		ui.Badge(c, v.Badge).TextColor(reportBadgeColor(t, v.Status))
 		ui.Text(c, v.CompletionHint).TextColor(t.TextMuted)
 	})
-	for _, warning := range v.Warnings {
-		ui.Text(c, "警告："+warning).TextColor(t.Warning)
+	if len(v.Warnings) > 0 {
+		ui.Column(c).FillWidth().Gap(4).Padding(10, 12).Radius(8).
+			Background(t.Warning.Alpha(0.08)).Children(func() {
+			for _, warning := range v.Warnings {
+				ui.Text(c, "警告："+warning).FontSize(12).TextColor(t.Warning)
+			}
+		})
 	}
-	for _, row := range v.Rows {
-		if row.Missing {
-			ui.Textf(c, "%s：%s", row.Key, row.Value).TextColor(t.TextMuted)
-		} else {
-			ui.Textf(c, "%s：%s", row.Key, row.Value)
+	if len(v.Rows) > 0 {
+		ui.Column(c).FillWidth().Gap(6).Children(func() {
+			for _, row := range v.Rows {
+				ui.Row(c).AlignItems(ui.Start).Gap(12).Children(func() {
+					ui.Text(c, row.Key).FontSize(12).TextColor(t.TextMuted).Width(170)
+					if row.Missing {
+						ui.Text(c, row.Value).FontSize(13).TextColor(t.TextMuted)
+					} else {
+						ui.Text(c, row.Value).FontSize(13).Grow(1).MinWidth(0)
+					}
+				})
+			}
+		})
+	}
+	for _, table := range v.Tables {
+		renderReportTable(c, t, table)
+	}
+	if len(v.Rows) == 0 && len(v.Tables) == 0 {
+		ui.Text(c, "报告没有可展示的数据行").TextColor(t.TextMuted)
+	}
+	if v.Raw != "" {
+		ui.Collapsible(c, "原始数据（JSON）", &v.ShowRaw, func() {
+			// 原始响应可能很大；界面只保留有界预览，避免展开时卡死。
+			raw := truncateText(v.Raw, 20000)
+			if raw != v.Raw {
+				raw += fmt.Sprintf("\n…（预览截断，共 %d 字节）", len(v.Raw))
+			}
+			ui.Text(c, raw).FontSize(11).TextColor(t.TextMuted)
+		})
+	}
+}
+
+// renderReportTable 绘制一张只读数据表。
+func renderReportTable(c *ui.Context, t *ui.Theme, table ReportTable) {
+	meta := fmt.Sprintf("%d 行", table.Total)
+	if table.Total > len(table.Rows) {
+		meta = fmt.Sprintf("%d 行 · 仅显示前 %d 行", table.Total, len(table.Rows))
+	}
+	if table.ColumnsTotal > len(table.Columns) {
+		meta += fmt.Sprintf(" · 仅显示前 %d 列", len(table.Columns))
+	}
+	sectionHeading(c, t, table.Key, meta)
+	if len(table.Columns) == 0 {
+		ui.Text(c, "无可用列").FontSize(12).TextColor(t.TextMuted)
+		return
+	}
+	ui.Column(c).FillWidth().Clip().Radius(8).Border(1, t.Border).Children(func() {
+		ui.Row(c).FillWidth().Padding(8, 12).Gap(12).Background(t.Surface).Children(func() {
+			for _, column := range table.Columns {
+				ui.Text(c, column).FontSize(11).Bold().TextColor(t.TextMuted).
+					Grow(1).MinWidth(0).MaxLines(1)
+			}
+		})
+		for _, row := range table.Rows {
+			ui.Divider(c)
+			ui.Row(c).FillWidth().Padding(8, 12).Gap(12).AlignItems(ui.Start).Children(func() {
+				for _, cell := range row {
+					ui.Text(c, cell).FontSize(12).Grow(1).MinWidth(0).MaxLines(3)
+				}
+			})
 		}
-	}
-	if len(v.Rows) == 0 {
-		ui.Text(c, "报告无可用行").TextColor(t.TextMuted)
-	}
+	})
 }
 
 func reportBadgeColor(t *ui.Theme, status string) ui.Color {
@@ -121,54 +335,125 @@ func reportBadgeColor(t *ui.Theme, status string) ui.Color {
 	}
 }
 
-// renderReportCenter 绘制分析中心：对当前站点运行真实报告并展示结果。
+// reportCategoryLabels 是报告分类的中文名称。
+var reportCategoryLabels = map[string]string{
+	"ai-search":     "搜索与内容",
+	"crawl":         "抓取与技术",
+	"diagnosis":     "诊断",
+	"monitoring":    "监控",
+	"opportunities": "增长机会",
+	"reporting":     "报告",
+	"setup":         "设置检查",
+	"workflows":     "工作流",
+}
+
+// renderReportCenter 绘制分析中心：报告目录与真实执行结果。
 func renderReportCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
-	ui.Text(c, "分析中心").FontSize(17).Bold()
 	if s.dep.Reports == nil {
-		renderStatus(c, t, StatusDependencyMissing, "报告执行通道未接入")
+		emptyState(c, t, StatusDependencyMissing, "报告执行通道未接入",
+			"统一 Dispatcher 未注入，无法运行任何报告。", nil)
 		return
 	}
 	if s.currentSite == nil {
-		renderStatus(c, t, StatusDependencyMissing, "先在站点工作区选择站点")
+		emptyState(c, t, StatusDependencyMissing, "先选择一个站点",
+			"报告按站点作用域执行；请先在站点工作区选择 Search Console 属性。", func() {
+				if ui.PrimaryButton(c, "去站点工作区").Clicked() {
+					s.NavTo(PanelSites)
+				}
+			})
 		return
 	}
-	ui.Text(c, "当前站点："+s.currentSite.Label).TextColor(t.TextMuted)
-	ui.Text(c, "报告通过统一 Dispatcher 执行，结果保留证据与缺失状态。").
-		FontSize(12).TextColor(t.TextMuted)
-	reportButtons := []struct{ id, label string }{
-		{"quick-wins", "quick-wins"},
-		{"second-page", "second-page"},
-		{"index-coverage", "index-coverage"},
-		{"decaying-pages", "content-decay"},
-		{"cannibalisation", "cannibalization"},
-		{"refresh-priorities", "refresh-priorities"},
+
+	view, reportErr, reportID, reportTitle, running := s.reportSnapshot()
+	if running || view != nil || reportErr != "" {
+		s.renderReportResult(c, t, view, reportErr, reportID, reportTitle, running)
+		return
 	}
-	ui.Row(c).Gap(8).Children(func() {
-		for _, report := range reportButtons {
-			report := report
-			if ui.Button(c, "运行 "+report.label).Clicked() {
-				if err := s.RunReportForCurrentSite(context.Background(), report.id); err != nil {
-					s.setError(err)
-				}
+
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Text(c, "当前站点").FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, s.currentSite.Label).FontSize(14).Bold()
+		ui.Badge(c, "GSC")
+	})
+	ui.Text(c, "选择一份报告立即执行。结果保留数据完整性状态与来源，不会把缺失数据当成 0。").
+		FontSize(12).TextColor(t.TextMuted)
+
+	catalog := reports.Catalog()
+	for _, category := range reports.Categories() {
+		specs := make([]reports.ReportSpec, 0)
+		for _, spec := range catalog {
+			if spec.Category == category {
+				specs = append(specs, spec)
 			}
 		}
-	})
-	if s.reportErr != "" {
-		renderStatus(c, t, StatusError, "报告失败："+s.reportErr)
-	}
-	if s.reportView != nil {
-		ui.Divider(c)
-		s.reportView.Render(c)
-	}
-	reg := contracts.NewRegistry()
-	count := 0
-	for _, item := range reg.Catalog() {
-		if item.Surface == contracts.SurfaceReport {
-			count++
+		if len(specs) == 0 {
+			continue
 		}
+		label := reportCategoryLabels[category]
+		if label == "" {
+			label = category
+		}
+		sectionHeading(c, t, label, fmt.Sprintf("%d 份", len(specs)))
+		ui.Grid(c).Columns(2).Gap(12).Children(func() {
+			for _, spec := range specs {
+				spec := spec
+				ui.Column(c).FillWidth().Gap(8).Padding(14).Radius(8).
+					Background(t.Background).Border(1, t.Border).Children(func() {
+					ui.Text(c, spec.Name).FontSize(14).Bold().MaxLines(2)
+					ui.Text(c, spec.ID).FontSize(11).TextColor(t.TextMuted).SingleLine()
+					ui.Text(c, spec.Description).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
+					ui.Row(c).Children(func() {
+						if ui.Button(c, "运行 "+spec.ID).Clicked() {
+							s.startReport(c, spec.ID)
+						}
+					})
+				})
+			}
+		})
 	}
-	ui.Textf(c, "冻结报告目录：%d 项", count).TextColor(t.TextMuted)
+}
+
+// renderReportResult 绘制一次报告执行的状态与数据。
+func (s *Shell) renderReportResult(c *ui.Context, t *ui.Theme,
+	view *ReportView, reportErr, reportID, reportTitle string, running bool) {
+	back := false
+	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+		if ui.Button(c, "返回报告列表").Clicked() {
+			back = true
+		}
+		ui.Text(c, reportTitle).FontSize(19).Bold()
+		ui.Text(c, reportID).FontSize(12).TextColor(t.TextMuted)
+	})
+	if back {
+		s.CloseReport()
+		return
+	}
+	if running {
+		emptyState(c, t, StatusLoading, "正在执行 "+reportTitle,
+			"报告通过统一 Dispatcher 读取数据，完成后自动显示。", nil)
+		return
+	}
+	if reportErr != "" {
+		title, detail := friendlyError(reportErr)
+		emptyState(c, t, StatusError, title, detail, func() {
+			if ui.PrimaryButton(c, "重试").Clicked() {
+				if reportID != "" {
+					s.startReport(c, reportID)
+				}
+			}
+		})
+		ui.Collapsible(c, "技术详情", &s.showErrorDetail, func() {
+			ui.Text(c, reportErr).FontSize(11).TextColor(t.TextMuted)
+		})
+		return
+	}
+	if view == nil {
+		return
+	}
+	uiCard(c, t, func() {
+		view.Render(c)
+	})
 }
 
 // ParamField 是由 OperationSpec 的 CLI flags 生成的单个参数字段。

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"sort"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -17,49 +18,70 @@ type Skill struct {
 	IndexState   string
 }
 
-// renderSkillsCenter 绘制 Skills 面板：版本、启用范围、依赖与索引状态。
+// renderSkillsCenter 绘制 Skills 面板：启用数、版本、范围与索引状态。
 func renderSkillsCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
-	ui.Text(c, "Skills").FontSize(17).Bold()
-	ui.Text(c, "Skills 是可执行工具绑定包，与知识库资料分开管理。").
-		FontSize(12).TextColor(t.TextMuted)
 	if s.dep.Skills == nil {
-		renderStatus(c, t, StatusDependencyMissing, "Skills 数据源未接入")
+		emptyState(c, t, StatusDependencyMissing, "Skills 来源未接入",
+			"无法读取本机安装的 Skill 包。", nil)
 		return
 	}
 	skills, status, err := s.dep.Skills.ListSkills(context.Background())
 	status = normalizeStatus(status, err, len(skills))
 	switch status {
 	case StatusError:
-		renderStatus(c, t, status, "Skills 加载失败："+errText(err))
+		emptyState(c, t, status, "Skills 加载失败", errText(err), nil)
 		return
 	case StatusEmpty:
-		renderStatus(c, t, status, "没有已安装的 Skills")
+		emptyState(c, t, status, "没有已安装的 Skills",
+			"本机 Skills 目录为空，或尚未同步。", nil)
 		return
 	case StatusDependencyMissing:
-		renderStatus(c, t, status, "Skills 依赖缺失")
+		emptyState(c, t, status, "Skills 依赖缺失",
+			"未找到本机 Skills 目录。", nil)
 		return
 	}
+
+	enabled := 0
 	for _, skill := range skills {
-		renderSkillRow(c, t, skill)
+		if skill.Enabled {
+			enabled++
+		}
 	}
+	// 已启用的包排在前面，停用的集中放在末尾，便于快速判断可用能力。
+	sorted := append([]Skill(nil), skills...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		if sorted[i].Enabled != sorted[j].Enabled {
+			return sorted[i].Enabled
+		}
+		return sorted[i].Name < sorted[j].Name
+	})
+	ui.Textf(c, "%d 个包 · %d 已启用 · %d 停用", len(skills), enabled, len(skills)-enabled).
+		FontSize(12).TextColor(t.TextMuted)
+	ui.Grid(c).Columns(2).Gap(10).Children(func() {
+		for _, skill := range sorted {
+			renderSkillCard(c, t, skill)
+		}
+	})
 }
 
-func renderSkillRow(c *ui.Context, t *ui.Theme, skill Skill) {
-	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).
-		Padding(8, 10).Radius(6).Background(t.Surface).Children(func() {
-		ui.Text(c, skill.Name).Bold()
-		ui.Badge(c, "v"+orUnknown(skill.Version))
-		if skill.Enabled {
-			ui.Badge(c, "已启用").TextColor(t.Success)
-		} else {
-			ui.Badge(c, "已停用").TextColor(t.TextMuted)
-		}
-		ui.Text(c, "范围："+orUnknown(skill.Scope)).TextColor(t.TextMuted)
+func renderSkillCard(c *ui.Context, t *ui.Theme, skill Skill) {
+	ui.Column(c).FillWidth().Gap(6).Padding(12, 14).Radius(8).
+		Background(t.Background).Border(1, t.Border).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, skill.Name).FontSize(13).Bold().Grow(1).MinWidth(0).SingleLine()
+			if skill.Enabled {
+				ui.Badge(c, "启用").TextColor(t.Success)
+			} else {
+				ui.Badge(c, "停用").TextColor(t.TextMuted)
+			}
+		})
+		ui.Text(c, orUnknown(skill.Version)+" · "+orUnknown(skill.Scope)).
+			FontSize(11).TextColor(t.TextMuted)
+		ui.Text(c, "索引："+orUnknown(skill.IndexState)).FontSize(11).TextColor(t.TextMuted)
 		if len(skill.Dependencies) > 0 {
-			ui.Text(c, "依赖："+joinStrings(skill.Dependencies, ", ")).TextColor(t.TextMuted)
+			ui.Text(c, "依赖："+joinStrings(skill.Dependencies, ", ")).
+				FontSize(11).TextColor(t.Warning)
 		}
-		ui.Spacer(c)
-		ui.Text(c, "索引："+orUnknown(skill.IndexState)).TextColor(t.TextMuted)
 	})
 }

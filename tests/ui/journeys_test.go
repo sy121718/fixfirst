@@ -5,6 +5,7 @@ package ui_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -486,6 +487,65 @@ func TestTaskPagination(t *testing.T) {
 	}
 	if !tt.HasText("第 2 / 2 页") {
 		t.Errorf("应翻到第二页：%q", tt.Texts())
+	}
+}
+
+// TestReportTableRendering 验证对象数组渲染为列一致的表格，而不是 Go map 字符串。
+func TestReportTableRendering(t *testing.T) {
+	body := `{"status":"complete","rows":[
+		{"query":"演示关键词","clicks":12,"ctr":0.5,"page":"https://demo-a.example/a"},
+		{"query":"演示关键词二","clicks":8,"ctr":0.4,"page":"https://demo-a.example/b"}
+	],"summary":{"indexed":2}}`
+	view := ui.BuildReportView(contracts.Result{
+		Data:   json.RawMessage(body),
+		Status: contracts.StatusComplete,
+	})
+	if len(view.Tables) != 2 {
+		t.Fatalf("应生成两张表（rows/summary），实际 %d", len(view.Tables))
+	}
+	var rows *ui.ReportTable
+	for i := range view.Tables {
+		if view.Tables[i].Key == "rows" {
+			rows = &view.Tables[i]
+		}
+	}
+	if rows == nil {
+		t.Fatal("缺少 rows 表")
+	}
+	wantColumns := []string{"query", "page", "clicks", "ctr"}
+	if strings.Join(rows.Columns, ",") != strings.Join(wantColumns, ",") {
+		t.Errorf("列顺序应为 %v，实际 %v", wantColumns, rows.Columns)
+	}
+	if len(rows.Rows) != 2 || rows.Total != 2 {
+		t.Fatalf("rows 表应有 2 行，实际 rows=%d total=%d", len(rows.Rows), rows.Total)
+	}
+	tt := mygoui.NewTester(view.Render, 900, 600)
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"演示关键词", "12", "rows", "summary"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("表格缺少 %q：%q", want, texts)
+		}
+	}
+	if strings.Contains(texts, "map[") {
+		t.Errorf("不得把 Go map 直接倾倒到界面：%q", texts)
+	}
+}
+
+// TestSiteLoadErrorIsActionable 验证网络失败时给出可读原因与重试入口。
+func TestSiteLoadErrorIsActionable(t *testing.T) {
+	shell := ui.NewShell(ui.Deps{Sites: &fakeSiteSource{
+		status: ui.StatusError,
+		err:    errors.New(`provider_unavailable: GSC sites 网络请求失败: Get "https://www.googleapis.com/webmasters/v3/sites": EOF`),
+	}})
+	tt := mygoui.NewTester(shell.Render, 1180, 760)
+	texts := strings.Join(tt.Texts(), "\n")
+	for _, want := range []string{"无法连接 Google", "网络或代理不可用", "重试"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("失败状态缺少 %q：%q", want, texts)
+		}
+	}
+	if strings.Contains(texts, "provider_unavailable:") {
+		t.Errorf("原始上游错误不应直接铺在标题区：%q", texts)
 	}
 }
 

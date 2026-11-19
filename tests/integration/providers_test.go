@@ -734,3 +734,38 @@ func TestGA4LandingPagesContract(t *testing.T) {
 	_, err := ga4.Fetch(ctx, scope, json.RawMessage(`{"kind":"report"}`))
 	wantCode(t, err, providers.CodeInvalidInput)
 }
+
+// TestGSCDynamicProperty 验证未固定属性时按请求属性读取，
+// 固定属性时仍拒绝跨属性请求；这是桌面切换 GSC 属性的前提。
+func TestGSCDynamicProperty(t *testing.T) {
+	scope := contracts.Scope{Level: contracts.ScopeSite, WorkspaceID: 1, SiteID: 1}
+	var gotPath string
+	srv := t03Server(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.EscapedPath()
+		t03WriteJSON(t, w, http.StatusOK, map[string]any{"rows": []any{}})
+	})
+	gsc := google.NewGSC(google.GSCConfig{
+		BaseURL:    srv.URL,
+		TokenStore: t03StaticToken{token: "token-a"},
+	})
+	ds, err := gsc.Fetch(context.Background(), scope, json.RawMessage(
+		`{"kind":"search","property":"https://example.com/","startDate":"2026-11-01","endDate":"2026-11-10"}`))
+	if err != nil {
+		t.Fatalf("未固定属性时应按请求属性读取: %v", err)
+	}
+	if ds.Status != contracts.StatusEmpty && ds.Status != contracts.StatusComplete {
+		t.Fatalf("状态 = %q，期望 empty 或 complete", ds.Status)
+	}
+	if gotPath != "/sites/https:%2F%2Fexample.com%2F/searchAnalytics/query" {
+		t.Fatalf("请求路径 = %q，未使用请求属性", gotPath)
+	}
+
+	fixed := google.NewGSC(google.GSCConfig{
+		BaseURL:    srv.URL,
+		Property:   "sc-domain:example.com",
+		TokenStore: t03StaticToken{token: "token-a"},
+	})
+	_, err = fixed.Fetch(context.Background(), scope, json.RawMessage(
+		`{"kind":"search","property":"https://other.example/","startDate":"2026-11-01","endDate":"2026-11-10"}`))
+	wantCode(t, err, providers.CodeWrongProperty)
+}

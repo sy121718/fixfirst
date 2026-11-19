@@ -29,28 +29,35 @@ type Citation struct {
 // renderKnowledgeCenter 绘制知识库检索结果：条目原文与引用。
 func renderKnowledgeCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
-	ui.Text(c, "知识库").FontSize(17).Bold()
 	ui.Text(c, "知识库是可检索的资料与引用，不是自动记忆。").
 		FontSize(12).TextColor(t.TextMuted)
 	if s.currentSite == nil {
-		renderStatus(c, t, StatusDependencyMissing, "先选择站点")
+		emptyState(c, t, StatusDependencyMissing, "先选择站点",
+			"知识库按站点作用域检索。", func() {
+				if ui.Button(c, "去站点工作区").Clicked() {
+					s.NavTo(PanelSites)
+				}
+			})
 		return
 	}
 	if s.dep.Knowledge == nil {
-		renderStatus(c, t, StatusDependencyMissing, "知识库数据源未接入")
+		emptyState(c, t, StatusDependencyMissing, "知识库数据源未接入",
+			"资料检索需要索引与引用来源；未接入前不返回空结果冒充“没有资料”。", nil)
 		return
 	}
 	entries, status, err := s.dep.Knowledge.ListKnowledge(context.Background(), s.currentSite.Scope())
 	status = normalizeStatus(status, err, len(entries))
 	switch status {
 	case StatusError:
-		renderStatus(c, t, status, "知识库加载失败："+errText(err))
+		emptyState(c, t, status, "知识库加载失败", errText(err), nil)
 		return
 	case StatusEmpty:
-		renderStatus(c, t, status, "知识库暂无条目")
+		emptyState(c, t, status, "知识库暂无条目",
+			"导入资料后会在这里显示原文、来源与引用。", nil)
 		return
 	case StatusDependencyMissing:
-		renderStatus(c, t, status, "知识库依赖缺失（embedding 或索引未就绪）")
+		emptyState(c, t, status, "知识库依赖缺失",
+			"embedding 或索引尚未就绪。", nil)
 		return
 	case StatusPartial:
 		renderStatus(c, t, status, "部分条目索引未完成，缺失条目不按空结果处理")

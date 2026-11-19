@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/reports"
 )
 
 // JobEvent 是任务事件流中的一项，序号在同一任务内单调递增。
@@ -67,6 +68,8 @@ type Shell struct {
 
 	sites        []Site
 	sitesStatus  LoadStatus
+	siteLoading  bool
+	siteLoads    chan siteLoadResult
 	currentSite  *Site
 	tasks        []Task
 	tasksStatus  LoadStatus
@@ -90,8 +93,14 @@ type Shell struct {
 	authErr    string
 	authBusy   bool
 
-	reportView *ReportView
-	reportErr  string
+	reportMu        sync.Mutex
+	reportView      *ReportView
+	reportErr       string
+	reportID        string
+	reportTitle     string
+	reportRunning   bool
+	reportToken     int
+	showErrorDetail bool
 }
 
 // 侧栏分区 ID，与 docs/01 §7 的桌面信息架构一致。
@@ -122,9 +131,16 @@ const (
 	TaskPageSize = 20
 )
 
+// siteLoadResult 是后台站点加载的结果，只由界面线程消费。
+type siteLoadResult struct {
+	Sites  []Site
+	Status LoadStatus
+	Err    error
+}
+
 // NewShell 创建操作面；依赖可以为空，缺失时显式显示。
 func NewShell(dep Deps) *Shell {
-	return &Shell{dep: dep}
+	return &Shell{dep: dep, siteLoads: make(chan siteLoadResult, 1)}
 }
 
 // Deps 返回当前注入依赖，供各面板判断能力是否可用。
@@ -166,7 +182,8 @@ func (s *Shell) View() *ViewState {
 	return out
 }
 
-// LoadSites 加载站点列表；失败时保留明确的状态而不是空数据。
+// LoadSites 同步加载站点列表；失败时保留明确的状态而不是空数据。
+// 界面首帧与刷新使用 beginSiteLoad，避免网络请求阻塞窗口绘制。
 func (s *Shell) LoadSites(ctx context.Context) error {
 	if s.dep.Sites == nil {
 		s.sitesStatus = StatusDependencyMissing
@@ -174,11 +191,35 @@ func (s *Shell) LoadSites(ctx context.Context) error {
 	}
 	s.sitesStatus = StatusLoading
 	sites, status, err := s.dep.Sites.ListSites(ctx)
-	s.sites = sites
-	s.sitesStatus = normalizeStatus(status, err, len(sites))
+	return s.applySites(context.Background(), sites, status, err)
+}
+
+// applySites 把一次站点加载结果写入界面状态，只应由界面线程调用。
+func (s *Shell) applySites(ctx context.Context, sites []Site, status LoadStatus, err error) error {
 	if err != nil {
+		// 刷新失败时保留上一次成功读取的属性，界面标记为陈旧而不是清空。
+		if len(s.sites) == 0 {
+			s.sites = sites
+		}
+		s.sitesStatus = normalizeStatus(status, err, len(s.sites))
 		s.setError(err)
 		return err
+	}
+	s.sites = sites
+	s.sitesStatus = normalizeStatus(status, nil, len(sites))
+	s.errText = ""
+	// 当前站点仍存在时保持不变，否则切到第一个属性。
+	if s.currentSite != nil {
+		stillThere := false
+		for i := range s.sites {
+			if s.sites[i].ID == s.currentSite.ID {
+				stillThere = true
+				break
+			}
+		}
+		if !stillThere {
+			s.currentSite = nil
+		}
 	}
 	if s.currentSite == nil && len(s.sites) > 0 {
 		s.currentSite = &s.sites[0]
@@ -187,6 +228,37 @@ func (s *Shell) LoadSites(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// beginSiteLoad 在后台读取站点；结果通过 channel 回到界面线程。
+func (s *Shell) beginSiteLoad(c *ui.Context) {
+	if s.dep.Sites == nil || s.siteLoading {
+		return
+	}
+	s.siteLoading = true
+	s.sitesStatus = StatusLoading
+	s.errText = ""
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		sites, status, err := s.dep.Sites.ListSites(ctx)
+		select {
+		case s.siteLoads <- siteLoadResult{Sites: sites, Status: status, Err: err}:
+		default:
+			// 已有未消费的结果时丢弃本次结果；下一次刷新会重新读取。
+		}
+		c.Invalidate()
+	}()
+}
+
+// drainSiteLoad 在每帧开头消费后台结果，保证状态只在界面线程变更。
+func (s *Shell) drainSiteLoad() {
+	select {
+	case result := <-s.siteLoads:
+		s.siteLoading = false
+		_ = s.applySites(context.Background(), result.Sites, result.Status, result.Err)
+	default:
+	}
 }
 
 // SelectSite 切换当前站点。
@@ -219,6 +291,7 @@ func (s *Shell) SelectSite(ctx context.Context, siteID int64) error {
 
 	// 先清空旧站点的一切任务上下文，再设置新站点。
 	s.currentSite = chosen
+	s.CloseReport()
 	s.tasks = nil
 	s.tasksStatus = ""
 	s.selectedTask = ""
@@ -409,27 +482,56 @@ func Panels() []struct{ ID, Label string } {
 	}
 }
 
-// Render 绘制整个操作面：左侧原生 Sidebar 分区，右侧滚动内容区。
+// Render 绘制整个操作面：左侧全高 Sidebar，右侧标题栏与滚动内容区。
+// 布局遵循 MyGo 的 Row/Column 约束：Row 必须 Stretch，右列必须 Grow 且 MinWidth(0)。
 func (s *Shell) Render(c *ui.Context) {
 	t := c.Theme()
+	s.drainSiteLoad()
 	if s.dep.Sites != nil && s.sitesStatus == "" {
-		// 首帧自动加载站点，失败时面板显示明确状态。
-		_ = s.LoadSites(context.Background())
+		// 首帧立即绘制，站点在后台读取；完成后请求重绘。
+		s.beginSiteLoad(c)
 	}
-	ui.Column(c).Fill().Gap(0).Background(t.Background).Children(func() {
-		s.renderHeader(c, t)
-		ui.Divider(c)
-		ui.Row(c).Fill().Children(func() {
-			ui.Sidebar(c, &s.panel, func() {
-				for _, panel := range Panels() {
-					ui.SidebarItem(c, panel.ID, nil, panel.Label)
-				}
-			}).Width(190)
+	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(t.Background).Children(func() {
+		s.renderSidebar(c, t)
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			s.renderHeader(c, t)
+			ui.Divider(c)
+			// 站点工作区会把失败原因与重试操作放在内容区，避免重复横幅。
+			if s.errText != "" && s.panel != PanelSites {
+				s.renderErrorBanner(c, t)
+			}
 			ui.Scroll(c).Grow(1).Children(func() {
-				ui.Column(c).FillWidth().Gap(14).Padding(16, 18).Children(func() {
+				// 宽屏下限制阅读宽度，避免表格与卡片被拉得过散。
+				ui.Column(c).FillWidth().MaxWidth(1200).
+					Gap(20).Padding(24, 28).Children(func() {
 					s.renderPanel(c)
 				})
 			})
+		})
+	})
+}
+
+// renderSidebar 绘制品牌、分区导航与底部状态。
+func (s *Shell) renderSidebar(c *ui.Context, t *ui.Theme) {
+	ui.Column(c).Width(220).Shrink(0).FillHeight().Background(t.Surface).Children(func() {
+		ui.Column(c).Gap(3).Padding(20, 20, 10).Children(func() {
+			ui.Text(c, "MyGo SEO").FontSize(16).Bold()
+			ui.Text(c, "SEO 工作台").FontSize(11).TextColor(t.TextMuted)
+		})
+		ui.Sidebar(c, &s.panel, func() {
+			ui.SidebarSection(c, "工作台", nil, func() {
+				for _, panel := range Panels() {
+					ui.SidebarItem(c, panel.ID, nil, panel.Label)
+				}
+			})
+		}).Grow(1).Label("工作台分区")
+		ui.Column(c).Gap(4).Padding(16, 20).Children(func() {
+			if s.currentSite != nil {
+				ui.Text(c, "当前站点").FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, s.currentSite.Label).FontSize(12).Bold().SingleLine()
+			} else {
+				ui.Text(c, "未选择站点").FontSize(11).TextColor(t.TextMuted)
+			}
 		})
 	})
 }
@@ -453,26 +555,101 @@ func (s *Shell) renderPanel(c *ui.Context) {
 		renderSettingsCenter(c, s)
 	default:
 		s.panel = PanelSites
-		ui.Text(c, "站点工作区").FontSize(17).Bold()
 		renderSiteWorkspace(c, s)
 	}
 }
 
-// renderHeader 绘制顶部标题与全局状态。
+// panelLabel 返回分区的侧栏标题；未知分区按站点工作区处理。
+func panelLabel(panel string) string {
+	for _, known := range Panels() {
+		if known.ID == panel {
+			return known.Label
+		}
+	}
+	return "站点工作区"
+}
+
+// panelHint 返回标题栏下的简短说明。
+func panelHint(panel string) string {
+	switch panel {
+	case PanelSites:
+		return "Google Search Console 属性与连接状态"
+	case PanelTasks:
+		return "按站点作用域执行的任务、事件与证据"
+	case PanelReports:
+		return "28 份冻结报告，结果保留数据完整性与来源"
+	case PanelContent:
+		return "内容写作、审核与发布读回"
+	case PanelSkills:
+		return "本机可执行的 Skill 包"
+	case PanelKnowledge:
+		return "可检索的资料与引用"
+	case PanelApprovals:
+		return "写操作前的精确差异确认"
+	case PanelSettings:
+		return "账号、运行环境与操作审计"
+	default:
+		return ""
+	}
+}
+
+// renderHeader 绘制大标题、当前站点切换与刷新入口。
 func (s *Shell) renderHeader(c *ui.Context, t *ui.Theme) {
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Padding(12, 18).
-		Background(t.Surface).Children(func() {
-		ui.Text(c, "MyGo SEO 工作台").FontSize(16).Bold()
-		if s.currentSite != nil {
-			ui.Badge(c, "当前站点："+s.currentSite.Label)
-		} else {
-			ui.Badge(c, "未选择站点")
-		}
-		ui.Spacer(c)
-		if s.errText != "" {
-			ui.Text(c, "错误："+s.errText).TextColor(t.Danger)
-		}
-	})
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(16).Padding(16, 28).
+		Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, panelLabel(s.panel)).FontSize(22).Bold()
+				if hint := panelHint(s.panel); hint != "" {
+					ui.Text(c, hint).FontSize(12).TextColor(t.TextMuted)
+				}
+			})
+			if len(s.sites) > 0 {
+				labels := make([]string, 0, len(s.sites))
+				for _, site := range s.sites {
+					labels = append(labels, site.Label)
+				}
+				current := labels[0]
+				if s.currentSite != nil {
+					current = s.currentSite.Label
+				}
+				if ui.Select(c, &current, labels).Width(220).Label("当前站点").Changed() {
+					for _, site := range s.sites {
+						if site.Label == current {
+							if err := s.SelectSite(context.Background(), site.ID); err != nil {
+								s.setError(err)
+							}
+							break
+						}
+					}
+				}
+			}
+			if s.dep.Sites != nil {
+				if ui.Button(c, "刷新").Tooltip("重新读取站点与连接状态").Clicked() {
+					s.beginSiteLoad(c)
+				}
+			}
+		})
+}
+
+// renderErrorBanner 绘制全局错误横幅；原始错误收进可折叠详情。
+func (s *Shell) renderErrorBanner(c *ui.Context, t *ui.Theme) {
+	title, detail := friendlyError(s.errText)
+	ui.Column(c).FillWidth().Gap(8).Padding(12, 28).Background(t.Danger.Alpha(0.08)).
+		Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+				ui.Badge(c, "连接失败").TextColor(t.Danger)
+				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+					ui.Text(c, title).FontSize(13).Bold()
+					ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted)
+				})
+				if ui.Button(c, "重试").Clicked() {
+					s.beginSiteLoad(c)
+				}
+			})
+			ui.Collapsible(c, "技术详情", &s.showErrorDetail, func() {
+				ui.Text(c, s.errText).FontSize(11).TextColor(t.TextMuted)
+			})
+		})
 }
 
 // SetAuthState 记录登录状态；异步登录完成时由 goroutine 调用。
@@ -501,19 +678,97 @@ func (s *Shell) RunReportForCurrentSite(ctx context.Context, reportID string) er
 	if s.dep.Reports == nil {
 		return ErrDependencyMissing
 	}
-	params, err := json.Marshal(map[string]string{"site": s.currentSite.Domain})
+	site := *s.currentSite
+	s.reportMu.Lock()
+	s.reportToken++
+	token := s.reportToken
+	s.reportRunning = true
+	s.reportView = nil
+	s.reportErr = ""
+	s.reportID = reportID
+	s.reportTitle = reportTitle(reportID)
+	s.reportMu.Unlock()
+	return s.runReportForSite(ctx, site, reportID, token)
+}
+
+// runReportForSite 在给定站点快照上执行报告；结果只在令牌未失效时写入。
+// 这样切换站点或关闭结果后，迟到的网络响应不会覆盖新站点的界面。
+func (s *Shell) runReportForSite(ctx context.Context, site Site, reportID string, token int) error {
+	params, err := json.Marshal(map[string]string{"site": site.Domain})
 	if err != nil {
 		return err
 	}
 	result, err := s.dep.Reports.RunReport(ctx, contracts.Request{
-		Scope: s.currentSite.Scope(), Operation: "report." + reportID, Params: params,
+		Scope: site.Scope(), Operation: "report." + reportID, Params: params,
 	})
+	s.reportMu.Lock()
+	if token != s.reportToken {
+		s.reportMu.Unlock()
+		return nil
+	}
+	s.reportRunning = false
 	if err != nil {
+		// 报告错误只写报告状态，不跨线程改全局横幅文本。
 		s.reportErr = err.Error()
-		s.setError(err)
+		s.reportMu.Unlock()
 		return err
 	}
 	s.reportErr = ""
 	s.reportView = BuildReportView(result)
+	s.reportMu.Unlock()
 	return nil
+}
+
+// startReport 在后台执行报告并请求重绘，避免网络请求阻塞界面。
+func (s *Shell) startReport(c *ui.Context, reportID string) {
+	if s.currentSite == nil || s.dep.Reports == nil {
+		return
+	}
+	site := *s.currentSite
+	s.reportMu.Lock()
+	if s.reportRunning {
+		s.reportMu.Unlock()
+		return
+	}
+	s.reportToken++
+	token := s.reportToken
+	s.reportRunning = true
+	s.reportView = nil
+	s.reportErr = ""
+	s.reportID = reportID
+	s.reportTitle = reportTitle(reportID)
+	s.reportMu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		_ = s.runReportForSite(ctx, site, reportID, token)
+		c.Invalidate()
+	}()
+}
+
+// reportTitle 返回报告的人类可读标题，未知 ID 原样显示。
+func reportTitle(reportID string) string {
+	if spec, ok := reports.Get(reportID); ok {
+		return spec.Name
+	}
+	return reportID
+}
+
+// CloseReport 关闭当前报告结果，返回报告目录。
+func (s *Shell) CloseReport() {
+	s.reportMu.Lock()
+	s.reportToken++
+	s.reportView = nil
+	s.reportErr = ""
+	s.reportID = ""
+	s.reportTitle = ""
+	s.reportRunning = false
+	s.reportMu.Unlock()
+}
+
+// reportSnapshot 返回报告状态的一致快照。
+func (s *Shell) reportSnapshot() (view *ReportView, errText, id, title string, running bool) {
+	s.reportMu.Lock()
+	defer s.reportMu.Unlock()
+	return s.reportView, s.reportErr, s.reportID, s.reportTitle, s.reportRunning
 }

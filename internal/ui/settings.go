@@ -108,34 +108,41 @@ func valueText(values map[string]any, key string) string {
 // renderApprovals 绘制审批面板；必须展示站点、对象、字段、动作与参数 diff。
 func renderApprovals(c *ui.Context, s *Shell) {
 	t := c.Theme()
-	ui.Text(c, "审批").FontSize(17).Bold()
 	if s.currentSite == nil {
-		renderStatus(c, t, StatusDependencyMissing, "先选择站点")
+		emptyState(c, t, StatusDependencyMissing, "先选择站点",
+			"审批按站点作用域绑定对象与字段。", func() {
+				if ui.Button(c, "去站点工作区").Clicked() {
+					s.NavTo(PanelSites)
+				}
+			})
 		return
 	}
 	if s.dep.Approvals == nil {
-		renderStatus(c, t, StatusDependencyMissing, "审批数据源未接入")
+		emptyState(c, t, StatusDependencyMissing, "审批数据源未接入",
+			"写操作前必须在这里确认站点、对象、字段与参数差异；没有数据源时不会自动放行。", nil)
 		return
 	}
 	view := s.View()
 	switch view.ApprovalStatus {
 	case StatusLoading:
-		renderStatus(c, t, StatusLoading, "正在加载审批")
+		emptyState(c, t, StatusLoading, "正在加载审批", "读取当前站点的待审记录。", nil)
+		return
 	case StatusError:
-		renderStatus(c, t, StatusError, "审批加载失败："+view.Err)
+		emptyState(c, t, StatusError, "审批加载失败", view.Err, nil)
 		return
 	case StatusEmpty, "":
 		if len(view.Approvals) == 0 {
-			renderStatus(c, t, StatusEmpty, "没有待审记录")
+			emptyState(c, t, StatusEmpty, "没有待审记录",
+				"所有写操作都需要在这里确认后才会执行。", nil)
 			return
 		}
 	}
 	for _, approval := range view.Approvals {
 		approval := approval
-		ui.Column(c).FillWidth().Gap(4).Padding(10, 12).Radius(6).
-			Background(t.Surface).Children(func() {
+		ui.Column(c).FillWidth().Gap(6).Padding(14, 16).Radius(8).
+			Background(t.Background).Border(1, t.Border).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, approval.Title).Bold()
+				ui.Text(c, approval.Title).FontSize(14).Bold()
 				ui.Badge(c, StatusLabel(StatusWaitingApproval)).TextColor(t.Warning)
 				ui.Spacer(c)
 				if ui.Button(c, "审阅").Clicked() {
@@ -145,9 +152,9 @@ func renderApprovals(c *ui.Context, s *Shell) {
 			})
 			ui.Textf(c, "对象：%s · 字段：%s · 动作：%s",
 				orUnknown(approval.Diff.Object), orUnknown(approval.Diff.Field),
-				orUnknown(approval.Action)).TextColor(t.TextMuted)
+				orUnknown(approval.Action)).FontSize(12).TextColor(t.TextMuted)
 			if approval.IssuedBy != "" {
-				ui.Text(c, "发起人："+approval.IssuedBy).TextColor(t.TextMuted)
+				ui.Text(c, "发起人："+approval.IssuedBy).FontSize(12).TextColor(t.TextMuted)
 			}
 			if s.showDiff && s.selectedApproval == approval.ID {
 				renderApprovalDiff(c, t, s, approval)
@@ -181,57 +188,76 @@ func renderApprovalDiff(c *ui.Context, t *ui.Theme, s *Shell, approval Approval)
 	})
 }
 
-// renderSettingsCenter 绘制设置与操作审计。
+// renderSettingsCenter 绘制账号、运行环境、数据合规与操作审计。
 func renderSettingsCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
-	ui.Text(c, "设置 / 操作审计").FontSize(17).Bold()
+	var settings Settings
 	if s.dep.Settings == nil {
-		renderStatus(c, t, StatusDependencyMissing, "设置数据源未接入")
+		emptyState(c, t, StatusDependencyMissing, "设置来源未接入", "无法读取账号与运行环境状态。", nil)
 	} else {
-		settings, status, err := s.dep.Settings.LoadSettings(context.Background())
+		loaded, status, err := s.dep.Settings.LoadSettings(context.Background())
 		status = normalizeStatus(status, err, 1)
 		switch status {
 		case StatusError:
-			renderStatus(c, t, status, "设置加载失败："+errText(err))
+			emptyState(c, t, status, "设置读取失败", errText(err), nil)
 		case StatusDependencyMissing:
-			renderStatus(c, t, status, "设置依赖缺失")
+			emptyState(c, t, status, "设置依赖缺失", "账号或运行环境尚未配置。", nil)
 		default:
-			renderSettingsRows(c, t, settings)
+			settings = loaded
 		}
 	}
 
-	if s.dep.AuthLogin != nil {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.PrimaryButton(c, "登录 Google").Clicked() {
-				session, err := s.dep.AuthLogin.BeginLogin(context.Background())
-				if err != nil {
-					s.SetAuthState("登录启动失败", "", err.Error(), false)
-				} else {
-					s.SetAuthState("等待浏览器授权…", session.AuthURLText(), "", true)
-					go func() {
-						if err := session.Wait(context.Background()); err != nil {
-							s.SetAuthState("登录失败", "", err.Error(), false)
-						} else {
-							s.SetAuthState("已登录；切换页面后刷新设置", "", "", false)
-						}
-					}()
-				}
-			}
-			state := s.AuthStateView()
-			if state.Busy {
-				renderStatus(c, t, StatusLoading, state.Status)
-			} else if state.Err != "" {
-				renderStatus(c, t, StatusError, "登录失败："+state.Err)
-			} else if state.Status != "" {
-				renderStatus(c, t, StatusReady, state.Status)
+	sectionHeading(c, t, "账号", "Google Search Console 与 GA4 共用同一次授权")
+	uiCard(c, t, func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, "Google 账号").FontSize(12).TextColor(t.TextMuted)
+				ui.Text(c, orUnknown(settings.OAuth)).FontSize(15).Bold()
+			})
+			if strings.Contains(settings.OAuth, "已登录") {
+				ui.Badge(c, "已授权").TextColor(t.Success)
+			} else {
+				ui.Badge(c, "未授权").TextColor(t.Warning)
 			}
 		})
-		if state := s.AuthStateView(); state.Busy && state.URL != "" {
-			ui.Text(c, "授权地址："+state.URL).TextColor(t.TextMuted)
+		if s.dep.AuthLogin != nil {
+			state := s.AuthStateView()
+			label := "登录 Google"
+			if strings.Contains(settings.OAuth, "已登录") {
+				label = "重新登录 Google"
+			}
+			ui.Row(c).Gap(8).Children(func() {
+				if ui.PrimaryButton(c, label).Clicked() {
+					s.beginLogin(c)
+				}
+				if state.Busy {
+					ui.Button(c, "等待授权…").Disabled(true)
+				}
+			})
+			s.renderLoginStatus(c, t)
 		}
-	}
+	})
 
-	ui.Text(c, "操作审计").FontSize(13).Bold()
+	sectionHeading(c, t, "运行环境", "本机配置")
+	uiCard(c, t, func() {
+		ui.Grid(c).Columns(2).GapX(24).GapY(10).Children(func() {
+			metaRow(c, t, "数据库", orUnknown(settings.Database), ui.Color{})
+			metaRow(c, t, "浏览器", orUnknown(settings.Browser), ui.Color{})
+			metaRow(c, t, "模型", orUnknown(settings.Model), ui.Color{})
+			metaRow(c, t, "提供方", orUnknown(settings.Provider), ui.Color{})
+			metaRow(c, t, "预算", orUnknown(settings.Budget), ui.Color{})
+			metaRow(c, t, "计划任务", orUnknown(settings.Schedules), ui.Color{})
+			metaRow(c, t, "通知", orUnknown(settings.Notifications), ui.Color{})
+		})
+	})
+
+	sectionHeading(c, t, "数据与合规", "")
+	uiCard(c, t, func() {
+		metaRow(c, t, "备份", orUnknown(settings.Backup), ui.Color{})
+		metaRow(c, t, "数据删除", orUnknown(settings.DataDeletion), ui.Color{})
+	})
+
+	sectionHeading(c, t, "操作审计", "按站点作用域")
 	if s.currentSite == nil {
 		renderStatus(c, t, StatusDependencyMissing, "先选择站点")
 		return
@@ -250,30 +276,11 @@ func renderSettingsCenter(c *ui.Context, s *Shell) {
 		renderStatus(c, t, status, "暂无审计记录")
 		return
 	}
-	for _, entry := range entries {
-		ui.Textf(c, "%s · %s · %s · %s · %s",
-			entry.At, entry.Actor, entry.Operation, entry.Target, entry.Outcome).
-			TextColor(t.TextMuted)
-	}
-}
-
-func renderSettingsRows(c *ui.Context, t *ui.Theme, settings Settings) {
-	rows := []struct{ label, value string }{
-		{"数据库", settings.Database},
-		{"模型", settings.Model},
-		{"提供方", settings.Provider},
-		{"OAuth", settings.OAuth},
-		{"浏览器运行时", settings.Browser},
-		{"预算", settings.Budget},
-		{"计划任务", settings.Schedules},
-		{"通知", settings.Notifications},
-		{"备份", settings.Backup},
-		{"数据删除", settings.DataDeletion},
-	}
-	for _, row := range rows {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, row.label).Width(110).TextColor(t.TextMuted)
-			ui.Text(c, orUnknown(row.value))
-		})
-	}
+	ui.Column(c).Gap(6).Children(func() {
+		for _, entry := range entries {
+			ui.Textf(c, "%s · %s · %s · %s · %s",
+				entry.At, entry.Actor, entry.Operation, entry.Target, entry.Outcome).
+				FontSize(12).TextColor(t.TextMuted)
+		}
+	})
 }

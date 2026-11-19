@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/egoist/mygo/ui"
 
@@ -30,64 +31,125 @@ func (s Site) Scope() contracts.Scope {
 	}
 }
 
-// renderSiteWorkspace 绘制站点工作区：当前站点、连接状态、数据日期、
-// 指标与缺失来源，并提供切站入口。
+// renderSiteWorkspace 绘制站点工作区：当前站点、连接状态与全部属性。
 func renderSiteWorkspace(c *ui.Context, s *Shell) {
 	t := c.Theme()
 	view := s.View()
 	if s.dep.Sites == nil {
-		renderStatus(c, t, StatusDependencyMissing, "站点数据源未接入")
+		emptyState(c, t, StatusDependencyMissing, "站点工作区不可用", "站点数据源未接入。", nil)
 		return
 	}
 
-	if view.SitesStatus == StatusLoading {
-		renderStatus(c, t, view.SitesStatus, "正在加载站点列表")
-	}
-	if view.SitesStatus == StatusError {
-		renderStatus(c, t, view.SitesStatus, "站点列表加载失败")
+	switch view.SitesStatus {
+	case StatusLoading:
+		emptyState(c, t, StatusLoading, "正在读取 Search Console 属性", "首次加载需要访问 Google，请稍候。", nil)
 		return
-	}
-	if view.SitesStatus == StatusEmpty {
-		renderStatus(c, t, StatusEmpty, "工作区还没有站点")
+	case StatusError:
+		if len(view.Sites) == 0 {
+			title, detail := friendlyError(view.Err)
+			emptyState(c, t, StatusError, title, detail, func() {
+				if ui.PrimaryButton(c, "重试").Clicked() {
+					s.beginSiteLoad(c)
+				}
+				if s.dep.AuthLogin != nil && ui.Button(c, "登录 Google").Clicked() {
+					s.beginLogin(c)
+				}
+			})
+			if s.dep.AuthLogin != nil {
+				s.renderLoginStatus(c, t)
+			}
+			return
+		}
+		// 有上次成功结果时保留站点，明确标记为陈旧。
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(10, 14).Radius(8).
+			Background(t.Warning.Alpha(0.08)).Children(func() {
+			ui.Badge(c, "刷新失败").TextColor(t.Warning)
+			ui.Text(c, "无法刷新站点，以下为上次成功读取的结果。").FontSize(12).TextColor(t.TextMuted)
+			ui.Spacer(c)
+			if ui.Button(c, "重试").Clicked() {
+				s.beginSiteLoad(c)
+			}
+		})
+	case StatusDependencyMissing:
+		emptyState(c, t, StatusDependencyMissing, "尚未连接 Google",
+			"需要一次 Search Console 只读授权才能读取站点。", func() {
+				if s.dep.AuthLogin != nil {
+					if ui.PrimaryButton(c, "登录 Google").Clicked() {
+						s.beginLogin(c)
+					}
+				}
+				if ui.Button(c, "重新读取").Clicked() {
+					s.beginSiteLoad(c)
+				}
+			})
+		if s.dep.AuthLogin != nil {
+			s.renderLoginStatus(c, t)
+		}
+		return
+	case StatusEmpty:
+		emptyState(c, t, StatusEmpty, "没有可用的 Search Console 属性",
+			"当前 Google 账号下没有 Search Console 属性，或该账号没有访问权限。", func() {
+				if ui.Button(c, "重新读取").Clicked() {
+					s.beginSiteLoad(c)
+				}
+			})
 		return
 	}
 
 	if current := view.Site; current != nil {
-		ui.Column(c).FillWidth().Gap(6).Padding(16).Radius(8).Background(t.Surface).
-			Children(func() {
-				ui.Text(c, "当前站点").FontSize(13).TextColor(t.TextMuted)
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, current.Label).FontSize(20).Bold()
-					ui.Badge(c, "连接："+orUnknown(current.Connection))
-					ui.Badge(c, "数据日期："+orUnknown(current.DataDate))
+		uiCard(c, t, func() {
+			ui.Text(c, "当前站点").FontSize(12).TextColor(t.TextMuted)
+			ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Text(c, current.Label).FontSize(26).Bold()
+					ui.Text(c, current.Domain).FontSize(13).TextColor(t.TextMuted)
 				})
-				ui.Text(c, current.Domain).TextColor(t.TextMuted)
-				if len(current.MissingSources) == 0 {
-					ui.Text(c, "缺失来源：无").TextColor(t.TextMuted)
-				} else {
-					ui.Text(c, "缺失来源：").TextColor(t.Danger)
-					for _, source := range current.MissingSources {
-						ui.Text(c, "· "+source).TextColor(t.Danger)
-					}
+				ui.Badge(c, "GSC 已连接").TextColor(t.Success)
+			})
+			ui.Divider(c)
+			metaRow(c, t, "权限", orUnknown(current.Connection), ui.Color{})
+			metaRow(c, t, "数据日期", orUnknown(current.DataDate), ui.Color{})
+			if len(current.MissingSources) == 0 {
+				metaRow(c, t, "数据来源", "Search Console 已接入，未发现缺失来源", ui.Color{})
+			} else {
+				metaRow(c, t, "缺失来源", joinStrings(current.MissingSources, "；"), t.Warning)
+			}
+			ui.Row(c).Gap(8).Children(func() {
+				if ui.PrimaryButton(c, "运行 quick-wins").Clicked() {
+					s.panel = PanelReports
+					s.startReport(c, "quick-wins")
+				}
+				if ui.Button(c, "打开分析中心").Clicked() {
+					s.NavTo(PanelReports)
 				}
 			})
-		ui.Spacer(c)
+		})
 	}
 
-	ui.Text(c, "切换站点").FontSize(15).Bold()
-	ui.Text(c, "切换站点会清空当前任务、事件游标与审批上下文。").
-		FontSize(12).TextColor(t.TextMuted)
-	ui.Column(c).Gap(6).Children(func() {
+	sectionHeading(c, t, "Search Console 属性", fmt.Sprintf("%d 个", len(view.Sites)))
+	ui.Column(c).Gap(8).Children(func() {
 		for _, site := range view.Sites {
 			site := site
-			row := ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).
-				Padding(10, 12).Radius(6).Background(t.Surface)
-			row.Children(func() {
-				ui.Text(c, site.Label).Bold()
-				ui.Text(c, site.Domain).TextColor(t.TextMuted)
-				ui.Spacer(c)
+			isCurrent := view.Site != nil && view.Site.ID == site.ID
+			card := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).
+				Padding(14, 16).Radius(8).Background(t.Background).Border(1, t.Border)
+			if isCurrent {
+				card.BorderColor(t.Accent)
+			}
+			card.Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Text(c, site.Label).FontSize(14).Bold().SingleLine()
+						if isCurrent {
+							ui.Badge(c, "当前").TextColor(t.Accent)
+						}
+					})
+					ui.Text(c, site.Domain).FontSize(12).TextColor(t.TextMuted).SingleLine()
+				})
 				ui.Badge(c, orUnknown(site.Connection))
-				if ui.Button(c, "选择").Clicked() {
+				if isCurrent {
+					ui.Text(c, "已选择").FontSize(12).TextColor(t.TextMuted)
+				} else if ui.Button(c, "切换").Clicked() {
 					if err := s.SelectSite(context.Background(), site.ID); err != nil {
 						s.setError(err)
 					}

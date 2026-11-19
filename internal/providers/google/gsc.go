@@ -80,9 +80,9 @@ func (g *GSC) Fetch(ctx context.Context, scope contracts.Scope, input json.RawMe
 	if err := providers.ValidateSiteScope(scope); err != nil {
 		return providers.Dataset{}, err
 	}
-	if g.cfg.Property == "" || g.cfg.TokenStore == nil {
+	if g.cfg.TokenStore == nil {
 		return providers.DependencyMissing(providers.GSCSource,
-			"缺少 Search Console 连接或属性配置，请先完成 Google 授权"), nil
+			"缺少 Search Console 连接，请先完成 Google 授权"), nil
 	}
 	params, err := providers.DecodeInput(input)
 	if err != nil {
@@ -147,7 +147,8 @@ type searchRequest struct {
 }
 
 func (g *GSC) fetchSearch(ctx context.Context, params map[string]json.RawMessage, now time.Time) (providers.Dataset, error) {
-	if err := g.checkProperty(params); err != nil {
+	property, err := g.resolveProperty(params)
+	if err != nil {
 		return providers.Dataset{}, err
 	}
 	rng, err := g.resolveRange(params, now)
@@ -186,7 +187,7 @@ func (g *GSC) fetchSearch(ctx context.Context, params map[string]json.RawMessage
 		return providers.Dataset{}, err
 	}
 	endpoint := fmt.Sprintf("%s/sites/%s/searchAnalytics/query",
-		g.baseURL(), url.PathEscape(g.cfg.Property))
+		g.baseURL(), url.PathEscape(property))
 
 	var rows []searchRow
 	startRow := 0
@@ -277,22 +278,29 @@ func (g *GSC) resolveRange(params map[string]json.RawMessage, now time.Time) (pr
 	return providers.ResolveRange(startDate, endDate, 28, now, g.location())
 }
 
-// checkProperty 拒绝与连接属性不一致的请求，避免跨属性读取。
-func (g *GSC) checkProperty(params map[string]json.RawMessage) error {
-	raw, ok := params["property"]
-	if !ok {
-		return nil
+// resolveProperty 返回本次请求使用的 Search Console 属性。
+// 连接固定了属性时必须与请求一致；未固定属性时按请求选择，
+// 让桌面可以切换 GSC 属性而无需重启进程或改写全局环境变量。
+func (g *GSC) resolveProperty(params map[string]json.RawMessage) (string, error) {
+	requested := ""
+	if raw, ok := params["property"]; ok {
+		if err := json.Unmarshal(raw, &requested); err != nil || requested == "" {
+			return "", providers.Error(providers.CodeInvalidInput, "property 必须是非空字符串", false, nil)
+		}
 	}
-	var property string
-	if err := json.Unmarshal(raw, &property); err != nil || property == "" {
-		return providers.Error(providers.CodeInvalidInput, "property 必须是非空字符串", false, nil)
+	if g.cfg.Property != "" {
+		if requested != "" && requested != g.cfg.Property {
+			return "", providers.Error(providers.CodeWrongProperty,
+				"请求属性与连接的 Search Console 属性不一致", false,
+				map[string]any{"configured": g.cfg.Property, "requested": requested})
+		}
+		return g.cfg.Property, nil
 	}
-	if property != g.cfg.Property {
-		return providers.Error(providers.CodeWrongProperty,
-			"请求属性与连接的 Search Console 属性不一致", false,
-			map[string]any{"configured": g.cfg.Property, "requested": property})
+	if requested == "" {
+		return "", providers.Error(providers.CodeDependencyMissing,
+			"缺少 Search Console 属性", false, nil)
 	}
-	return nil
+	return requested, nil
 }
 
 func (g *GSC) postJSON(ctx context.Context, endpoint, token string, body any, out any) error {
@@ -326,7 +334,8 @@ func (g *GSC) postJSON(ctx context.Context, endpoint, token string, body any, ou
 }
 
 func (g *GSC) fetchInspection(ctx context.Context, params map[string]json.RawMessage, now time.Time) (providers.Dataset, error) {
-	if err := g.checkProperty(params); err != nil {
+	property, err := g.resolveProperty(params)
+	if err != nil {
 		return providers.Dataset{}, err
 	}
 	var rawURL string
@@ -337,7 +346,7 @@ func (g *GSC) fetchInspection(ctx context.Context, params map[string]json.RawMes
 	} else {
 		return providers.Dataset{}, providers.Error(providers.CodeInvalidInput, "URL Inspection 需要 url", false, nil)
 	}
-	inspectionURL, err := PropertyURL(g.cfg.Property, rawURL)
+	inspectionURL, err := PropertyURL(property, rawURL)
 	if err != nil {
 		return providers.Dataset{}, err
 	}
@@ -350,7 +359,7 @@ func (g *GSC) fetchInspection(ctx context.Context, params map[string]json.RawMes
 		endpoint = DefaultInspectionURL
 	}
 	body := map[string]any{
-		"siteUrl":       g.cfg.Property,
+		"siteUrl":       property,
 		"inspectionUrl": inspectionURL,
 	}
 	payload, err := json.Marshal(body)

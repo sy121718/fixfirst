@@ -26,26 +26,33 @@ type ContentItem struct {
 // 只有拿到审批与读回结果后才显示为已发布；模型文本不作为完成依据。
 func renderContentCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
-	ui.Text(c, "内容 / GEO").FontSize(17).Bold()
 	if s.currentSite == nil {
-		renderStatus(c, t, StatusDependencyMissing, "先选择站点")
+		emptyState(c, t, StatusDependencyMissing, "先选择站点",
+			"内容工作项按站点作用域管理。", func() {
+				if ui.Button(c, "去站点工作区").Clicked() {
+					s.NavTo(PanelSites)
+				}
+			})
 		return
 	}
 	if s.dep.Content == nil {
-		renderStatus(c, t, StatusDependencyMissing, "内容数据源未接入")
+		emptyState(c, t, StatusDependencyMissing, "内容数据源未接入",
+			"写作、独立审核与发布读回需要内容提供方；未接入前不伪造工作项。", nil)
 		return
 	}
 	items, status, err := s.dep.Content.ListContent(context.Background(), s.currentSite.Scope())
 	status = normalizeStatus(status, err, len(items))
 	switch status {
 	case StatusError:
-		renderStatus(c, t, status, "内容加载失败："+errText(err))
+		emptyState(c, t, status, "内容加载失败", errText(err), nil)
 		return
 	case StatusEmpty:
-		renderStatus(c, t, status, "当前站点没有内容工作项")
+		emptyState(c, t, status, "当前站点没有内容工作项",
+			"新的内容任务会显示 writer、auditor 与发布状态。", nil)
 		return
 	case StatusDependencyMissing:
-		renderStatus(c, t, status, "内容提供方或凭据缺失")
+		emptyState(c, t, status, "内容提供方或凭据缺失",
+			"请到设置页检查模型与 WordPress 等连接。", nil)
 		return
 	}
 	for _, item := range items {
