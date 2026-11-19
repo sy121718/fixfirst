@@ -1,0 +1,530 @@
+{
+  "schema": "mygo-seo/native-rewrite-manifest.v1",
+  "generatedAt": "2026-11-19",
+  "sourceRoot": "/home/sky/project/seo/.agents/skills",
+  "policy": "规范源只读参考；所有业务逻辑必须由 Go 原生实现承载，旧脚本与上游 SEO CLI 不得作为运行期回退通道。",
+  "baseline": {
+    "upstream": "seo@0.24.0",
+    "skillsCount": 19
+  },
+  "legend": {
+    "planned": "原生实现尚未完成（依赖 T03-T07/T09/T10 模块），不得计为通过",
+    "implemented": "原生代码已落地但尚未做差分验收",
+    "contract_pass": "原生实现通过离线差分夹具",
+    "live_pass": "真实凭据/环境验收通过",
+    "retired": "非业务逻辑，原生实现后不再需要"
+  },
+  "packages": [
+    {
+      "name": "seo",
+      "status": "planned",
+      "legacyScripts": []
+    },
+    {
+      "name": "seo-daily-monitoring",
+      "status": "planned",
+      "legacyScripts": []
+    },
+    {
+      "name": "seo-site-onboarding",
+      "status": "planned",
+      "legacyScripts": []
+    },
+    {
+      "name": "wp-gsc-seo",
+      "status": "planned",
+      "legacyScripts": []
+    },
+    {
+      "name": "content-writer",
+      "status": "planned",
+      "legacyScripts": [
+        {
+          "path": "content-writer/scripts/init_run.py",
+          "sha256": "9669184227194938ce269a91c50c62835777c9dc273466ee6b7caebbce144855",
+          "responsibility": "初始化 schema-v2 站点文章运行目录与模板化产物（研究、来源包、brief、claim ledger、草稿、图片/WP 清单）。",
+          "nativeModule": "internal/agent（Coordinator/Worker 任务编排）+ internal/store（任务与证据）",
+          "operationIds": [
+            "report.content-optimization",
+            "submit.indexnow"
+          ],
+          "ioContract": {
+            "input": "站点目录、文章标识、关键词与目标 URL",
+            "output": "run 目录骨架与 manifest；不含任何远程写入"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "content-writer/scripts/validate_run.py",
+          "sha256": "149cb9ea0b03073ab95a73928429d78a02568fcfb021444ccddcc0c6c986bdcf",
+          "responsibility": "确定性校验 schema-v2 内容工作流门禁：状态机、证据、声明、链接、元数据、WP 就绪度与独立审计绑定。",
+          "nativeModule": "internal/reports（validate）+ internal/agent（Reviewer 门禁）",
+          "operationIds": [
+            "cli.lint",
+            "report.content-optimization"
+          ],
+          "ioContract": {
+            "input": "run 目录与站点策略快照",
+            "output": "门禁结果（pass/revise/reject/blocked）与逐项失败原因"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "name": "content-auditor",
+      "status": "planned",
+      "legacyScripts": [
+        {
+          "path": "content-auditor/scripts/audit_run.py",
+          "sha256": "07df88ec62c90f80fd904b71872549c9022adf43bb0e38a077b7e2618deedbec",
+          "responsibility": "独立编辑审核预检与门禁：读取站点策略快照、核对证据/声明/原创性/链接/元数据，输出 pass/revise/reject/blocked。",
+          "nativeModule": "internal/agent（Reviewer 独立验收）+ internal/reports（content-optimization、audit-page）",
+          "operationIds": [
+            "report.content-optimization",
+            "report.audit-page",
+            "cli.lint"
+          ],
+          "ioContract": {
+            "input": "run 目录（研究、源包、草稿、图片清单、WP 清单）与站点策略快照",
+            "output": "editorial-review.json（verdict + findings + 证据引用），不可代写文章或更改 writer 期望结论"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "name": "keyword-research",
+      "status": "planned",
+      "legacyScripts": []
+    },
+    {
+      "name": "serp-analysis",
+      "status": "planned",
+      "legacyScripts": []
+    },
+    {
+      "name": "competitor-analysis",
+      "status": "planned",
+      "legacyScripts": []
+    },
+    {
+      "name": "content-gap-analysis",
+      "status": "planned",
+      "legacyScripts": []
+    },
+    {
+      "name": "on-page-seo-checker",
+      "status": "planned",
+      "legacyScripts": []
+    },
+    {
+      "name": "geo",
+      "status": "planned",
+      "legacyScripts": [
+        {
+          "path": "geo/scripts/geo-qa-summary.py",
+          "sha256": "f83c6040f73d04dd26920c3a752349cc35d9c0e441e527666075de7dfd6e00ce",
+          "responsibility": "GEO 问答监测记录汇总：按站点/周生成模板、统计 AI 提及率/引用率/竞品占位并输出跨周趋势。",
+          "nativeModule": "internal/research（ai_answers、mentions）+ internal/reports（ai-referrals）",
+          "operationIds": [
+            "research.ai_answers",
+            "research.mentions",
+            "report.ai-referrals"
+          ],
+          "ioContract": {
+            "input": "domain、week 与 research/geo-monitoring/<week>.json 记录",
+            "output": "当周汇总与跨周趋势（提及/引用/竞品占位分列）"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "name": "geo-content-optimizer",
+      "status": "planned",
+      "legacyScripts": []
+    },
+    {
+      "name": "semrush",
+      "status": "planned",
+      "legacyScripts": [
+        {
+          "path": "semrush/scripts/extract-csv-keywords.py",
+          "sha256": "1477f2feac244a3145dc44016d583a727ab11255d057c3fe2b39be2f7e0db8a9",
+          "responsibility": "SEMrush 全库 CSV 提取：按排除口径、搜索量门槛与相关性筛出可用词，生成提取层 JSON 与审计。",
+          "nativeModule": "internal/research（keyword_metrics、keyword_ideas）",
+          "operationIds": [
+            "research.keyword_metrics",
+            "research.keyword_ideas"
+          ],
+          "ioContract": {
+            "input": "SEMrush Keyword Magic CSV 与站点排除口径",
+            "output": "提取层 JSON（含被剔词分类与样本审计）"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "semrush/scripts/kw_filter.py",
+          "sha256": "f987d0bfb1e8e4e88a3b10cfd597f89d112e23571f87bb3ca663569884dacc5f",
+          "responsibility": "关键词过滤与评分口径：硬排除优先于品牌白名单，意图权重与相关性过滤共用。",
+          "nativeModule": "internal/research（关键词筛选与评分）",
+          "operationIds": [
+            "research.keyword_metrics"
+          ],
+          "ioContract": {
+            "input": "关键词行与站点排除/白名单配置",
+            "output": "是否保留、意图与评分；口径须与提取/合并两侧一致"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "semrush/scripts/merge-keywords.py",
+          "sha256": "2c5dcc17f7f63a727155be439340e5ca6b7b445a4a31af2bc849b28f50262594",
+          "responsibility": "关键词词库合并：解析 md 主词库与新采集 JSON，按统一口径合并为单一事实源。",
+          "nativeModule": "internal/research（词库合并与去重）",
+          "operationIds": [
+            "research.keyword_metrics",
+            "research.keyword_ideas"
+          ],
+          "ioContract": {
+            "input": "keyword-master.md 与 semrush-keywords-*.json",
+            "output": "更新后的 keyword-master.md（新增/变化计数可复现）"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "semrush/scripts/validate-keywords.mjs",
+          "sha256": "9eb2b0e144c7db8c195371ed53ff50a78672c2d6c13d5d34c86658b57b7e4be9",
+          "responsibility": "关键词有效性复核：用本地词库批量查 SEMrush 关键词概览，确认词是否仍有效。",
+          "nativeModule": "internal/research（keyword_metrics 复核）",
+          "operationIds": [
+            "research.keyword_metrics"
+          ],
+          "ioContract": {
+            "input": "domain、词库与批量上限",
+            "output": "逐词有效性结果与失效清单"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "semrush/scripts/waimao518-guard.mjs",
+          "sha256": "65b44dd8ee1c322fa6b40df77b67b490e61c2e16b70c2a2cee37a8f7d418a17a",
+          "responsibility": "共享账号会话拦截页守卫：按 URL/标题/正文三特征识别 Multilogin 拦截并脱困，避免全空结果假成功。",
+          "nativeModule": "internal/skills（Skill 绑定）+ 待建原生浏览器桥（能力登记，不含旧脚本执行）",
+          "operationIds": [
+            "skill.semrush"
+          ],
+          "ioContract": {
+            "input": "当前页面 URL/标题/正文",
+            "output": "是否命中拦截、脱困动作与结果；不得输出假成功"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "semrush/scripts/waimao518-login.mjs",
+          "sha256": "912c2c596de1cbda4bd4020ea535e8281f6709698e06a926b5ae9f11b5cd7871",
+          "responsibility": "waimao518 自动登录（CDP 直连 ego-browser），凭据来自受控本地配置，不硬编码。",
+          "nativeModule": "待建原生浏览器桥（凭据引用 + 审批）",
+          "operationIds": [
+            "skill.semrush"
+          ],
+          "ioContract": {
+            "input": "凭据引用与浏览器运行状态",
+            "output": "登录状态（已登录/失败/浏览器未运行）"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "semrush/scripts/waimao518-node.mjs",
+          "sha256": "e3aef8a9dce35ad6cbe68c202e7ba15bd75c3d0a14f1ad32ee009c256a47b82a",
+          "responsibility": "SEMrush 线路节点查看/切换并读回验证。",
+          "nativeModule": "待建原生浏览器桥（读取 + 写入审批 + 读回）",
+          "operationIds": [
+            "skill.semrush"
+          ],
+          "ioContract": {
+            "input": "目标卡与目标节点（可选）",
+            "output": "各卡有效期与目标卡当前节点；切换后读回验证"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "semrush/scripts/waimao518-keyword-research.mjs",
+          "sha256": "217089bbaaee180ea7f1038a10c4d3adf98d75a6ad7ec15011562fd224ac71bf",
+          "responsibility": "SEMrush 关键词研究：多种子词采集、双货币、本地分类并落盘。",
+          "nativeModule": "internal/research（keyword_ideas、serp、keyword_metrics）",
+          "operationIds": [
+            "research.keyword_ideas",
+            "research.serp",
+            "research.keyword_metrics"
+          ],
+          "ioContract": {
+            "input": "domain、种子词、货币与采集参数",
+            "output": "关键词研究 JSON（含来源、国家、语言、货币与缺失标记）"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "semrush/scripts/waimao518-semrush-export.mjs",
+          "sha256": "f4b0948109b5379e853d2c9ad380627e76c1cfe140fce1ab78863b0118f326d1",
+          "responsibility": "SEMrush 报告导出：organic/backlinks/keyword/siteaudit/traffic/ai 通用数据提取。",
+          "nativeModule": "internal/research（backlinks、ranked_keywords、top_pages、ai_answers）",
+          "operationIds": [
+            "research.backlinks",
+            "research.ranked_keywords",
+            "research.top_pages",
+            "research.ai_answers"
+          ],
+          "ioContract": {
+            "input": "report 类型、domain、数据库与调试参数",
+            "output": "分报告数据行与来源标记；失败输出明确错误而非空成功"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "semrush/scripts/waimao518-siteaudit-add.mjs",
+          "sha256": "a9f84b4cfd015ced5cc2ea3977e0ca7b0094fff2bd98bf28e13e86c2ccd38b9e",
+          "responsibility": "SEMrush Site Audit 项目添加向导：默认限额、禁止路径、忽略参数、排期与 robots 策略，幂等。",
+          "nativeModule": "internal/crawl（Site Audit 等价抓取）+ internal/reports（site-crawl）",
+          "operationIds": [
+            "report.site-crawl",
+            "cli.crawl"
+          ],
+          "ioContract": {
+            "input": "domain、限额与抓取配置",
+            "output": "项目创建/已存在结果；抓取发现与规则证据"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "semrush/scripts/waimao518-throttle.mjs",
+          "sha256": "9ca6e7c56e8649e93ecee57fffc677c1d7138a8f31813e20209ed1b96d30b5ca",
+          "responsibility": "跨进程频率守卫：每分钟操作上限、全局互斥与随机间隔，防止账号封禁。",
+          "nativeModule": "待建原生产生器调度（租约与速率限制）",
+          "operationIds": [
+            "skill.semrush"
+          ],
+          "ioContract": {
+            "input": "操作标签与频率配置",
+            "output": "取得/释放执行许可；超限等待或拒绝"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "semrush/scripts/sync-from-root.sh",
+          "sha256": "5e48fe190c58f048b28a25cb7dbb5aa924b8a3790fe6e507dce45ae088f298f5",
+          "responsibility": "把工作区根 scripts/ 的 SEMrush 脚本同步到 Skill 包（开发期副本同步，非业务逻辑）。",
+          "nativeModule": "无：原生实现后不再需要脚本副本同步",
+          "operationIds": [],
+          "ioContract": {
+            "input": "工作区根 scripts/",
+            "output": "无业务输出"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "retired"
+        }
+      ]
+    },
+    {
+      "name": "pagespeed-audit",
+      "status": "planned",
+      "legacyScripts": []
+    },
+    {
+      "name": "avoid-ai-writing",
+      "status": "planned",
+      "legacyScripts": [
+        {
+          "path": "avoid-ai-writing/detector/patterns.js",
+          "sha256": "00618b876e04db5edee33afde16088c07711df7190ff24baa3fbca45572bea59",
+          "responsibility": "AI 写作模式检测引擎：正则/结构/文体特征检测、去重与加权评分。",
+          "nativeModule": "internal/reports（lint）+ 待建原生文本检测规则集",
+          "operationIds": [
+            "cli.lint"
+          ],
+          "ioContract": {
+            "input": "待检测文本与模式规则",
+            "output": "按类别聚合的问题列表与评分"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "avoid-ai-writing/detector/patterns.test.js",
+          "sha256": "681e804b091504e2665c003d2d93f0293c0d1643a508a67e618dee559ef066ad",
+          "responsibility": "AI 写作检测引擎的回归测试（模式识别的期望样例）。",
+          "nativeModule": "internal/reports（lint）原生规则集的差分夹具来源",
+          "operationIds": [
+            "cli.lint"
+          ],
+          "ioContract": {
+            "input": "测试用例与期望命中",
+            "output": "检测结果断言；作为原生规则差分基线"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "name": "relay-image-generation",
+      "status": "planned",
+      "legacyScripts": [
+        {
+          "path": "relay-image-generation/scripts/relay-image-tool.py",
+          "sha256": "14e11e19ad6e35735bb123849b47822b483f1a68b0cb171bc4409380f71190d1",
+          "responsibility": "OpenAI-compatible 图片中继测试：探测 models/responses/images 端点、生成图片并校验尺寸与体积上限。",
+          "nativeModule": "internal/skills（包加载与快照）+ 待建原生图片生成模块",
+          "operationIds": [
+            "skill.relay-image-generation"
+          ],
+          "ioContract": {
+            "input": "中继端点配置（仅引用凭据）与提示词、目标尺寸",
+            "output": "生成图片文件、用量与校验结果"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "name": "namecheap-dns",
+      "status": "planned",
+      "legacyScripts": [
+        {
+          "path": "namecheap-dns/nc_dns.py",
+          "sha256": "5114e3e85f436aaefa95208f532e11aba5c20497a9db72b1800228042c05771c",
+          "responsibility": "Namecheap DNS 增删改查：拉取域名、列出/新增/修改/删除解析记录。",
+          "nativeModule": "待建原生 DNS 连接器（读取 + 写入单独审批 + 读回）",
+          "operationIds": [
+            "skill.namecheap-dns"
+          ],
+          "ioContract": {
+            "input": "域名、主机、类型、地址与 TTL",
+            "output": "解析记录列表与变更结果；写入前读取旧值，写入后读回"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        }
+      ]
+    },
+    {
+      "name": "alidns-dns",
+      "status": "planned",
+      "legacyScripts": [
+        {
+          "path": "alidns-dns/alidns.py",
+          "sha256": "7e4c7ae85a24cec61726c463638adacb7c05ad29d399bbbbbf5cc44c4f0cab86",
+          "responsibility": "阿里云云解析 DNS 增删改查：RPC V1 签名、域名与记录管理。",
+          "nativeModule": "待建原生 DNS 连接器（读取 + 写入单独审批 + 读回）",
+          "operationIds": [
+            "skill.alidns-dns"
+          ],
+          "ioContract": {
+            "input": "域名、RR、类型、值与线路/优先级",
+            "output": "解析记录列表与变更结果；含签名与读回证据"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        },
+        {
+          "path": "alidns-dns/_verify_sdk.py",
+          "sha256": "da2122ab5095ebbfbc518320d93706ff570e1dd9b4f71db24b1a3aa4a17990f6",
+          "responsibility": "阿里云 DNS 工具依赖/签名自检脚本。",
+          "nativeModule": "待建原生 DNS 连接器（连接自检）",
+          "operationIds": [
+            "skill.alidns-dns"
+          ],
+          "ioContract": {
+            "input": "本地配置",
+            "output": "自检结果"
+          },
+          "differentialFixture": {
+            "status": "absent",
+            "path": ""
+          },
+          "status": "planned"
+        }
+      ]
+    }
+  ]
+}
