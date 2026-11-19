@@ -169,9 +169,6 @@ func (LiveSettingsSource) LoadSettings(context.Context) (Settings, LoadStatus, e
 		}
 	}
 	database := "SQLite（本机嵌入式）"
-	if os.Getenv("MYGO_SEO_DSN") != "" {
-		database = "PostgreSQL（已配置，团队/服务模式）"
-	}
 	provider := "未连接"
 	if len(connections) > 0 {
 		provider = fmt.Sprintf("%d 个本地连接引用", len(connections))

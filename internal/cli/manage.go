@@ -697,7 +697,7 @@ func runMCP(storeCfg *localcfg.Store, words []string, args []string, stdout, std
 			}, nil)
 		}
 		registry := contracts.NewRegistry()
-		dispatcher := app.New(registry, nil)
+		dispatcher := app.New(registry)
 		mcp.RegisterReportHandlers(dispatcher, reports.NewService(reports.ProductionDepsFromEnv()))
 		server := mcp.New(registry, dispatcher)
 		if err := mcp.Serve(context.Background(), os.Stdin, os.Stdout, server); err != nil {

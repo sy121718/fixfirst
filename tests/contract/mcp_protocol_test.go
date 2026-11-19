@@ -28,7 +28,7 @@ func TestMCPStdioProtocol(t *testing.T) {
 		},
 	})
 	registry := contracts.NewRegistry()
-	dispatcher := app.New(registry, nil)
+	dispatcher := app.New(registry)
 	mcp.RegisterReportHandlers(dispatcher, reportsService)
 	server := mcp.New(registry, dispatcher)
 

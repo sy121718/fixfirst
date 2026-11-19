@@ -346,7 +346,7 @@ func (s *Shell) Deps() Deps { return s.dep }
 // NavTo 切换当前分区；未知分区回退到站点工作区。
 func (s *Shell) NavTo(panel string) {
 	if panel == PanelTasks {
-		// 作业内核页面保留给高级诊断，不出现在主导航中。
+		// 本地任务页面保留给高级诊断，不出现在主导航中。
 		s.panel = panel
 		return
 	}
@@ -721,7 +721,12 @@ func (s *Shell) loadTasks(ctx context.Context) error {
 	tasks, status, err := s.dep.Tasks.ListTasks(ctx, scope)
 	kept := make([]Task, 0, len(tasks))
 	for _, task := range tasks {
-		if task.SiteID == 0 || task.SiteID == scope.SiteID {
+		switch {
+		case task.SiteKey != "":
+			if task.SiteKey == s.currentSite.Key {
+				kept = append(kept, task)
+			}
+		case task.SiteID == 0 || task.SiteID == scope.SiteID:
 			kept = append(kept, task)
 		}
 	}
@@ -888,7 +893,7 @@ type PanelGroup struct {
 	Items []struct{ ID, Label string }
 }
 
-// PanelGroups 返回桌面侧栏的分组导航；作业内核等高级页面不在其中。
+// PanelGroups 返回桌面侧栏的分组导航；本地任务等高级页面不在其中。
 func PanelGroups() []PanelGroup {
 	return []PanelGroup{
 		{Title: "运营", Items: []struct{ ID, Label string }{
@@ -1082,6 +1087,9 @@ func (s *Shell) renderPanel(c *ui.Context) {
 
 // panelLabel 返回分区的侧栏标题；未知分区按站点工作区处理。
 func panelLabel(panel string) string {
+	if panel == PanelTasks {
+		return "本地任务"
+	}
 	for _, known := range Panels() {
 		if known.ID == panel {
 			return known.Label

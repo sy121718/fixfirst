@@ -211,7 +211,7 @@ func (automationFake) List() []automation.Task {
 	}
 	return []automation.Task{
 		{
-			ID: "task-1", Title: "每日搜索机会检查", SiteLabel: "演示站点 A",
+			ID: "task-1", SiteKey: "https://demo-a.example/", Title: "每日搜索机会检查", SiteLabel: "演示站点 A",
 			Workflow: "daily-opportunities", WorkflowTitle: "每日搜索机会检查",
 			Status: automation.StatusComplete, Trigger: automation.TriggerManual,
 			CreatedAt: now.Add(-2 * time.Hour), UpdatedAt: now.Add(-time.Hour),
@@ -226,7 +226,7 @@ func (automationFake) List() []automation.Task {
 			Result: &result,
 		},
 		{
-			ID: "task-2", Title: "索引覆盖检查", SiteLabel: "演示站点 A",
+			ID: "task-2", SiteKey: "https://demo-a.example/", Title: "索引覆盖检查", SiteLabel: "演示站点 A",
 			Workflow: "index-health", WorkflowTitle: "索引覆盖检查",
 			Status: automation.StatusRunning, Trigger: automation.TriggerScheduled,
 			CreatedAt: now.Add(-30 * time.Minute), UpdatedAt: now.Add(-5 * time.Minute),
@@ -237,7 +237,7 @@ func (automationFake) List() []automation.Task {
 			},
 		},
 		{
-			ID: "task-3", Title: "内容衰减检查", SiteLabel: "演示站点 B",
+			ID: "task-3", SiteKey: "https://demo-b.example/", Title: "内容衰减检查", SiteLabel: "演示站点 B",
 			Workflow: "content-decay", WorkflowTitle: "内容衰减检查",
 			Status: automation.StatusFailed, Trigger: automation.TriggerManual,
 			CreatedAt: now.Add(-26 * time.Hour), UpdatedAt: now.Add(-25 * time.Hour),
@@ -428,9 +428,14 @@ func main() {
 		fmt.Println("/tmp/" + name + ".png")
 	}
 
+	auto := automationFake{}
 	dep := appui.Deps{
 		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{}, Overview: overviewFake{},
-		Automation:    automationFake{},
+		Automation:    auto,
+		Tasks:         appui.LocalTaskCenter{Automation: auto},
+		Events:        appui.LocalTaskCenter{Automation: auto},
+		Audit:         appui.LocalAuditSource{Automation: auto},
+		Approvals:     appui.LocalApprovals{},
 		Memory:        memoryFake{},
 		Rankings:      rankFake{},
 		Notifications: notificationFake{},
@@ -457,6 +462,9 @@ func main() {
 	shotSize("preview-overview-compact", shell.Render, 760, 1000)
 	shell.NavTo(appui.PanelAlerts)
 	shot("preview-alerts", shell.Render)
+	shell.NavTo(appui.PanelTasks)
+	shot("preview-tasks", shell.Render)
+	shotClick("preview-task-detail", shell.Render, "打开")
 	shell.NavTo(appui.PanelAutomation)
 	shot("preview-automation", shell.Render)
 	shotSize("preview-automation-tall", shell.Render, 1180, 1600)

@@ -849,7 +849,7 @@ func renderSettingsAdvanced(c *ui.Context, s *Shell, t *ui.Theme, settings Setti
 			if ui.Button(c, "刷新站点").Clicked() {
 				s.beginSiteLoad(c)
 			}
-			if ui.Button(c, "作业内核").Tooltip("查看 PostgreSQL 作业、DAG 与事件").
+			if ui.Button(c, "本地任务").Tooltip("查看 SQLite 自动化任务、步骤、事件与证据").
 				Clicked() {
 				s.NavTo(PanelTasks)
 			}
@@ -864,7 +864,7 @@ func renderSettingsAdvanced(c *ui.Context, s *Shell, t *ui.Theme, settings Setti
 		renderStatus(c, t, StatusDependencyMissing, "审计数据源未接入")
 		return
 	}
-	entries, status, err := s.dep.Audit.ListAudit(context.Background(), s.currentSite.Scope())
+	entries, status, err := s.dep.Audit.ListAudit(context.Background(), s.currentSite.Scope(), s.currentSite.Key)
 	status = normalizeStatus(status, err, len(entries))
 	switch status {
 	case StatusError:

@@ -8,7 +8,6 @@ import (
 	"errors"
 
 	"mygo-seo/internal/contracts"
-	"mygo-seo/internal/store"
 )
 
 // ErrDependencyMissing 表示当前功能依赖的数据源未注入。
@@ -81,7 +80,6 @@ type TaskController interface {
 }
 
 // EventSource 从 after 游标之后读取任务事件。
-// 该签名与 T02 存储读取一致，store.Store 通过 StoreEventSource 适配。
 type EventSource interface {
 	ReadEvents(ctx context.Context, scope contracts.Scope, jobID string, after int64) ([]JobEvent, error)
 }
@@ -130,35 +128,7 @@ type AuthLoginSource interface {
 
 // AuditSource 提供操作审计记录。
 type AuditSource interface {
-	ListAudit(ctx context.Context, scope contracts.Scope) ([]AuditEntry, LoadStatus, error)
-}
-
-// StoreEventSource 把 T02 的 *store.Store 适配为桌面 EventSource。
-// 只转换数据结构，不复制作用域逻辑。
-type StoreEventSource struct {
-	Store *store.Store
-}
-
-// ReadEvents 读取 after 之后的事件并转为界面事件。
-func (s StoreEventSource) ReadEvents(ctx context.Context, scope contracts.Scope, jobID string, after int64) ([]JobEvent, error) {
-	if s.Store == nil {
-		return nil, ErrDependencyMissing
-	}
-	events, err := s.Store.ReadEvents(ctx, scope, jobID, after)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]JobEvent, 0, len(events))
-	for _, ev := range events {
-		out = append(out, JobEvent{
-			JobID:     ev.JobID,
-			Seq:       ev.Seq,
-			Kind:      ev.Kind,
-			Payload:   ev.Payload,
-			CreatedAt: ev.CreatedAt,
-		})
-	}
-	return out, nil
+	ListAudit(ctx context.Context, scope contracts.Scope, siteKey string) ([]AuditEntry, LoadStatus, error)
 }
 
 // DispatcherRunner 把统一 Dispatcher 适配为 ReportRunner。

@@ -4,14 +4,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/contracts"
-	"mygo-seo/internal/store"
 )
 
 // DesktopOptions 组装真实桌面操作面所需的依赖。
 // 只有非空字段才会接入；其余面板显示 dependency_missing。
 type DesktopOptions struct {
-	// Store 是 T02 的执行内核存储；用于事件游标读取。
-	Store *store.Store
 	// Dispatcher 是统一执行入口；报告通过它执行，不复制算法。
 	Dispatcher contracts.Dispatcher
 	// Sites、Tasks 等其余来源由上层按站点工作区装配。
@@ -23,9 +20,6 @@ type DesktopOptions struct {
 // 这保证桌面与 CLI/MCP 共用同一执行通路，且不把模型文本当完成状态。
 func NewDesktopShell(opts DesktopOptions) *Shell {
 	dep := opts.Deps
-	if dep.Events == nil && opts.Store != nil {
-		dep.Events = StoreEventSource{Store: opts.Store}
-	}
 	if dep.Reports == nil && opts.Dispatcher != nil {
 		dep.Reports = DispatcherRunner{Dispatcher: opts.Dispatcher}
 	}
@@ -37,6 +31,22 @@ func NewDesktopShell(opts DesktopOptions) *Shell {
 	}
 	if dep.Automation == nil && dep.Reports != nil {
 		dep.Automation = NewLiveAutomation(dep.Reports, dep.SkillRunner, dep.Notifications.NotifyTask)
+	}
+	if dep.Automation != nil {
+		// 桌面单机模式：任务、事件与审计全部来自本机 SQLite 自动化任务。
+		local := LocalTaskCenter{Automation: dep.Automation}
+		if dep.Tasks == nil {
+			dep.Tasks = local
+		}
+		if dep.Events == nil {
+			dep.Events = local
+		}
+		if dep.Audit == nil {
+			dep.Audit = LocalAuditSource{Automation: dep.Automation}
+		}
+	}
+	if dep.Approvals == nil {
+		dep.Approvals = LocalApprovals{}
 	}
 	if dep.Preferences == nil {
 		dep.Preferences = LivePreferences{}

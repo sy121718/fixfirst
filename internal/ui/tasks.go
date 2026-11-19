@@ -2,6 +2,8 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -15,6 +17,7 @@ import (
 type Task struct {
 	ID             string
 	SiteID         int64
+	SiteKey        string
 	Goal           string
 	State          contracts.JobState
 	Stage          string
@@ -89,10 +92,13 @@ func renderTaskCenter(c *ui.Context, s *Shell) {
 		return
 	case s.dep.Tasks == nil:
 		emptyState(c, t, StatusDependencyMissing, "任务数据源未接入",
-			"桌面当前只连接了站点与报告。任务中心需要 PostgreSQL 任务适配器；运行后台任务前还需配置数据库。", nil)
+			"本机任务中心需要一个任务存储适配器；未接入前不伪造任务记录。", nil)
 		return
 	}
 
+	if s.tasksStatus == "" {
+		_ = s.loadTasks(context.Background())
+	}
 	switch view.TasksStatus {
 	case StatusLoading:
 		emptyState(c, t, StatusLoading, "正在加载任务", "按当前站点读取任务列表。", nil)
@@ -107,6 +113,16 @@ func renderTaskCenter(c *ui.Context, s *Shell) {
 	case StatusOffline:
 		renderStatus(c, t, StatusOffline, "离线：显示本地缓存，可能过期")
 	}
+
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Text(c, "本地任务").FontSize(12).TextColor(t.TextMuted)
+		ui.Spacer(c)
+		if ui.Button(c, "刷新任务").Clicked() {
+			if err := s.loadTasks(context.Background()); err != nil {
+				s.setError(err)
+			}
+		}
+	})
 
 	// 长列表分页：只画当前页的任务。
 	total := len(view.Tasks)
@@ -129,7 +145,7 @@ func renderTaskCenter(c *ui.Context, s *Shell) {
 			Padding(12, 14).Radius(10).Background(cardColor(t)).
 			Border(1, hairlineColor(t).Alpha(0.55)).Shadow(0, 1, 2, 0, cardShadow(t))
 		row.Children(func() {
-			ui.Badge(c, string(task.State)).TextColor(jobStateColor(t, task.State))
+			ui.Badge(c, jobStateLabel(task.State)).TextColor(jobStateColor(t, task.State))
 			ui.Text(c, task.Goal)
 			ui.Text(c, task.Stage).TextColor(t.TextMuted)
 			ui.Spacer(c)
@@ -163,7 +179,7 @@ func renderTaskDetail(c *ui.Context, s *Shell, task *Task, events []JobEvent, cu
 	t := c.Theme()
 	ui.Text(c, "任务详情").FontSize(15).Bold()
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Badge(c, "生命周期："+string(task.State)).TextColor(jobStateColor(t, task.State))
+		ui.Badge(c, "生命周期："+jobStateLabel(task.State)).TextColor(jobStateColor(t, task.State))
 		ui.Badge(c, "完成判定："+completionSource(task))
 		ui.Spacer(c)
 		renderTaskActions(c, s, task)
@@ -171,6 +187,9 @@ func renderTaskDetail(c *ui.Context, s *Shell, task *Task, events []JobEvent, cu
 
 	if task.State == contracts.JobWaitingApproval {
 		renderStatus(c, t, StatusWaitingApproval, "等待原因："+orUnknown(task.WaitReason))
+	}
+	if task.State == contracts.JobFailed && task.WaitReason != "" {
+		renderStatus(c, t, StatusError, "失败原因："+task.WaitReason)
 	}
 	if task.State == contracts.JobWaitingInput {
 		renderStatus(c, t, StatusLoading, "等待输入："+orUnknown(task.WaitReason))
@@ -191,7 +210,7 @@ func renderTaskDetail(c *ui.Context, s *Shell, task *Task, events []JobEvent, cu
 		FontSize(12).TextColor(t.TextMuted)
 	ui.Column(c).Gap(2).Children(func() {
 		for _, ev := range events {
-			ui.Textf(c, "%d · %s", ev.Seq, ev.Kind).TextColor(t.TextMuted)
+			ui.Textf(c, "%d · %s · %s", ev.Seq, ev.Kind, jobEventSummary(ev.Payload)).TextColor(t.TextMuted)
 		}
 	})
 	if len(events) == 0 {
@@ -243,7 +262,7 @@ func renderDAG(c *ui.Context, t *ui.Theme, task *Task) {
 			deps = "依赖：" + joinStrings(node.DependsOn, ", ")
 		}
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Badge(c, string(node.State)).TextColor(jobStateColor(t, node.State))
+			ui.Badge(c, jobStateLabel(node.State)).TextColor(jobStateColor(t, node.State))
 			ui.Text(c, node.Label)
 			if deps != "" {
 				ui.Text(c, deps).TextColor(t.TextMuted)
@@ -261,7 +280,7 @@ func renderLanes(c *ui.Context, t *ui.Theme, task *Task) {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, lane.Name).Bold()
 			ui.Text(c, "Agent："+lane.Agent).TextColor(t.TextMuted)
-			ui.Badge(c, string(lane.State)).TextColor(jobStateColor(t, lane.State))
+			ui.Badge(c, jobStateLabel(lane.State)).TextColor(jobStateColor(t, lane.State))
 			ui.Text(c, lane.Activity).TextColor(t.TextMuted)
 		})
 	}
@@ -290,9 +309,14 @@ func renderEvidence(c *ui.Context, t *ui.Theme, task *Task) {
 	}
 	ui.Text(c, "证据").FontSize(13).Bold()
 	for _, ev := range task.Evidence {
-		ui.Textf(c, "工件 %d · %s · %s · %s",
-			ev.ArtifactID, ev.Source, ev.Location, ev.ObservedAt.Format(time.RFC3339)).
-			TextColor(t.TextMuted)
+		if ev.ArtifactID != 0 {
+			ui.Textf(c, "工件 %d · %s · %s · %s",
+				ev.ArtifactID, ev.Source, ev.Location, ev.ObservedAt.Format(time.RFC3339)).
+				TextColor(t.TextMuted)
+		} else {
+			ui.Textf(c, "%s · %s · %s", ev.Source, orUnknown(ev.Location),
+				ev.ObservedAt.Format(time.RFC3339)).TextColor(t.TextMuted)
+		}
 	}
 }
 
@@ -305,6 +329,52 @@ func renderCost(c *ui.Context, t *ui.Theme, task *Task) {
 	ui.Textf(c, "已用 %s %s · 预留 %s · 上限 %s",
 		orUnknown(cost.Currency), orUnknown(cost.Spent),
 		orUnknown(cost.Reserved), orUnknown(cost.Limit)).TextColor(t.TextMuted)
+}
+
+// jobStateLabel 把生命周期状态显示为中文；未知状态明确标注。
+func jobStateLabel(state contracts.JobState) string {
+	switch state {
+	case contracts.JobDraft:
+		return "草稿"
+	case contracts.JobReady:
+		return "排队中"
+	case contracts.JobRunning:
+		return "运行中"
+	case contracts.JobWaitingApproval:
+		return "等待审批"
+	case contracts.JobWaitingInput:
+		return "等待输入"
+	case contracts.JobPaused:
+		return "已暂停"
+	case contracts.JobSucceeded:
+		return "已完成"
+	case contracts.JobFailed:
+		return "失败"
+	case contracts.JobCancelled:
+		return "已取消"
+	default:
+		return string(state)
+	}
+}
+
+// jobEventSummary 从事件载荷提取一行摘要；不把模型文本当状态。
+func jobEventSummary(payload []byte) string {
+	if len(payload) == 0 {
+		return ""
+	}
+	var values map[string]any
+	if err := json.Unmarshal(payload, &values); err != nil {
+		return ""
+	}
+	for _, key := range []string{"title", "label", "status", "detail"} {
+		if value, ok := values[key]; ok {
+			text := fmt.Sprint(value)
+			if text != "" && text != "<nil>" {
+				return text
+			}
+		}
+	}
+	return ""
 }
 
 // completionSource 明确完成状态的判定来源；模型文本永远不能作为来源。

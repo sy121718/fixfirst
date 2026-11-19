@@ -15,7 +15,7 @@ import (
 // TestMCPAllToolsRegistered 验证 15 个 MCP 工具都有处理器，且缺依赖时显式降级。
 func TestMCPAllToolsRegistered(t *testing.T) {
 	registry := contracts.NewRegistry()
-	dispatcher := app.New(registry, nil)
+	dispatcher := app.New(registry)
 	mcp.RegisterReportHandlers(dispatcher, reports.NewService(reports.DataDeps{}))
 	server := mcp.New(registry, dispatcher)
 	tools := server.ListTools()

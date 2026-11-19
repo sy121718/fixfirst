@@ -24,7 +24,7 @@ func renderToolsCenter(c *ui.Context, s *Shell) {
 	tools := toolsList
 	ui.Textf(c, "%d 个标准 MCP 工具，全部通过统一 Dispatcher 执行。", len(tools)).
 		FontSize(12).TextColor(t.TextMuted)
-	ui.Text(c, "部分工具需要 PostgreSQL、提供方凭据或写入审批；未接入时会返回 dependency_missing，而不是伪造结果。").
+	ui.Text(c, "部分工具需要外部提供方凭据或写入审批；本机任务与审计使用 SQLite，未接入时返回 dependency_missing，而不是伪造结果。").
 		FontSize(11).TextColor(t.TextMuted)
 	ui.Grid(c).Columns(gridColumns(c, 2)).Gap(12).Children(func() {
 		for _, tool := range tools {

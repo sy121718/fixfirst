@@ -5,7 +5,6 @@ import (
 	"context"
 
 	"mygo-seo/internal/contracts"
-	"mygo-seo/internal/store"
 )
 
 // Handler 执行一个已注册操作；业务能力在后续任务按模块注册。
@@ -14,15 +13,13 @@ type Handler func(context.Context, contracts.Request) (contracts.Result, error)
 // Dispatcher 校验操作契约后转交处理器；禁止绕过目录另开执行通路。
 type Dispatcher struct {
 	registry *contracts.ManifestRegistry
-	store    *store.Store
 	handlers map[string]Handler
 }
 
-// New 创建分发器；store 可为 nil，仅用于无数据库的诊断操作。
-func New(registry *contracts.ManifestRegistry, st *store.Store) *Dispatcher {
+// New 创建分发器；桌面单机模式不依赖 PostgreSQL 存储。
+func New(registry *contracts.ManifestRegistry) *Dispatcher {
 	return &Dispatcher{
 		registry: registry,
-		store:    st,
 		handlers: make(map[string]Handler),
 	}
 }
@@ -33,11 +30,6 @@ func (d *Dispatcher) Register(operation string, handler Handler) {
 		panic("重复注册操作: " + operation)
 	}
 	d.handlers[operation] = handler
-}
-
-// Store 返回共享存储，供处理器使用。
-func (d *Dispatcher) Store() *store.Store {
-	return d.store
 }
 
 // Execute 校验契约后执行；未接入的操作用户可见地失败。

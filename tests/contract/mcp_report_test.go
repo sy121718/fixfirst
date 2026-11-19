@@ -32,7 +32,7 @@ func TestMCPReportDispatch(t *testing.T) {
 	}
 	service := reports.NewService(deps)
 	registry := contracts.NewRegistry()
-	dispatcher := app.New(registry, nil)
+	dispatcher := app.New(registry)
 	mcp.RegisterReportHandlers(dispatcher, service)
 
 	scope := contracts.Scope{Level: contracts.ScopeSite, WorkspaceID: 1, SiteID: 2}
