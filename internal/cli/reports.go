@@ -55,9 +55,13 @@ type errorEnvelope struct {
 
 // runReports 实现 reports list|describe|run 的兼容表面。
 func runReports(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: seoapp reports list|describe|run")
-		return 2
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		if hasFlag(args, "--json") {
+			return managedResult(args, stdout, stderr, contracts.StatusComplete,
+				map[string]any{"group": "reports", "commands": []string{"list", "describe", "run"}}, nil)
+		}
+		fmt.Fprintln(stdout, "reports 子命令: list, describe, run")
+		return 0
 	}
 	switch args[0] {
 	case "list":

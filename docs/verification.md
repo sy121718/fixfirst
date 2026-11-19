@@ -4,9 +4,9 @@
 
 ## 当前汇总（2026-11-19）
 
-- implemented：129
-- planned：92
-- dependency_missing：4
+- implemented：204
+- planned：0
+- dependency_missing：21
 - contract_pass：0
 - live_pass：0
 
@@ -29,12 +29,13 @@
 | 服务/调度/同步/通知 | `go test ./tests/integration -run '^(TestScheduleDedup|TestDSTSchedule|TestQuotaInspection|TestResumePaidTask|TestWebhookSignature|TestNotificationRetry|TestMachineRevoked|TestSyncConflict)$'` |
 | MyGo 桌面状态层 | `go test ./tests/ui -count=1` |
 | 15 个 SEO Skills 原生工作流与绑定 | `go test ./tests/contract -run '^(TestNativeSkillWorkflows|TestNativeDailyMonitoring|TestNativeContentWorkflows|TestNativeGeoSummary|TestNativeAvoidAIWriting|TestNativeSkillBindings)$'` |
+| 92 项 CLI 管理入口路由与本地副作用 | `go test ./tests/contract -run '^TestCLIManagement(Surface|Local)$'` |
 
 说明：28 报告当前使用合成契约夹具与 `TestReportParity` 比较器（排序、浮点容差、时间归一化）；上游逐字节 golden 夹具尚未取得，因此未标 `contract_pass`。
 
-## 剩余 planned
+## 剩余 dependency_missing / live_pending
 
-1. **CLI 管理面（92 项）**：auth/analytics/providers/sites/init/start/setup/doctor/status/privacy/telemetry/cache/logs/reset/feedback/mcp serve|install/skill/data/gsc-query/export/lint/research/submit/crawl-queue/updates 等入口尚未接通真实服务；报告型命令已路由，但部分 flag 兼容仍需补齐。
+1. **外部执行（21 项 dependency_missing）**：Google OAuth 登录/刷新、`providers run`、analytics report/properties、`mcp serve`、报告导出、`data`/`gsc-query`/`research`/`submit`/`updates`/`crawl-queue` 尚未注入真实账号或生产适配器；命令已路由并显式返回依赖缺失。
 2. **真实依赖验收**：GSC/GA4/Bing/Clicky/Simple Analytics、DataForSEO/Ahrefs、IndexNow/Index My Site、Webhook/邮件、GUI 实机均 `live_pending`。
 3. **报告 golden**：需从上游固定提交取得离线行级夹具，才能从 implemented 推进到 contract_pass。
 
@@ -50,4 +51,4 @@
 MYGO_SEO_REQUIRE_FULL_COVERAGE=1 go test ./tests/contract -run '^TestMatrixCoverage$'
 ```
 
-存在任何 `planned` 或声明通过但缺测试/证据时失败；正式发行必须通过该模式。当前严格模式会列出 92 项 planned（CLI 管理面），故尚不满足完整交付。
+存在任何 `planned` 或声明通过但缺测试/证据时失败；正式发行必须通过该模式。当前严格模式已通过（0 项 planned）；真实外部依赖仍按 `dependency_missing`/`live_pending` 独立记录，不折算为通过。

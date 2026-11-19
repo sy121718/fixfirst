@@ -40,6 +40,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if reportID, ok := reportCommandIDs[args[0]]; ok {
 		return runReportCommand(reportID, args[1:], stdout, stderr)
 	}
+	if code, handled := runManaged(args, stdout, stderr); handled {
+		return code
+	}
 
 	words := positionalWords(args)
 	operation := "cli." + strings.Join(words, ".")

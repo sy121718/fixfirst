@@ -1,0 +1,804 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/localcfg"
+	"mygo-seo/internal/skills/native"
+	"mygo-seo/internal/store"
+)
+
+type manageHandler func(args []string, stdout, stderr io.Writer) int
+
+// runManaged 处理本地管理面与外部能力的显式降级；未识别的命令返回 false。
+func runManaged(args []string, stdout, stderr io.Writer) (int, bool) {
+	words := commandWords(args)
+	if len(words) == 0 {
+		return 0, false
+	}
+	storeCfg, err := localcfg.Open()
+	if err != nil {
+		fmt.Fprintf(stderr, "local_config_error: %v\n", err)
+		return 3, true
+	}
+	switch words[0] {
+	case "telemetry":
+		return runTelemetry(storeCfg, words, args, stdout, stderr), true
+	case "privacy":
+		return runPrivacy(storeCfg, args, stdout, stderr), true
+	case "cache":
+		return runCache(storeCfg, words, args, stdout, stderr), true
+	case "logs":
+		return runLogs(storeCfg, words, args, stdout, stderr), true
+	case "reset":
+		return runReset(storeCfg, args, stdout, stderr), true
+	case "feedback":
+		return runFeedback(storeCfg, args, stdout, stderr), true
+	case "doctor", "status":
+		return runDoctor(storeCfg, words[0], args, stdout, stderr), true
+	case "setup", "start", "init":
+		return runOnboarding(storeCfg, words[0], args, stdout, stderr), true
+	case "auth":
+		return runAuth(storeCfg, words, args, stdout, stderr), true
+	case "login", "logout":
+		return runAccount(words[0], storeCfg, args, stdout, stderr), true
+	case "providers":
+		return runProviders(storeCfg, words, args, stdout, stderr), true
+	case "analytics":
+		return runAnalytics(storeCfg, words, args, stdout, stderr), true
+	case "sites":
+		return runSites(storeCfg, args, stdout, stderr), true
+	case "site":
+		return runSite(storeCfg, words, args, stdout, stderr), true
+	case "mcp":
+		return runMCP(storeCfg, words, args, stdout, stderr), true
+	case "skill":
+		return runSkill(words, args, stdout, stderr), true
+	case "export":
+		return runExport(words, args, stdout, stderr), true
+	case "lint":
+		return runLint(args, stdout, stderr), true
+	case "data", "gsc-query", "research", "submit", "updates", "crawl-queue":
+		return managedMissing(args, stdout, stderr, words[0]+" 的生产数据/服务适配器"), true
+	}
+	return 0, false
+}
+
+// commandWords 提取命令词并跳过 flag 及其值。
+func commandWords(args []string) []string {
+	var words []string
+	for index := 0; index < len(args); index++ {
+		arg := args[index]
+		if strings.HasPrefix(arg, "-") {
+			if !strings.Contains(arg, "=") && index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
+				index++
+			}
+			continue
+		}
+		words = append(words, arg)
+	}
+	return words
+}
+
+func managedResult(args []string, stdout, stderr io.Writer, status string, data any, warnings []string) int {
+	result := contracts.Result{Status: status, Warnings: warnings}
+	if data != nil {
+		raw, err := json.Marshal(data)
+		if err != nil {
+			fmt.Fprintf(stderr, "json_encode_failed: %v\n", err)
+			return 1
+		}
+		result.Data = raw
+	}
+	return writeResult(args, stdout, stderr, result)
+}
+
+func managedMissing(args []string, stdout, stderr io.Writer, what string) int {
+	return managedResult(args, stdout, stderr, contracts.StatusDependencyMissing,
+		map[string]any{"dependency": what}, []string{what + " 未配置；该能力保持 dependency_missing"})
+}
+
+func groupHelp(args []string, stdout, stderr io.Writer, name string, commands []string) int {
+	if hasFlag(args, "--json") {
+		return managedResult(args, stdout, stderr, contracts.StatusComplete,
+			map[string]any{"group": name, "commands": commands}, nil)
+	}
+	fmt.Fprintf(stdout, "%s 子命令:\n", name)
+	for _, command := range commands {
+		fmt.Fprintf(stdout, "  %s\n", command)
+	}
+	return 0
+}
+
+func saveSettings(storeCfg *localcfg.Store, settings localcfg.Settings) error {
+	return storeCfg.SaveSettings(settings)
+}
+
+func runTelemetry(storeCfg *localcfg.Store, words []string, args []string, stdout, stderr io.Writer) int {
+	if len(words) < 2 {
+		return groupHelp(args, stdout, stderr, "telemetry", []string{"status", "enable", "disable"})
+	}
+	settings, err := storeCfg.Settings()
+	if err != nil {
+		return managedErr(args, stdout, stderr, "local_config_error", err.Error(), 3)
+	}
+	switch words[1] {
+	case "status":
+		return managedResult(args, stdout, stderr, contracts.StatusComplete,
+			map[string]any{"telemetry": settings.Telemetry, "destination": "none", "mode": "local-only"}, nil)
+	case "enable":
+		settings.Telemetry = true
+		if err := saveSettings(storeCfg, settings); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete,
+			map[string]any{"telemetry": true, "note": "本项目不上传遥测；该开关只保留本地偏好"}, nil)
+	case "disable":
+		settings.Telemetry = false
+		if err := saveSettings(storeCfg, settings); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete,
+			map[string]any{"telemetry": false}, nil)
+	default:
+		return managedErr(args, stdout, stderr, "unknown_command", "未知 telemetry 子命令", 2)
+	}
+}
+
+func runPrivacy(storeCfg *localcfg.Store, args []string, stdout, stderr io.Writer) int {
+	settings, err := storeCfg.Settings()
+	if err != nil {
+		return managedErr(args, stdout, stderr, "local_config_error", err.Error(), 3)
+	}
+	if hasFlag(args, "--accept") {
+		settings.PrivacyAccepted = true
+		if err := saveSettings(storeCfg, settings); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+	}
+	return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{
+		"privacyAccepted": settings.PrivacyAccepted,
+		"telemetry":       "local-only",
+		"note":            "不向上游发送遥测、反馈或业务数据",
+	}, nil)
+}
+
+func runCache(storeCfg *localcfg.Store, words []string, args []string, stdout, stderr io.Writer) int {
+	if len(words) < 2 {
+		return groupHelp(args, stdout, stderr, "cache", []string{"stats", "clear"})
+	}
+	switch words[1] {
+	case "stats":
+		files, bytes, err := storeCfg.DirStats("cache")
+		if err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete,
+			map[string]any{"files": files, "bytes": bytes, "root": storeCfg.Root}, nil)
+	case "clear":
+		if err := storeCfg.ClearDir("cache"); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{"cleared": true}, nil)
+	default:
+		return managedErr(args, stdout, stderr, "unknown_command", "未知 cache 子命令", 2)
+	}
+}
+
+func runLogs(storeCfg *localcfg.Store, words []string, args []string, stdout, stderr io.Writer) int {
+	if len(words) < 2 {
+		return groupHelp(args, stdout, stderr, "logs", []string{"prune"})
+	}
+	if words[1] != "prune" {
+		return managedErr(args, stdout, stderr, "unknown_command", "未知 logs 子命令", 2)
+	}
+	days := 30
+	if value, ok := flagValue(args, "--max-days"); ok {
+		if _, err := fmt.Sscanf(value, "%d", &days); err != nil || days < 0 {
+			return managedErr(args, stdout, stderr, "invalid_input", "--max-days 必须是非负整数", 2)
+		}
+	}
+	removed, err := storeCfg.PruneLogs(time.Duration(days) * 24 * time.Hour)
+	if err != nil {
+		return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+	}
+	return managedResult(args, stdout, stderr, contracts.StatusComplete,
+		map[string]any{"removed": removed, "maxDays": days}, nil)
+}
+
+func runReset(storeCfg *localcfg.Store, args []string, stdout, stderr io.Writer) int {
+	if !hasFlag(args, "--confirm") {
+		return managedErr(args, stdout, stderr, "approval_required", "reset 需要 --confirm；只清除本地配置，不删除 PostgreSQL 业务数据", 2)
+	}
+	for _, name := range []string{"settings.json", "accounts.json", "connections.json", "feedback.jsonl"} {
+		_ = os.Remove(storeCfg.Path(name))
+	}
+	_ = storeCfg.ClearDir("cache")
+	_ = storeCfg.ClearDir("logs")
+	_ = storeCfg.ClearDir("sites")
+	return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{
+		"reset": true, "postgresUntouched": true,
+		"note": "本地配置、缓存、日志与站点清单已清除；数据库数据需按运维流程单独删除",
+	}, nil)
+}
+
+func runFeedback(storeCfg *localcfg.Store, args []string, stdout, stderr io.Writer) int {
+	message, ok := flagValue(args, "--message")
+	if !ok || strings.TrimSpace(message) == "" {
+		return managedErr(args, stdout, stderr, "missing_argument", "缺少 --message", 2)
+	}
+	if err := storeCfg.AppendFeedback(message); err != nil {
+		return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+	}
+	return managedResult(args, stdout, stderr, contracts.StatusComplete,
+		map[string]any{"stored": true, "sent": false}, []string{"反馈仅保存在本地，不发送到上游"})
+}
+
+func runDoctor(storeCfg *localcfg.Store, command string, args []string, stdout, stderr io.Writer) int {
+	settings, _ := storeCfg.Settings()
+	checks := map[string]any{
+		"localRoot": storeCfg.Root, "onboarded": settings.Onboarded,
+		"privacyAccepted": settings.PrivacyAccepted, "defaultAccount": settings.DefaultAccount,
+	}
+	status := contracts.StatusComplete
+	warnings := []string{}
+	if dsn := os.Getenv("MYGO_SEO_DSN"); dsn == "" {
+		checks["postgres"] = "dependency_missing"
+		status = contracts.StatusPartial
+		warnings = append(warnings, "MYGO_SEO_DSN 未设置；数据库能力不可用")
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		db, err := store.Open(ctx, dsn)
+		if err != nil {
+			checks["postgres"] = "unreachable"
+			status = contracts.StatusDependencyMissing
+			warnings = append(warnings, "PostgreSQL 不可达: "+err.Error())
+		} else {
+			db.Close()
+			checks["postgres"] = "ok"
+		}
+	}
+	if command == "status" {
+		checks["command"] = "status"
+	}
+	return managedResult(args, stdout, stderr, status, checks, warnings)
+}
+
+func runOnboarding(storeCfg *localcfg.Store, command string, args []string, stdout, stderr io.Writer) int {
+	settings, err := storeCfg.Settings()
+	if err != nil {
+		return managedErr(args, stdout, stderr, "local_config_error", err.Error(), 3)
+	}
+	settings.Onboarded = true
+	if err := saveSettings(storeCfg, settings); err != nil {
+		return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+	}
+	return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{
+		"command": command, "onboarded": true,
+		"nextSteps": []string{
+			"配置 Google OAuth 客户端与账号（auth setup-client / auth login）",
+			"连接数据提供方（providers connect）",
+			"设置 MYGO_SEO_DSN 并运行 cmd/migrate",
+			"安装 MCP 客户端配置（mcp install）",
+		},
+	}, nil)
+}
+
+func runAuth(storeCfg *localcfg.Store, words []string, args []string, stdout, stderr io.Writer) int {
+	if len(words) < 2 {
+		return groupHelp(args, stdout, stderr, "auth", []string{
+			"login", "logout", "whoami", "status", "storage", "refresh", "accounts", "use", "setup-client",
+		})
+	}
+	settings, err := storeCfg.Settings()
+	if err != nil {
+		return managedErr(args, stdout, stderr, "local_config_error", err.Error(), 3)
+	}
+	accounts, _ := storeCfg.Accounts()
+	switch words[1] {
+	case "login", "refresh":
+		return managedMissing(args, stdout, stderr, "Google OAuth 登录服务")
+	case "logout":
+		_ = storeCfg.SaveAccounts(nil)
+		settings.DefaultAccount = ""
+		_ = saveSettings(storeCfg, settings)
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{"logout": true}, nil)
+	case "whoami":
+		if settings.DefaultAccount == "" {
+			return managedMissing(args, stdout, stderr, "当前账号（尚未登录）")
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{"email": settings.DefaultAccount}, nil)
+	case "status":
+		return managedResult(args, stdout, stderr, contracts.StatusComplete,
+			map[string]any{"loggedIn": len(accounts) > 0, "accounts": len(accounts)}, nil)
+	case "storage":
+		storage := settings.Auth.TokenStorage
+		if storage == "" {
+			storage = "local-config"
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete,
+			map[string]any{"tokenStorage": storage, "clientId": settings.Auth.ClientID}, nil)
+	case "accounts":
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, accounts, nil)
+	case "use":
+		if len(words) < 3 {
+			return managedErr(args, stdout, stderr, "missing_argument", "缺少账号邮箱", 2)
+		}
+		found := false
+		for index := range accounts {
+			accounts[index].Default = accounts[index].Email == words[2]
+			found = found || accounts[index].Default
+		}
+		if !found {
+			return managedErr(args, stdout, stderr, "unknown_account", "本地没有该账号", 2)
+		}
+		settings.DefaultAccount = words[2]
+		if err := storeCfg.SaveAccounts(accounts); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		_ = saveSettings(storeCfg, settings)
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{"defaultAccount": words[2]}, nil)
+	case "setup-client":
+		clientID, ok := flagValue(args, "--client-id")
+		if !ok || clientID == "" {
+			return managedErr(args, stdout, stderr, "missing_argument", "缺少 --client-id", 2)
+		}
+		settings.Auth.ClientID = clientID
+		if ref, ok := flagValue(args, "--credential-ref"); ok {
+			settings.Auth.CredentialRef = ref
+		}
+		if err := saveSettings(storeCfg, settings); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete,
+			map[string]any{"clientId": clientID, "credentialRefStored": settings.Auth.CredentialRef != ""}, nil)
+	default:
+		return managedErr(args, stdout, stderr, "unknown_command", "未知 auth 子命令", 2)
+	}
+}
+
+func runAccount(command string, storeCfg *localcfg.Store, args []string, stdout, stderr io.Writer) int {
+	if command == "login" {
+		return managedMissing(args, stdout, stderr, "seoskill.dev 账号登录服务")
+	}
+	_ = storeCfg.SaveAccounts(nil)
+	return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{"logout": true}, nil)
+}
+
+type providerInfo struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Actions     []string `json:"actions"`
+}
+
+var providerInfos = map[string]providerInfo{
+	"dataforseo":       {"dataforseo", "关键词、SERP、竞品、外链与 AI 回答数据", []string{"keyword_metrics", "serp", "competitors", "backlinks", "ai_answers"}},
+	"ahrefs":           {"ahrefs", "外链、关键词与竞品数据", []string{"backlinks", "ranked_keywords", "competitors"}},
+	"bing":             {"bing", "Bing Webmaster 数据", []string{"traffic", "queries", "pages"}},
+	"indexmysite":      {"indexmysite", "Index My Site 付费提交", []string{"quote", "submit", "status", "approve"}},
+	"clicky":           {"clicky", "Clicky 统计", []string{"stats"}},
+	"google":           {"google", "Google Search Console / GA4", []string{"properties", "report"}},
+	"simple-analytics": {"simple-analytics", "Simple Analytics 统计", []string{"stats"}},
+}
+
+func runProviders(storeCfg *localcfg.Store, words []string, args []string, stdout, stderr io.Writer) int {
+	if len(words) < 2 {
+		return groupHelp(args, stdout, stderr, "providers", []string{
+			"list", "describe", "install", "remove", "connect", "status", "disconnect", "run", "doctor",
+		})
+	}
+	sub := words[1]
+	if info, ok := providerInfos[sub]; ok {
+		if len(words) < 3 {
+			return managedResult(args, stdout, stderr, contracts.StatusComplete, info, nil)
+		}
+		return providerAction(storeCfg, info.Name, words[2], args, stdout, stderr)
+	}
+	switch sub {
+	case "list":
+		connections, _ := storeCfg.Connections()
+		var out []map[string]any
+		for _, name := range sortedProviderNames() {
+			conn := connections["provider:"+name]
+			out = append(out, map[string]any{
+				"name": name, "installed": conn.Installed, "connected": conn.Connected,
+				"credentialRef": conn.CredentialRef != "",
+			})
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, out, nil)
+	case "describe":
+		name := positionalOr(words, 2)
+		info, ok := providerInfos[name]
+		if !ok {
+			return managedErr(args, stdout, stderr, "unknown_provider", "未知提供方", 2)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, info, nil)
+	case "install", "remove":
+		name := positionalOr(words, 2)
+		if _, ok := providerInfos[name]; !ok {
+			return managedErr(args, stdout, stderr, "unknown_provider", "未知提供方", 2)
+		}
+		connections, _ := storeCfg.Connections()
+		conn := connections["provider:"+name]
+		conn.Key, conn.Kind, conn.Provider = "provider:"+name, "provider", name
+		conn.Installed = sub == "install"
+		if !conn.Installed {
+			conn.Connected = false
+		}
+		conn.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		connections[conn.Key] = conn
+		if err := storeCfg.SaveConnections(connections); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, conn, nil)
+	case "connect", "disconnect", "status":
+		name := positionalOr(words, 2)
+		return providerAction(storeCfg, name, sub, args, stdout, stderr)
+	case "run":
+		return managedMissing(args, stdout, stderr, "提供方执行器（需要凭据与原生适配器）")
+	case "doctor":
+		connections, _ := storeCfg.Connections()
+		var issues []string
+		for _, name := range sortedProviderNames() {
+			conn := connections["provider:"+name]
+			if conn.Connected && conn.CredentialRef == "" {
+				issues = append(issues, name+" 已连接但缺少凭据引用")
+			}
+		}
+		status := contracts.StatusComplete
+		if len(issues) > 0 {
+			status = contracts.StatusPartial
+		}
+		return managedResult(args, stdout, stderr, status, map[string]any{"issues": issues}, issues)
+	default:
+		return managedErr(args, stdout, stderr, "unknown_command", "未知 providers 子命令", 2)
+	}
+}
+
+func providerAction(storeCfg *localcfg.Store, name, action string, args []string, stdout, stderr io.Writer) int {
+	if _, ok := providerInfos[name]; !ok {
+		return managedErr(args, stdout, stderr, "unknown_provider", "未知提供方: "+name, 2)
+	}
+	connections, _ := storeCfg.Connections()
+	key := "provider:" + name
+	conn := connections[key]
+	conn.Key, conn.Kind, conn.Provider = key, "provider", name
+	switch action {
+	case "connect":
+		ref, _ := flagValue(args, "--credential-ref")
+		if ref == "" {
+			return managedErr(args, stdout, stderr, "missing_argument", "connect 需要 --credential-ref（只保存引用，不保存明文）", 2)
+		}
+		conn.CredentialRef = ref
+		conn.Connected = true
+		conn.Installed = true
+		conn.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		connections[key] = conn
+		if err := storeCfg.SaveConnections(connections); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, conn, []string{"仅保存凭据引用；真实连接仍为 live_pending"})
+	case "disconnect":
+		conn.Connected = false
+		conn.CredentialRef = ""
+		conn.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		connections[key] = conn
+		if err := storeCfg.SaveConnections(connections); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, conn, nil)
+	case "status":
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, conn, nil)
+	default:
+		return managedErr(args, stdout, stderr, "unknown_command", "未知提供方动作", 2)
+	}
+}
+
+func runAnalytics(storeCfg *localcfg.Store, words []string, args []string, stdout, stderr io.Writer) int {
+	if len(words) < 2 {
+		return groupHelp(args, stdout, stderr, "analytics", []string{"clicky", "google", "simple-analytics"})
+	}
+	provider := words[1]
+	switch provider {
+	case "clicky", "simple-analytics":
+		if len(words) < 3 {
+			return groupHelp(args, stdout, stderr, "analytics "+provider, []string{"connect", "status", "report", "disconnect"})
+		}
+		return analyticsAction(storeCfg, provider, words[2], args, stdout, stderr)
+	case "google":
+		if len(words) < 3 {
+			return groupHelp(args, stdout, stderr, "analytics google", []string{"properties", "report"})
+		}
+		return managedMissing(args, stdout, stderr, "Google Analytics 连接与属性读取")
+	default:
+		return managedErr(args, stdout, stderr, "unknown_command", "未知 analytics 子命令", 2)
+	}
+}
+
+func analyticsAction(storeCfg *localcfg.Store, provider, action string, args []string, stdout, stderr io.Writer) int {
+	connections, _ := storeCfg.Connections()
+	key := "analytics:" + provider
+	conn := connections[key]
+	conn.Key, conn.Kind, conn.Provider = key, "analytics", provider
+	switch action {
+	case "connect":
+		ref, _ := flagValue(args, "--credential-ref")
+		if ref == "" {
+			return managedErr(args, stdout, stderr, "missing_argument", "connect 需要 --credential-ref", 2)
+		}
+		conn.CredentialRef = ref
+		conn.Connected = true
+		conn.Installed = true
+		if property, ok := flagValue(args, "--property"); ok {
+			conn.Property = property
+		}
+		conn.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		connections[key] = conn
+		if err := storeCfg.SaveConnections(connections); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, conn, nil)
+	case "status":
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, conn, nil)
+	case "disconnect":
+		conn.Connected = false
+		conn.CredentialRef = ""
+		connections[key] = conn
+		if err := storeCfg.SaveConnections(connections); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, conn, nil)
+	case "report":
+		return managedMissing(args, stdout, stderr, "统计提供方报告执行器")
+	default:
+		return managedErr(args, stdout, stderr, "unknown_command", "未知 analytics 动作", 2)
+	}
+}
+
+func runSites(storeCfg *localcfg.Store, args []string, stdout, stderr io.Writer) int {
+	connections, _ := storeCfg.Connections()
+	var sites []localcfg.Connection
+	for _, conn := range connections {
+		if conn.Kind == "gsc" || (conn.Kind == "analytics" && conn.Property != "") {
+			sites = append(sites, conn)
+		}
+	}
+	sort.Slice(sites, func(i, j int) bool { return sites[i].Key < sites[j].Key })
+	warnings := []string{}
+	if len(sites) == 0 {
+		warnings = append(warnings, "尚未连接 GSC/统计属性；sites 列表为空")
+	}
+	return managedResult(args, stdout, stderr, contracts.StatusComplete, sites, warnings)
+}
+
+func runSite(storeCfg *localcfg.Store, words []string, args []string, stdout, stderr io.Writer) int {
+	if len(words) < 2 {
+		return groupHelp(args, stdout, stderr, "site", []string{"new", "guide", "check"})
+	}
+	switch words[1] {
+	case "new":
+		domain := positionalOr(words, 2)
+		if err := validateDomain(domain); err != nil {
+			return managedErr(args, stdout, stderr, "invalid_input", err.Error(), 2)
+		}
+		path := filepath.Join(storeCfg.Root, "sites", domain+".json")
+		if _, err := os.Stat(path); err == nil {
+			return managedErr(args, stdout, stderr, "already_exists", "站点清单已存在", 2)
+		}
+		record := map[string]any{"domain": domain, "createdAt": time.Now().UTC().Format(time.RFC3339)}
+		data, _ := json.MarshalIndent(record, "", "  ")
+		if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, record, nil)
+	case "guide":
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{
+			"steps": []string{"配置 OAuth 与 GSC 属性", "运行 setup-check", "建立索引基线", "配置预算与站点策略"},
+		}, nil)
+	case "check":
+		domain := positionalOr(words, 2)
+		if domain == "" {
+			return managedErr(args, stdout, stderr, "missing_argument", "缺少站点域名", 2)
+		}
+		if _, err := os.Stat(filepath.Join(storeCfg.Root, "sites", domain+".json")); err != nil {
+			return managedResult(args, stdout, stderr, contracts.StatusPartial,
+				map[string]any{"domain": domain, "onDisk": false}, []string{"站点清单不存在；先运行 site new"})
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete,
+			map[string]any{"domain": domain, "onDisk": true}, nil)
+	default:
+		return managedErr(args, stdout, stderr, "unknown_command", "未知 site 子命令", 2)
+	}
+}
+
+func runMCP(storeCfg *localcfg.Store, words []string, args []string, stdout, stderr io.Writer) int {
+	if len(words) < 2 {
+		return groupHelp(args, stdout, stderr, "mcp", []string{"serve", "install"})
+	}
+	switch words[1] {
+	case "serve":
+		return managedMissing(args, stdout, stderr, "MCP 服务器的生产数据适配器")
+	case "install":
+		clients := []string{}
+		for _, name := range []string{"claude-desktop", "claude-code", "codex", "cursor"} {
+			if hasFlag(args, "--"+name) {
+				clients = append(clients, name)
+			}
+		}
+		if hasFlag(args, "--all") {
+			clients = []string{"claude-desktop", "claude-code", "codex", "cursor"}
+		}
+		settings, _ := storeCfg.Settings()
+		settings.MCP.InstalledClients = clients
+		if err := saveSettings(storeCfg, settings); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete,
+			map[string]any{"installedClients": clients, "note": "仅记录本地安装清单；客户端配置文件变更需用户单独确认"}, nil)
+	default:
+		return managedErr(args, stdout, stderr, "unknown_command", "未知 mcp 子命令", 2)
+	}
+}
+
+func runSkill(words []string, args []string, stdout, stderr io.Writer) int {
+	if len(words) < 2 {
+		return groupHelp(args, stdout, stderr, "skill", []string{"list", "path", "install", "eval"})
+	}
+	root := os.Getenv("MYGO_SEO_SKILLS_ROOT")
+	if root == "" {
+		root = filepath.Join(os.Getenv("HOME"), "project", "seo", ".agents", "skills")
+	}
+	switch words[1] {
+	case "list":
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return managedMissing(args, stdout, stderr, "本地 Skills 目录")
+		}
+		var names []string
+		for _, entry := range entries {
+			if entry.IsDir() {
+				if _, err := os.Stat(filepath.Join(root, entry.Name(), "SKILL.md")); err == nil {
+					names = append(names, entry.Name())
+				}
+			}
+		}
+		sort.Strings(names)
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{"root": root, "skills": names}, nil)
+	case "path":
+		name := positionalOr(words, 2)
+		if name == "" {
+			return managedErr(args, stdout, stderr, "missing_argument", "缺少 Skill 名", 2)
+		}
+		path := filepath.Join(root, name)
+		if _, err := os.Stat(path); err != nil {
+			return managedErr(args, stdout, stderr, "unknown_skill", "Skill 不存在", 2)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{"path": path}, nil)
+	case "eval":
+		name := positionalOr(words, 2)
+		if name == "" {
+			return managedErr(args, stdout, stderr, "missing_argument", "缺少 Skill 名", 2)
+		}
+		params, _ := flagValue(args, "--params")
+		if params == "" {
+			params = "{}"
+		}
+		registry := native.NewRegistry(native.Deps{})
+		scope := contracts.Scope{Level: contracts.ScopeSite, WorkspaceID: 1, SiteID: 1}
+		result, err := registry.Run(context.Background(), name, native.Input{Scope: scope, Params: json.RawMessage(params)})
+		if err != nil {
+			return managedErr(args, stdout, stderr, "skill_eval_failed", err.Error(), 3)
+		}
+		return writeResult(args, stdout, stderr, result)
+	case "install":
+		source, ok := flagValue(args, "--source")
+		if !ok || source == "" {
+			return managedErr(args, stdout, stderr, "missing_argument", "install 需要 --source", 2)
+		}
+		if !hasFlag(args, "--confirm") {
+			return managedErr(args, stdout, stderr, "approval_required", "安装 Skill 包需要 --confirm", 2)
+		}
+		name := filepath.Base(filepath.Clean(source))
+		dest := filepath.Join(root, name)
+		if _, err := os.Stat(dest); err == nil {
+			return managedErr(args, stdout, stderr, "already_exists", "目标 Skill 已存在", 2)
+		}
+		if err := copyDir(source, dest); err != nil {
+			return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+		}
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{"installed": dest}, nil)
+	default:
+		return managedErr(args, stdout, stderr, "unknown_command", "未知 skill 子命令", 2)
+	}
+}
+
+func runExport(words []string, args []string, stdout, stderr io.Writer) int {
+	if len(words) < 2 {
+		return groupHelp(args, stdout, stderr, "export", []string{"update-postmortem", "refresh-priorities"})
+	}
+	return managedMissing(args, stdout, stderr, "导出所需的报告数据依赖")
+}
+
+func runLint(args []string, stdout, stderr io.Writer) int {
+	text, _ := flagValue(args, "--text")
+	if text == "" {
+		if file, ok := flagValue(args, "--file"); ok {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+			}
+			text = string(data)
+		}
+	}
+	if strings.TrimSpace(text) == "" {
+		return managedErr(args, stdout, stderr, "missing_argument", "需要 --text 或 --file", 2)
+	}
+	report := native.AnalyzeAIWriting(text)
+	status := contracts.StatusComplete
+	if len(report.Hits) > 0 {
+		status = contracts.StatusPartial
+	}
+	return managedResult(args, stdout, stderr, status, report, report.Caveats)
+}
+
+func managedErr(args []string, stdout, stderr io.Writer, code, message string, exitCode int) int {
+	return writeCLIError(args, stdout, stderr, strings.ToUpper(code), message, exitCode)
+}
+
+func positionalOr(words []string, index int) string {
+	if index < len(words) {
+		return words[index]
+	}
+	return ""
+}
+
+func sortedProviderNames() []string {
+	names := make([]string, 0, len(providerInfos))
+	for name := range providerInfos {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func validateDomain(domain string) error {
+	domain = strings.TrimSpace(domain)
+	if domain == "" || strings.ContainsAny(domain, "/\\ ") || !strings.Contains(domain, ".") {
+		return fmt.Errorf("域名非法: %q", domain)
+	}
+	return nil
+}
+
+func copyDir(source, dest string) error {
+	return filepath.WalkDir(source, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dest, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("不允许安装符号链接: %s", path)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+}
