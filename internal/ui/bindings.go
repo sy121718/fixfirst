@@ -117,6 +117,17 @@ type SettingsSource interface {
 	LoadSettings(ctx context.Context) (Settings, LoadStatus, error)
 }
 
+// LoginSession 是一次已启动的浏览器授权会话。
+type LoginSession interface {
+	AuthURLText() string
+	Wait(ctx context.Context) error
+}
+
+// AuthLoginSource 启动本机回调 OAuth 登录；桌面设置页通过它登录 Google。
+type AuthLoginSource interface {
+	BeginLogin(ctx context.Context) (LoginSession, error)
+}
+
 // AuditSource 提供操作审计记录。
 type AuditSource interface {
 	ListAudit(ctx context.Context, scope contracts.Scope) ([]AuditEntry, LoadStatus, error)

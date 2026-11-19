@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -33,6 +34,15 @@ type Deps struct {
 	Knowledge KnowledgeSource
 	Settings  SettingsSource
 	Audit     AuditSource
+	AuthLogin AuthLoginSource
+}
+
+// AuthState 是桌面登录状态快照。
+type AuthState struct {
+	Status string
+	URL    string
+	Err    string
+	Busy   bool
 }
 
 // ViewState 是操作面的只读状态快照，供测试与渲染读取。
@@ -73,6 +83,12 @@ type Shell struct {
 	selectedApproval string
 	showDiff         bool
 	taskPage         int
+
+	authMu     sync.Mutex
+	authStatus string
+	authURL    string
+	authErr    string
+	authBusy   bool
 }
 
 // 侧栏分区 ID，与 docs/01 §7 的桌面信息架构一致。
@@ -444,4 +460,21 @@ func (s *Shell) renderHeader(c *ui.Context, t *ui.Theme) {
 			ui.Text(c, "错误："+s.errText).TextColor(t.Danger)
 		}
 	})
+}
+
+// SetAuthState 记录登录状态；异步登录完成时由 goroutine 调用。
+func (s *Shell) SetAuthState(status, url, errText string, busy bool) {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	s.authStatus = status
+	s.authURL = url
+	s.authErr = errText
+	s.authBusy = busy
+}
+
+// AuthState 返回当前登录状态。
+func (s *Shell) AuthStateView() AuthState {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	return AuthState{Status: s.authStatus, URL: s.authURL, Err: s.authErr, Busy: s.authBusy}
 }

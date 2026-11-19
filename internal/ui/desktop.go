@@ -29,6 +29,9 @@ func NewDesktopShell(opts DesktopOptions) *Shell {
 	if dep.Reports == nil && opts.Dispatcher != nil {
 		dep.Reports = DispatcherRunner{Dispatcher: opts.Dispatcher}
 	}
+	if dep.AuthLogin == nil {
+		dep.AuthLogin = LocalOAuthLogin{}
+	}
 	return NewShell(dep)
 }
 

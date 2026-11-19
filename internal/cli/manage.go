@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	neturl "net/url"
 	"os"
@@ -1312,89 +1311,23 @@ func oauthLogin(storeCfg *localcfg.Store, settings localcfg.Settings, args []str
 	if err != nil {
 		return managedMissing(args, stdout, stderr, "OAuth 客户端配置: "+err.Error())
 	}
-	verifier, err := oauth.GenerateVerifier()
-	if err != nil {
-		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
-	}
-	stateBytes := make([]byte, 16)
-	_, _ = rand.Read(stateBytes)
-	state := hex.EncodeToString(stateBytes)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
-	}
-	redirectURI := "http://" + listener.Addr().String() + "/oauth/callback"
-	codeCh := make(chan string, 1)
-	errCh := make(chan error, 1)
-	mux := http.NewServeMux()
-	mux.HandleFunc("/oauth/callback", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("state") != state {
-			http.Error(w, "state 不匹配", http.StatusBadRequest)
-			select {
-			case errCh <- fmt.Errorf("OAuth state 不匹配"):
-			default:
-			}
-			return
-		}
-		if message := r.URL.Query().Get("error"); message != "" {
-			http.Error(w, "授权失败", http.StatusBadRequest)
-			select {
-			case errCh <- fmt.Errorf("OAuth 授权失败: %s", message):
-			default:
-			}
-			return
-		}
-		code := r.URL.Query().Get("code")
-		if code == "" {
-			http.Error(w, "缺少授权码", http.StatusBadRequest)
-			select {
-			case errCh <- fmt.Errorf("OAuth 回调缺少授权码"):
-			default:
-			}
-			return
-		}
-		_, _ = w.Write([]byte("授权完成，可以关闭此窗口并回到终端。"))
-		codeCh <- code
-	})
-	server := &http.Server{Handler: mux}
-	go func() { _ = server.Serve(listener) }()
-	defer server.Close()
-
-	authURL := cfg.AuthCodeURL(redirectURI, state, verifier)
-	fmt.Fprintf(stdout, "在浏览器打开以下地址完成授权：\n%s\n", authURL)
-	var code string
-	select {
-	case code = <-codeCh:
-	case err := <-errCh:
-		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
-	case <-time.After(10 * time.Minute):
-		return managedErr(args, stdout, stderr, "oauth_timeout", "等待 OAuth 回调超时", 3)
-	}
-	token, err := cfg.Exchange(context.Background(), &http.Client{Timeout: 30 * time.Second}, code, redirectURI, verifier)
-	if err != nil {
-		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
-	}
 	email, _ := flagValue(args, "--email")
-	tokens := localcfg.Tokens{
-		AccessToken: token.AccessToken, RefreshToken: token.RefreshToken,
-		TokenType: token.TokenType, Scope: token.Scope,
-		Email: email, ClientID: cfg.ClientID, TokenURL: cfg.TokenURL,
+	service := &oauth.LoginService{
+		Store: storeCfg, Config: cfg,
+		Options: oauth.LoginOptions{Email: email, OpenBrowser: oauth.OpenBrowser},
 	}
-	if !token.Expiry.IsZero() {
-		tokens.Expiry = token.Expiry.UTC().Format(time.RFC3339)
+	session, err := service.Begin()
+	if err != nil {
+		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
 	}
-	if err := storeCfg.SaveTokens(tokens); err != nil {
-		return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
-	}
-	if email != "" {
-		accounts, _ := storeCfg.Accounts()
-		accounts = append(accounts, localcfg.Account{Email: email, AddedAt: time.Now().UTC().Format(time.RFC3339), Default: true})
-		_ = storeCfg.SaveAccounts(accounts)
-		settings.DefaultAccount = email
-		_ = saveSettings(storeCfg, settings)
+	defer session.Close()
+	fmt.Fprintf(stdout, "已启动本机回调并尝试打开浏览器。如未自动打开，请访问：\n%s\n", session.AuthURLText())
+	tokens, err := session.Wait(context.Background())
+	if err != nil {
+		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
 	}
 	return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{
-		"authorized": true, "email": email, "scope": token.Scope,
+		"authorized": true, "email": tokens.Email, "scope": tokens.Scope,
 		"expiry": tokens.Expiry, "tokenStorage": "local-config-0600",
 	}, nil)
 }

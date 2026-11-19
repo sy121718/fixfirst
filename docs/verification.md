@@ -40,7 +40,7 @@
 
 脱敏证据见 [live-evidence.json](reference/live-evidence.json)：
 
-- Google OAuth loopback+PKCE 登录成功（songyang121718@gmail.com）
+- Google OAuth loopback+PKCE 登录成功（songyang121718@gmail.com）；CLI 默认自动启动本机回调并打开浏览器，桌面设置页提供“登录 Google”入口
 - GSC 属性 14 个、GA4 属性 17 个
 - `report.quick-wins` 真实运行返回 10 条（updvape.com，28 天）
 - `report.ai-referrals` 真实 GA4 运行完成（该窗口 0 条）

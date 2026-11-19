@@ -57,6 +57,10 @@ Google OAuth 登录（loopback + PKCE，令牌保存在本地 0600 文件）：
 export GOOGLE_CLIENT_SECRET="..."
 ./seoapp auth setup-client --client-id "<client-id>" --credential-ref env:GOOGLE_CLIENT_SECRET
 ./seoapp auth login --email you@example.com
+# 默认自动启动本机 loopback 回调并打开浏览器；授权完成后自动保存令牌
+# 无图形环境或浏览器无法打开时，可用两步式回退：
+#   ./seoapp auth login --start
+#   ./seoapp auth login --callback '<浏览器地址栏完整回调 URL>'
 # 之后可只设置属性名，不再手动导出 access token
 export SEO_GSC_PROPERTY="sc-domain:example.com"
 export SEO_GA4_PROPERTY="properties/123"

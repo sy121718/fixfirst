@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -145,5 +146,59 @@ func TestOAuthResolveSecret(t *testing.T) {
 	}
 	if _, err := oauth.ResolveSecret("raw-secret"); err == nil {
 		t.Fatalf("明文字面量凭据必须被拒绝")
+	}
+}
+
+func TestOAuthAutoCallback(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MYGO_SEO_HOME", home)
+	storeCfg, err := localcfg.Open()
+	if err != nil {
+		t.Fatalf("打开本地配置失败: %v", err)
+	}
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"access_token":"auto-access","refresh_token":"auto-refresh","expires_in":3600,"token_type":"Bearer","scope":"s"}`)
+	}))
+	defer tokenServer.Close()
+	var opened string
+	service := &oauth.LoginService{
+		Store:  storeCfg,
+		Config: oauth.Config{ClientID: "client", ClientSecret: "secret", AuthURL: "https://auth.example", TokenURL: tokenServer.URL},
+		Options: oauth.LoginOptions{
+			Email: "auto@example.com", Timeout: 5 * time.Second,
+			OpenBrowser: func(url string) error { opened = url; return nil },
+		},
+	}
+	session, err := service.Begin()
+	if err != nil {
+		t.Fatalf("启动自动回调登录失败: %v", err)
+	}
+	defer session.Close()
+	if opened == "" || !strings.Contains(opened, "client_id=client") {
+		t.Fatalf("未自动打开授权 URL: %q", opened)
+	}
+	parsed, err := url.Parse(session.AuthURLText())
+	if err != nil {
+		t.Fatalf("授权 URL 非法: %v", err)
+	}
+	state := parsed.Query().Get("state")
+	go func() {
+		response, err := http.Get(session.RedirectURL() + "?code=auto-code&state=" + url.QueryEscape(state))
+		if err == nil {
+			response.Body.Close()
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tokens, err := session.Wait(ctx)
+	if err != nil {
+		t.Fatalf("自动回调登录失败: %v", err)
+	}
+	if tokens.AccessToken != "auto-access" || tokens.RefreshToken != "auto-refresh" {
+		t.Fatalf("令牌不符: %+v", tokens)
+	}
+	saved, _ := storeCfg.LoadTokens()
+	if saved.AccessToken != "auto-access" || saved.Email != "auto@example.com" {
+		t.Fatalf("令牌未保存: %+v", saved)
 	}
 }

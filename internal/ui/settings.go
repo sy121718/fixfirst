@@ -200,6 +200,37 @@ func renderSettingsCenter(c *ui.Context, s *Shell) {
 		}
 	}
 
+	if s.dep.AuthLogin != nil {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			if ui.PrimaryButton(c, "登录 Google").Clicked() {
+				session, err := s.dep.AuthLogin.BeginLogin(context.Background())
+				if err != nil {
+					s.SetAuthState("登录启动失败", "", err.Error(), false)
+				} else {
+					s.SetAuthState("等待浏览器授权…", session.AuthURLText(), "", true)
+					go func() {
+						if err := session.Wait(context.Background()); err != nil {
+							s.SetAuthState("登录失败", "", err.Error(), false)
+						} else {
+							s.SetAuthState("已登录；切换页面后刷新设置", "", "", false)
+						}
+					}()
+				}
+			}
+			state := s.AuthStateView()
+			if state.Busy {
+				renderStatus(c, t, StatusLoading, state.Status)
+			} else if state.Err != "" {
+				renderStatus(c, t, StatusError, "登录失败："+state.Err)
+			} else if state.Status != "" {
+				renderStatus(c, t, StatusReady, state.Status)
+			}
+		})
+		if state := s.AuthStateView(); state.Busy && state.URL != "" {
+			ui.Text(c, "授权地址："+state.URL).TextColor(t.TextMuted)
+		}
+	}
+
 	ui.Text(c, "操作审计").FontSize(13).Bold()
 	if s.currentSite == nil {
 		renderStatus(c, t, StatusDependencyMissing, "先选择站点")
