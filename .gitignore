@@ -4,3 +4,7 @@ config.local.json.*
 .env
 .env.*
 !.env.example
+
+# Local build outputs
+/desktop
+/seoapp
