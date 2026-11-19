@@ -130,7 +130,19 @@ func migrate(db *sql.DB) error {
 			deleted_at INTEGER NOT NULL DEFAULT 0
 		)`,
 		`CREATE INDEX IF NOT EXISTS knowledge_documents_site ON knowledge_documents(site_key, deleted_at)`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS knowledge_documents_source ON knowledge_documents(site_key, source) WHERE source <> '' AND deleted_at=0`,
+		`CREATE TABLE IF NOT EXISTS knowledge_bases (
+			id TEXT PRIMARY KEY,
+			site_key TEXT NOT NULL,
+			name TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			created_at INTEGER NOT NULL,
+			deleted_at INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE INDEX IF NOT EXISTS knowledge_bases_site ON knowledge_bases(site_key, deleted_at)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS knowledge_bases_site_name ON knowledge_bases(site_key, name) WHERE deleted_at=0`,
+		// source 唯一性已由 docbase 按知识库（site_key, kb_id, source）建立；
+		// 这里仅保留普通索引，避免跨知识库同名 source 时重建唯一索引失败。
+		`CREATE INDEX IF NOT EXISTS knowledge_documents_source ON knowledge_documents(site_key, source) WHERE source <> '' AND deleted_at=0`,
 		`CREATE TABLE IF NOT EXISTS knowledge_versions (
 			id TEXT PRIMARY KEY,
 			document_id TEXT NOT NULL,
@@ -152,6 +164,15 @@ func migrate(db *sql.DB) error {
 			vector_space TEXT
 		)`,
 		`CREATE INDEX IF NOT EXISTS knowledge_chunks_version ON knowledge_chunks(version_id, chunk_no)`,
+		`CREATE TABLE IF NOT EXISTS knowledge_embeddings (
+			chunk_id TEXT NOT NULL,
+			space TEXT NOT NULL,
+			dim INTEGER NOT NULL,
+			vector BLOB NOT NULL,
+			created_at INTEGER NOT NULL,
+			PRIMARY KEY(chunk_id, space)
+		)`,
+		`CREATE INDEX IF NOT EXISTS knowledge_embeddings_space ON knowledge_embeddings(space)`,
 		`CREATE TABLE IF NOT EXISTS knowledge_runs (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			site_key TEXT NOT NULL,
@@ -164,7 +185,8 @@ func migrate(db *sql.DB) error {
 			chunk_id TEXT NOT NULL,
 			score REAL NOT NULL,
 			keyword_score REAL NOT NULL,
-			vector_score REAL NOT NULL
+			vector_score REAL NOT NULL,
+			semantic_score REAL NOT NULL DEFAULT 0
 		)`,
 		`CREATE INDEX IF NOT EXISTS knowledge_hits_run ON knowledge_hits(run_id)`,
 	}

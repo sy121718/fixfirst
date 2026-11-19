@@ -10,9 +10,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/dashboard"
+	"mygo-seo/internal/docbase"
 	"mygo-seo/internal/memory"
 	"mygo-seo/internal/notify"
 	"mygo-seo/internal/reports"
@@ -169,22 +171,48 @@ type Shell struct {
 	memoryNotice       string
 	memoryComposerOpen bool
 
-	knowledgeTab    int
-	docQuery        string
-	docCategory     string
-	docNewCategory  string
-	docTags         string
-	docDir          string
-	docTitle        string
-	docSourceURL    string
-	docBody         string
-	docNotice       string
-	docComposerOpen bool
+	knowledgeTab     int
+	docKB            string
+	docKBCreateOpen  bool
+	docKBName        string
+	docKBDescription string
+	docKBNotice      string
+	docWikiID        string
+	docQuery         string
+	docCategory      string
+	docNewCategory   string
+	docTags          string
+	docDir           string
+	docTitle         string
+	docSourceURL     string
+	docBody          string
+	docNotice        string
+	docComposerOpen  bool
+
+	docQuestion     string
+	docJobMu        sync.Mutex
+	docAnswer       *docbase.Answer
+	docAnswerErr    string
+	docAsking       bool
+	docAnswerToken  int
+	docRebuilding   bool
+	docRebuildNote  string
+	docRebuildToken int
 
 	notifyLoaded    bool
 	notifyConfig    notify.Config
 	notifyEmailPort string
 	notifyNotice    string
+
+	aiLoaded     bool
+	aiConfig     aicfg.Config
+	aiBackend    int
+	aiTimeout    string
+	aiNotice     string
+	aiTestMu     sync.Mutex
+	aiTesting    bool
+	aiTestNotice string
+	aiTestToken  int
 
 	rankPhrase      string
 	rankCountry     int

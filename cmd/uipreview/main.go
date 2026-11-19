@@ -104,14 +104,24 @@ func (memoryFake) SyncTasks([]automation.Task) (int, error)           { return 0
 type docFake struct{}
 
 func (docFake) DefaultDirectory() string { return "~/.config/mygo-seo/knowledge" }
-func (docFake) List(_, _ string) ([]docbase.Document, error) {
+func (docFake) ListKnowledgeBases(context.Context, string) ([]docbase.KnowledgeBase, error) {
+	return []docbase.KnowledgeBase{
+		{ID: "kb-default-demo", Name: "默认知识库"},
+		{ID: "kb-brand-demo", Name: "品牌资料", Description: "品牌术语与规范"},
+	}, nil
+}
+func (docFake) CreateKnowledgeBase(_ context.Context, siteKey, name, description string) (docbase.KnowledgeBase, error) {
+	return docbase.KnowledgeBase{ID: "kb-new-demo", SiteKey: siteKey, Name: name, Description: description}, nil
+}
+func (docFake) DeleteKnowledgeBase(context.Context, string, string) error { return nil }
+func (docFake) List(_ context.Context, _, _, _ string) ([]docbase.Document, error) {
 	now := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
 	return []docbase.Document{
 		{ID: "doc-1", Title: "品牌词规范", Source: "knowledge/brand.md", Category: "brand", Tags: []string{"品牌", "术语"}, VersionNo: 2, Chunks: 3, UpdatedAt: now, CreatedAt: now.Add(-24 * time.Hour)},
 		{ID: "doc-2", Title: "演示站点内容规范", Source: "knowledge/content.md", Category: "content", Tags: []string{"内链", "标题"}, VersionNo: 1, Chunks: 5, UpdatedAt: now.Add(-2 * time.Hour), CreatedAt: now.Add(-48 * time.Hour)},
 	}, nil
 }
-func (docFake) CountByCategory(string) ([]docbase.CategoryCount, error) {
+func (docFake) CountByCategory(context.Context, string, string) ([]docbase.CategoryCount, error) {
 	var out []docbase.CategoryCount
 	for _, category := range docbase.Categories() {
 		count := 0
@@ -122,7 +132,7 @@ func (docFake) CountByCategory(string) ([]docbase.CategoryCount, error) {
 	}
 	return out, nil
 }
-func (docFake) Search(_ context.Context, _, _, _ string, _ int) ([]docbase.Hit, error) {
+func (docFake) Search(_ context.Context, _, _, _, _ string, _ int) ([]docbase.Hit, error) {
 	return []docbase.Hit{{
 		DocumentID: "doc-1", Title: "品牌词规范", Source: "knowledge/brand.md", Category: "brand",
 		Citation: docbase.Citation{DocumentID: "doc-1", VersionID: "ver-1", VersionNo: 2, ChunkID: "chunk-1", ChunkNo: 1, Start: 120, End: 460},
@@ -130,13 +140,39 @@ func (docFake) Search(_ context.Context, _, _, _ string, _ int) ([]docbase.Hit, 
 		Score:    8,
 	}}, nil
 }
-func (docFake) ImportDirectory(context.Context, string, string, string) (docbase.ImportResult, error) {
+func (docFake) ImportDirectory(context.Context, string, string, string, string) (docbase.ImportResult, error) {
 	return docbase.ImportResult{Imported: 1}, nil
 }
 func (docFake) Add(context.Context, string, docbase.DocumentInput) (docbase.Document, error) {
 	return docbase.Document{ID: "doc-new", Title: "新文档", VersionNo: 1, Chunks: 1}, nil
 }
 func (docFake) Delete(context.Context, string) error { return nil }
+func (docFake) Ask(_ context.Context, _, _, _ string, _ int) (docbase.Answer, error) {
+	return docbase.Answer{
+		Text: "根据《品牌词规范》，品牌词应使用统一写法，并在标题中优先出现完整品牌名 [1]。",
+		Hits: []docbase.Hit{{
+			DocumentID: "doc-1", Title: "品牌词规范", Source: "knowledge/brand.md",
+			Citation:  docbase.Citation{DocumentID: "doc-1", VersionNo: 2, ChunkNo: 1, Start: 120, End: 300},
+			ChunkText: "品牌词必须使用统一写法，标题中优先出现完整品牌名。",
+		}},
+	}, nil
+}
+func (docFake) RebuildVectors(context.Context, string, string) (docbase.RebuildResult, error) {
+	return docbase.RebuildResult{Documents: 2, Chunks: 8, Space: "demo:test"}, nil
+}
+func (docFake) Wiki(context.Context, string, string) (docbase.WikiGraph, error) {
+	return docbase.WikiGraph{Nodes: []docbase.WikiNode{
+		{DocumentID: "doc-1", Title: "品牌词规范", Source: "knowledge/brand.md", Category: "brand",
+			Tags: []string{"品牌", "术语"}, Summary: "品牌词必须使用统一写法，标题中优先出现完整品牌名。",
+			Terms:   []string{"品牌", "标题"},
+			Related: []docbase.WikiLink{{DocumentID: "doc-2", Title: "演示站点内容规范", Shared: []string{"标题", "品牌"}, Score: 0.42}}},
+		{DocumentID: "doc-2", Title: "演示站点内容规范", Source: "knowledge/content.md", Category: "content",
+			Tags: []string{"内链", "标题"}, Summary: "内容规范覆盖标题、内链与页面结构。",
+			Terms:   []string{"标题", "内链"},
+			Related: []docbase.WikiLink{{DocumentID: "doc-1", Title: "品牌词规范", Shared: []string{"标题", "品牌"}, Score: 0.42}}},
+	}}, nil
+}
+func (docFake) ReloadAI() error { return nil }
 
 type rankFake struct{}
 
@@ -396,6 +432,8 @@ func main() {
 	shot("preview-tools", shell.Render)
 	shell.NavTo(appui.PanelKnowledge)
 	shot("preview-knowledge", shell.Render)
+	shotClick("preview-knowledge-qa", shell.Render, "知识问答")
+	shotClick("preview-knowledge-wiki", shell.Render, "知识 Wiki")
 	shell.NavTo(appui.PanelSkills)
 	shot("preview-skills", shell.Render)
 	shotSize("preview-skills-wide", shell.Render, 1800, 1200)
@@ -406,6 +444,7 @@ func main() {
 	shot("preview-settings", shell.Render)
 	shotClick("preview-settings-account", shell.Render, "账号与授权")
 	shotClick("preview-settings-sources", shell.Render, "数据源")
+	shotClick("preview-settings-ai", shell.Render, "AI 与向量")
 	shotClick("preview-settings-data", shell.Render, "数据与存储")
 	shotClick("preview-settings-notify", shell.Render, "通知")
 	shotSize("preview-settings-compact", shell.Render, 760, 1000)

@@ -11,6 +11,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"mygo-seo/internal/ai"
+	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/automation"
 )
 
@@ -200,6 +202,7 @@ var settingsTabs = []struct{ ID, Label string }{
 	{"general", "常规"},
 	{"account", "账号与授权"},
 	{"sources", "数据源"},
+	{"ai", "AI 与向量"},
 	{"automation", "自动化"},
 	{"notify", "通知"},
 	{"data", "数据与存储"},
@@ -255,6 +258,8 @@ func renderSettingsSection(c *ui.Context, s *Shell, t *ui.Theme, settings Settin
 		renderSettingsAccount(c, s, t, settings)
 	case "sources":
 		renderSettingsSources(c, s, t, settings)
+	case "ai":
+		renderSettingsAI(c, s, t)
 	case "automation":
 		renderSettingsAutomation(c, s, t, settings)
 	case "notify":
@@ -295,6 +300,8 @@ func settingsTabIcon(id string) *ui.SVG {
 		return iconApprovals
 	case "sources":
 		return iconGlobe
+	case "ai":
+		return iconKnowledge
 	case "automation":
 		return iconTasks
 	case "notify":
@@ -520,6 +527,224 @@ func renderSettingsSources(c *ui.Context, s *Shell, t *ui.Theme, settings Settin
 	})
 }
 
+// renderSettingsAI 绘制知识库使用的 embedding、rerank 与对话提供方配置。
+func renderSettingsAI(c *ui.Context, s *Shell, t *ui.Theme) {
+	if !s.aiLoaded {
+		cfg, err := aicfg.Load()
+		if err != nil {
+			s.aiNotice = "读取 AI 配置失败：" + err.Error()
+		} else {
+			s.aiConfig = cfg
+			if cfg.Backend == string(ai.BackendOllama) {
+				s.aiBackend = 1
+			}
+			s.aiTimeout = fmt.Sprint(cfg.TimeoutSeconds)
+		}
+		s.aiLoaded = true
+	}
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "AI 提供方", "用于文档向量、rerank 与知识库问答")
+		ui.Segmented(c, &s.aiBackend, "OpenAI 兼容", "本地 Ollama").Label("AI 后端")
+		ui.Text(c, "OpenAI 兼容后端支持 OpenAI、Azure 兼容网关与其他兼容 /v1 接口；Ollama 只访问本机服务。").
+			FontSize(11).TextColor(t.TextMuted)
+	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "连接", "")
+		placeholder := "https://api.openai.com/v1"
+		if s.aiBackend == 1 {
+			placeholder = "http://127.0.0.1:11434"
+		}
+		ui.TextInput(c, &s.aiConfig.BaseURL).Placeholder(placeholder).Label("API Base URL")
+		ui.TextInput(c, &s.aiConfig.APIKey).Placeholder("sk-…").Label("API Key").Password()
+	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "模型", "留空表示不启用对应能力")
+		ui.Grid(c).Columns(gridColumns(c, 2)).GapX(24).GapY(10).Children(func() {
+			ui.TextInput(c, &s.aiConfig.EmbeddingModel).Placeholder("text-embedding-3-small").
+				Label("Embedding 模型")
+			ui.TextInput(c, &s.aiConfig.ChatModel).Placeholder("gpt-4o-mini").
+				Label("对话模型")
+			ui.TextInput(c, &s.aiTimeout).Placeholder("30").Label("请求超时（秒）")
+		})
+	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "Rerank（可选）", "召回后二次排序，失败时回退本地打分")
+		ui.TextInput(c, &s.aiConfig.RerankURL).Placeholder("https://api.example.com/v1/rerank").
+			Label("Rerank URL")
+		ui.TextInput(c, &s.aiConfig.RerankModel).Placeholder("bge-reranker-v2-m3").
+			Label("Rerank 模型")
+	})
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "当前能力", "")
+		cfg := s.aiConfig.Normalized()
+		if cfg.EmbeddingReady() {
+			metaRow(c, t, "向量", cfg.Backend+" · "+cfg.EmbeddingModel, t.Success)
+		} else {
+			metaRow(c, t, "向量", "未配置，知识库回退到本地特征向量", t.Warning)
+		}
+		if cfg.ChatReady() {
+			metaRow(c, t, "问答", cfg.Backend+" · "+cfg.ChatModel, t.Success)
+		} else {
+			metaRow(c, t, "问答", "未配置，只提供检索与引用", t.TextMuted)
+		}
+		if cfg.RerankReady() {
+			metaRow(c, t, "Rerank", cfg.RerankURL, t.Success)
+		} else {
+			metaRow(c, t, "Rerank", "未配置，使用本地混合打分", t.TextMuted)
+		}
+		ui.Text(c, "AI 配置只保存在本机 ai-config.json（0600）；API Key 不写入日志、任务证据或对话。").
+			FontSize(11).TextColor(t.TextMuted)
+		ui.Text(c, "启用后，文档分块（embedding）、问题与引用资料（问答）会发送到所配置的服务；Ollama 默认只访问本机。").
+			FontSize(11).TextColor(t.Warning)
+		ui.Text(c, "切换 embedding 模型后需重建文档向量，否则旧向量按空间隔离、不参与语义召回。").
+			FontSize(11).TextColor(t.TextMuted)
+	})
+	testing, testNotice := s.aiTestSnapshot()
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+		if ui.PrimaryButton(c, "保存 AI 配置").Clicked() {
+			cfg, err := s.saveAIConfig()
+			if err != nil {
+				s.aiNotice = "保存失败：" + err.Error()
+			} else {
+				s.aiConfig = cfg
+				if err := s.applyAIConfig(); err != nil {
+					s.aiNotice = "配置已保存，但应用到知识库失败：" + err.Error()
+				} else {
+					s.aiNotice = "AI 配置已保存（0600）"
+				}
+			}
+		}
+		if ui.Button(c, "测试连接").Disabled(testing).Clicked() {
+			cfg, err := s.saveAIConfig()
+			if err != nil {
+				s.aiNotice = "配置不正确：" + err.Error()
+			} else {
+				s.aiConfig = cfg
+				if err := s.applyAIConfig(); err != nil {
+					s.aiNotice = "配置已保存，但应用到知识库失败：" + err.Error()
+				} else {
+					s.startAITest(c, cfg)
+				}
+			}
+		}
+		if testing {
+			ui.Text(c, "正在测试…").FontSize(11).TextColor(t.TextMuted)
+		}
+	})
+	if s.aiNotice != "" {
+		ui.Text(c, s.aiNotice).FontSize(11).TextColor(t.TextMuted)
+	}
+	if testNotice != "" {
+		ui.Text(c, testNotice).FontSize(11).TextColor(t.TextMuted)
+	}
+}
+
+// aiTestSnapshot 读取 AI 连接测试状态。
+func (s *Shell) aiTestSnapshot() (bool, string) {
+	s.aiTestMu.Lock()
+	defer s.aiTestMu.Unlock()
+	return s.aiTesting, s.aiTestNotice
+}
+
+// startAITest 在后台测试 AI 连接，避免网络请求阻塞界面。
+func (s *Shell) startAITest(c *ui.Context, cfg aicfg.Config) {
+	s.aiTestMu.Lock()
+	if s.aiTesting {
+		s.aiTestMu.Unlock()
+		return
+	}
+	s.aiTestToken++
+	token := s.aiTestToken
+	s.aiTesting = true
+	s.aiTestNotice = ""
+	s.aiTestMu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		notice := testAIConfig(ctx, cfg)
+		s.aiTestMu.Lock()
+		if token == s.aiTestToken {
+			s.aiTesting = false
+			s.aiTestNotice = notice
+		}
+		s.aiTestMu.Unlock()
+		c.Invalidate()
+	}()
+}
+
+// saveAIConfig 规范化并保存 AI 配置。
+func (s *Shell) saveAIConfig() (aicfg.Config, error) {
+	cfg := s.aiConfig
+	if s.aiBackend == 1 {
+		cfg.Backend = string(ai.BackendOllama)
+	} else {
+		cfg.Backend = string(ai.BackendOpenAI)
+	}
+	seconds, err := strconv.Atoi(strings.TrimSpace(s.aiTimeout))
+	if err != nil || seconds <= 0 {
+		seconds = int(ai.DefaultTimeout / time.Second)
+	}
+	cfg.TimeoutSeconds = seconds
+	cfg = cfg.Normalized()
+	if _, err := ai.New(cfg.ClientConfig()); err != nil {
+		return cfg, err
+	}
+	if err := aicfg.Save(cfg); err != nil {
+		return cfg, err
+	}
+	s.aiTimeout = fmt.Sprint(cfg.TimeoutSeconds)
+	return cfg, nil
+}
+
+// applyAIConfig 把已保存的配置应用到打开中的知识库。
+func (s *Shell) applyAIConfig() error {
+	if s.dep.Documents == nil {
+		return nil
+	}
+	return s.dep.Documents.ReloadAI()
+}
+
+// testAIConfig 依次测试配置的向量、对话与 rerank 能力。
+func testAIConfig(ctx context.Context, cfg aicfg.Config) string {
+	client, err := ai.New(cfg.ClientConfig())
+	if err != nil {
+		return "测试失败：" + err.Error()
+	}
+	if !cfg.EmbeddingReady() && !cfg.ChatReady() && !cfg.RerankReady() {
+		return "请先填写 embedding 模型、对话模型或 rerank URL"
+	}
+	var notes []string
+	if cfg.EmbeddingReady() {
+		vectors, space, err := client.Embed(ctx, []string{"连接测试"})
+		if err != nil {
+			notes = append(notes, "向量失败："+err.Error())
+		} else {
+			dim := 0
+			if len(vectors) > 0 {
+				dim = len(vectors[0])
+			}
+			notes = append(notes, fmt.Sprintf("向量可用（%s，%d 维）", space, dim))
+		}
+	}
+	if cfg.ChatReady() {
+		_, err := client.Chat(ctx, "你是连接测试助手，只回复 OK。", "连接测试")
+		if err != nil {
+			notes = append(notes, "对话失败："+err.Error())
+		} else {
+			notes = append(notes, "对话可用")
+		}
+	}
+	if cfg.RerankReady() {
+		_, err := client.Rerank(ctx, "连接测试", []string{"测试文档"})
+		if err != nil {
+			notes = append(notes, "Rerank 失败："+err.Error())
+		} else {
+			notes = append(notes, "Rerank 可用")
+		}
+	}
+	return strings.Join(notes, "；")
+}
+
 // renderSettingsAutomation 绘制自动化执行器状态。
 func renderSettingsAutomation(c *ui.Context, s *Shell, t *ui.Theme, settings Settings) {
 	running, complete, failed := 0, 0, 0
@@ -592,6 +817,7 @@ func renderSettingsData(c *ui.Context, s *Shell, t *ui.Theme, settings Settings)
 		metaRow(c, t, "SQLite", "mygo-seo.db（任务、计划、记忆、文档、排名）", ui.Color{})
 		metaRow(c, t, "偏好", "workspace-prefs.json", ui.Color{})
 		metaRow(c, t, "通知", "notifications.json（0600）", ui.Color{})
+		metaRow(c, t, "AI 配置", "ai-config.json（0600）", ui.Color{})
 		metaRow(c, t, "GA4 绑定", "ga4-bindings.json", ui.Color{})
 		metaRow(c, t, "令牌", "tokens.json（0600，不包含 OAuth secret）", ui.Color{})
 		ui.Text(c, "旧版 automation-tasks.json / memory.json / rank-tracking.json 会在首次启动时自动导入，原文件保留。").

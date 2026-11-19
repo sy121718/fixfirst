@@ -5,6 +5,8 @@ import (
 	"os"
 	"sync"
 
+	"mygo-seo/internal/ai"
+	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/docbase"
 	"mygo-seo/internal/localcfg"
 	"mygo-seo/internal/localdb"
@@ -13,12 +15,19 @@ import (
 // DocumentSource 提供本地文档知识库。
 type DocumentSource interface {
 	DefaultDirectory() string
-	List(siteKey, category string) ([]docbase.Document, error)
-	CountByCategory(siteKey string) ([]docbase.CategoryCount, error)
-	Search(ctx context.Context, siteKey, query, category string, limit int) ([]docbase.Hit, error)
-	ImportDirectory(ctx context.Context, siteKey, dir, category string) (docbase.ImportResult, error)
+	ListKnowledgeBases(ctx context.Context, siteKey string) ([]docbase.KnowledgeBase, error)
+	CreateKnowledgeBase(ctx context.Context, siteKey, name, description string) (docbase.KnowledgeBase, error)
+	DeleteKnowledgeBase(ctx context.Context, siteKey, id string) error
+	List(ctx context.Context, siteKey, kbID, category string) ([]docbase.Document, error)
+	CountByCategory(ctx context.Context, siteKey, kbID string) ([]docbase.CategoryCount, error)
+	Search(ctx context.Context, siteKey, kbID, query, category string, limit int) ([]docbase.Hit, error)
+	ImportDirectory(ctx context.Context, siteKey, kbID, dir, category string) (docbase.ImportResult, error)
 	Add(ctx context.Context, siteKey string, input docbase.DocumentInput) (docbase.Document, error)
 	Delete(ctx context.Context, id string) error
+	Ask(ctx context.Context, siteKey, kbID, question string, limit int) (docbase.Answer, error)
+	RebuildVectors(ctx context.Context, siteKey, kbID string) (docbase.RebuildResult, error)
+	Wiki(ctx context.Context, siteKey, kbID string) (docbase.WikiGraph, error)
+	ReloadAI() error
 }
 
 // LiveDocuments 使用 SQLite 文档知识库。
@@ -50,8 +59,27 @@ func (l *LiveDocuments) storeOrError() (*docbase.Store, error) {
 		l.err = err
 		return nil, err
 	}
+	if provider, providerErr := loadAIProvider(); providerErr == nil && provider != nil {
+		store.SetAI(provider)
+	}
 	l.store = store
 	return store, nil
+}
+
+// loadAIProvider 按本地 AI 配置创建知识库客户端；未配置时返回 nil。
+func loadAIProvider() (docbase.AIProvider, error) {
+	cfg, err := aicfg.Load()
+	if err != nil {
+		return nil, err
+	}
+	if !cfg.EmbeddingReady() && !cfg.ChatReady() && !cfg.RerankReady() {
+		return nil, nil
+	}
+	client, err := ai.New(cfg.ClientConfig())
+	if err != nil {
+		return nil, err
+	}
+	return client, nil
 }
 
 // DefaultDirectory 返回默认知识库目录。
@@ -63,35 +91,62 @@ func (l *LiveDocuments) DefaultDirectory() string {
 	return storeCfg.Path("knowledge")
 }
 
-// List 返回站点文档。
-func (l *LiveDocuments) List(siteKey, category string) ([]docbase.Document, error) {
+// ListKnowledgeBases 返回站点的知识库容器。
+func (l *LiveDocuments) ListKnowledgeBases(ctx context.Context, siteKey string) ([]docbase.KnowledgeBase, error) {
 	store, err := l.storeOrError()
 	if err != nil {
 		return nil, err
 	}
-	return store.List(context.Background(), siteKey, category)
+	return store.ListKnowledgeBases(ctx, siteKey)
 }
 
-// CountByCategory 统计各分类文档数。
-func (l *LiveDocuments) CountByCategory(siteKey string) ([]docbase.CategoryCount, error) {
+// CreateKnowledgeBase 创建知识库容器。
+func (l *LiveDocuments) CreateKnowledgeBase(ctx context.Context, siteKey, name, description string) (docbase.KnowledgeBase, error) {
+	store, err := l.storeOrError()
+	if err != nil {
+		return docbase.KnowledgeBase{}, err
+	}
+	return store.CreateKnowledgeBase(ctx, siteKey, name, description)
+}
+
+// DeleteKnowledgeBase 软删除空的知识库容器。
+func (l *LiveDocuments) DeleteKnowledgeBase(ctx context.Context, siteKey, id string) error {
+	store, err := l.storeOrError()
+	if err != nil {
+		return err
+	}
+	return store.DeleteKnowledgeBase(ctx, siteKey, id)
+}
+
+// List 返回指定知识库的文档。
+func (l *LiveDocuments) List(ctx context.Context, siteKey, kbID, category string) ([]docbase.Document, error) {
 	store, err := l.storeOrError()
 	if err != nil {
 		return nil, err
 	}
-	return store.CountByCategory(context.Background(), siteKey)
+	return store.ListByKB(ctx, siteKey, kbID, category)
 }
 
-// Search 检索文档。
-func (l *LiveDocuments) Search(ctx context.Context, siteKey, query, category string, limit int) ([]docbase.Hit, error) {
+// CountByCategory 统计指定知识库各分类文档数。
+func (l *LiveDocuments) CountByCategory(ctx context.Context, siteKey, kbID string) ([]docbase.CategoryCount, error) {
 	store, err := l.storeOrError()
 	if err != nil {
 		return nil, err
 	}
-	return store.Search(ctx, siteKey, query, category, limit)
+	return store.CountByCategoryKB(ctx, siteKey, kbID)
 }
 
-// ImportDirectory 导入目录中的 Markdown/文本文件。
-func (l *LiveDocuments) ImportDirectory(ctx context.Context, siteKey, dir, category string) (docbase.ImportResult, error) {
+// Search 在指定知识库中检索文档。
+func (l *LiveDocuments) Search(ctx context.Context, siteKey, kbID, query, category string, limit int) ([]docbase.Hit, error) {
+	store, err := l.storeOrError()
+	if err != nil {
+		return nil, err
+	}
+	return store.SearchByKB(ctx, siteKey, kbID, query, category, limit)
+}
+
+// ImportDirectory 导入目录中的文档文件。
+func (l *LiveDocuments) ImportDirectory(ctx context.Context, siteKey, kbID, dir, category string) (docbase.ImportResult, error) {
 	store, err := l.storeOrError()
 	if err != nil {
 		return docbase.ImportResult{}, err
@@ -99,7 +154,7 @@ func (l *LiveDocuments) ImportDirectory(ctx context.Context, siteKey, dir, categ
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return docbase.ImportResult{}, err
 	}
-	return store.ImportDirectory(ctx, siteKey, dir, category)
+	return store.ImportDirectoryByKB(ctx, siteKey, kbID, dir, category)
 }
 
 // Add 新增一篇文档。
@@ -119,4 +174,45 @@ func (l *LiveDocuments) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	return store.Delete(ctx, id)
+}
+
+// Ask 基于检索结果完成知识库问答。
+func (l *LiveDocuments) Ask(ctx context.Context, siteKey, kbID, question string, limit int) (docbase.Answer, error) {
+	store, err := l.storeOrError()
+	if err != nil {
+		return docbase.Answer{}, err
+	}
+	return store.Ask(ctx, siteKey, kbID, question, limit)
+}
+
+// RebuildVectors 重建知识库语义向量。
+func (l *LiveDocuments) RebuildVectors(ctx context.Context, siteKey, kbID string) (docbase.RebuildResult, error) {
+	store, err := l.storeOrError()
+	if err != nil {
+		return docbase.RebuildResult{}, err
+	}
+	return store.RebuildVectors(ctx, siteKey, kbID)
+}
+
+// Wiki 构建知识库的本地关系索引。
+func (l *LiveDocuments) Wiki(ctx context.Context, siteKey, kbID string) (docbase.WikiGraph, error) {
+	store, err := l.storeOrError()
+	if err != nil {
+		return docbase.WikiGraph{}, err
+	}
+	return store.Wiki(ctx, siteKey, kbID)
+}
+
+// ReloadAI 重新读取 AI 配置并应用到当前知识库。
+func (l *LiveDocuments) ReloadAI() error {
+	provider, err := loadAIProvider()
+	if err != nil {
+		return err
+	}
+	store, err := l.storeOrError()
+	if err != nil {
+		return err
+	}
+	store.SetAI(provider)
+	return nil
 }

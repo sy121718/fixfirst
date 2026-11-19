@@ -1,0 +1,246 @@
+// Package ai 提供可配置的 AI 提供方客户端，覆盖知识库 embedding、
+// rerank 与文档问答，支持 OpenAI 兼容接口和本地 Ollama。
+package ai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Backend 是 AI 后端类型。
+type Backend string
+
+const (
+	// BackendOpenAI 表示 OpenAI 兼容接口。
+	BackendOpenAI Backend = "openai"
+	// BackendOllama 表示本地 Ollama 接口。
+	BackendOllama Backend = "ollama"
+)
+
+const (
+	// DefaultOpenAIBaseURL 是 OpenAI 兼容接口的默认基址。
+	DefaultOpenAIBaseURL = "https://api.openai.com"
+	// DefaultOllamaBaseURL 是 Ollama 的默认基址。
+	DefaultOllamaBaseURL = "http://127.0.0.1:11434"
+	// DefaultTimeout 是单次 AI 请求的默认超时。
+	DefaultTimeout = 30 * time.Second
+
+	// maxResponseBytes 限制读取的响应体大小，避免异常上游耗尽内存。
+	maxResponseBytes = 8 << 20
+	// maxErrorBodyBytes 限制错误信息中附带的响应体长度。
+	maxErrorBodyBytes = 512
+)
+
+// ErrNotConfigured 表示当前配置不足以执行该操作，调用方可回退本地实现。
+var ErrNotConfigured = errors.New("ai: 未配置")
+
+// Config 配置 AI 客户端。Backend 为空时按 OpenAI 兼容接口处理；
+// HTTP 与 BaseURL 可注入，测试时指向 httptest 服务。
+type Config struct {
+	// Backend 选择后端：openai（默认）或 ollama。
+	Backend Backend
+	// BaseURL 是后端基址；为空时使用各后端默认值。
+	BaseURL string
+	// APIKey 是 OpenAI 兼容接口的密钥，不写入任何错误信息。
+	APIKey string
+	// EmbeddingModel 是 embedding 模型名。
+	EmbeddingModel string
+	// ChatModel 是对话模型名。
+	ChatModel string
+	// RerankURL 是通用 rerank 接口地址；为空时 Rerank 返回 ErrNotConfigured。
+	RerankURL string
+	// RerankModel 是 rerank 模型名，可空。
+	RerankModel string
+	// Timeout 是单次请求超时，默认 30s。
+	Timeout time.Duration
+	// HTTP 是可注入的 HTTP 客户端。
+	HTTP *http.Client
+}
+
+// Client 是 AI 提供方客户端。
+type Client struct {
+	cfg     Config
+	backend Backend
+	http    *http.Client
+}
+
+// New 校验并规范化配置，创建客户端。未知后端返回错误。
+func New(cfg Config) (*Client, error) {
+	cfg.Backend = Backend(strings.ToLower(strings.TrimSpace(string(cfg.Backend))))
+	switch cfg.Backend {
+	case "":
+		cfg.Backend = BackendOpenAI
+	case BackendOpenAI, BackendOllama:
+	default:
+		return nil, fmt.Errorf("ai: 不支持的后端 %q", cfg.Backend)
+	}
+
+	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	if cfg.BaseURL == "" {
+		if cfg.Backend == BackendOllama {
+			cfg.BaseURL = DefaultOllamaBaseURL
+		} else {
+			cfg.BaseURL = DefaultOpenAIBaseURL
+		}
+	}
+	cfg.RerankURL = strings.TrimSpace(cfg.RerankURL)
+	cfg.EmbeddingModel = strings.TrimSpace(cfg.EmbeddingModel)
+	cfg.ChatModel = strings.TrimSpace(cfg.ChatModel)
+	cfg.RerankModel = strings.TrimSpace(cfg.RerankModel)
+
+	if cfg.Timeout <= 0 {
+		cfg.Timeout = DefaultTimeout
+	}
+	httpClient := cfg.HTTP
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: cfg.Timeout}
+	}
+
+	return &Client{cfg: cfg, backend: cfg.Backend, http: httpClient}, nil
+}
+
+// EmbeddingReady 表示当前配置可以执行向量计算。
+func (c *Client) EmbeddingReady() bool {
+	if c.cfg.EmbeddingModel == "" {
+		return false
+	}
+	return c.backend == BackendOllama || c.cfg.APIKey != ""
+}
+
+// ChatReady 表示当前配置可以执行对话补全。
+func (c *Client) ChatReady() bool {
+	if c.cfg.ChatModel == "" {
+		return false
+	}
+	return c.backend == BackendOllama || c.cfg.APIKey != ""
+}
+
+// RerankReady 表示配置了 rerank 接口。
+func (c *Client) RerankReady() bool {
+	return c.cfg.RerankURL != ""
+}
+
+// Embed 批量计算文本向量，并返回用于隔离向量空间的空间标识，如
+// "openai:text-embedding-3-small" 或 "ollama:nomic-embed-text"。
+func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, string, error) {
+	if c.backend == BackendOllama {
+		vectors, err := c.embedOllama(ctx, texts)
+		if err != nil {
+			return nil, "", err
+		}
+		return vectors, c.space(), nil
+	}
+	vectors, err := c.embedOpenAI(ctx, texts)
+	if err != nil {
+		return nil, "", err
+	}
+	return vectors, c.space(), nil
+}
+
+// Chat 使用 system 与 user 提示完成一次问答。
+func (c *Client) Chat(ctx context.Context, system, user string) (string, error) {
+	if c.backend == BackendOllama {
+		return c.chatOllama(ctx, system, user)
+	}
+	return c.chatOpenAI(ctx, system, user)
+}
+
+func (c *Client) space() string {
+	return string(c.backend) + ":" + c.cfg.EmbeddingModel
+}
+
+// openAIURL 拼接 OpenAI 路径；BaseURL 已带 /v1 时不重复添加。
+func (c *Client) openAIURL(path string) string {
+	base := c.cfg.BaseURL
+	if strings.HasSuffix(base, "/v1") {
+		return base + strings.TrimPrefix(path, "/v1")
+	}
+	return base + path
+}
+
+// ollamaURL 拼接 Ollama 路径。
+func (c *Client) ollamaURL(path string) string {
+	return c.cfg.BaseURL + path
+}
+
+// postJSON 发送 JSON 请求并解码响应。bearer 为 true 且配置了密钥时
+// 附加 Authorization 头；错误信息中的响应体会移除密钥。
+func (c *Client) postJSON(ctx context.Context, endpoint string, payload any, out any, bearer bool) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("ai: 编码请求失败: %w", err)
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("ai: 构造请求 %s 失败: %w", endpoint, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if bearer && c.cfg.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("ai: 请求 %s 失败: %w", endpoint, err)
+	}
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return fmt.Errorf("ai: 读取 %s 响应失败: %w", endpoint, err)
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("ai: %s 返回 HTTP %d: %s",
+			endpoint, resp.StatusCode, c.redact(truncate(string(data), maxErrorBodyBytes)))
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("ai: 解析 %s 响应失败: %w", endpoint, err)
+	}
+	return nil
+}
+
+// redact 从字符串中移除 API key，避免错误信息泄露凭据。
+func (c *Client) redact(text string) string {
+	key := strings.TrimSpace(c.cfg.APIKey)
+	if key == "" {
+		return text
+	}
+	return strings.ReplaceAll(text, key, "[redacted]")
+}
+
+func truncate(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	return text[:limit] + "…"
+}
+
+// chatMessage 是 OpenAI 与 Ollama 共用的消息结构。
+type chatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// buildMessages 按需拼接 system 消息与 user 消息。
+func buildMessages(system, user string) []chatMessage {
+	messages := make([]chatMessage, 0, 2)
+	if strings.TrimSpace(system) != "" {
+		messages = append(messages, chatMessage{Role: "system", Content: system})
+	}
+	return append(messages, chatMessage{Role: "user", Content: user})
+}

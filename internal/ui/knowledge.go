@@ -8,7 +8,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/docbase"
+	"mygo-seo/internal/docparse"
 )
 
 // KnowledgeEntry 是资料知识库中的一条可检索记录。
@@ -33,19 +35,27 @@ type Citation struct {
 
 // renderKnowledgeCenter 绘制知识库检索结果：条目原文与引用。
 func renderKnowledgeCenter(c *ui.Context, s *Shell) {
-	if s.dep.Documents != nil && s.dep.Memory != nil {
-		if ui.Segmented(c, &s.knowledgeTab, "文档资料", "记忆笔记").Label("知识库类型").Changed() {
+	if s.dep.Documents != nil {
+		tabs := []string{"文档资料", "知识问答", "知识 Wiki"}
+		if s.dep.Memory != nil {
+			tabs = append(tabs, "记忆笔记")
+		}
+		if s.knowledgeTab >= len(tabs) {
+			s.knowledgeTab = 0
+		}
+		if ui.Segmented(c, &s.knowledgeTab, tabs...).Label("知识库类型").Changed() {
 			// 选择即时写入 s.knowledgeTab。
 		}
-		if s.knowledgeTab == 0 {
-			renderDocumentCenter(c, s)
-		} else {
+		switch s.knowledgeTab {
+		case 1:
+			renderKnowledgeQA(c, s)
+		case 2:
+			renderKnowledgeWiki(c, s)
+		case 3:
 			renderMemoryCenter(c, s)
+		default:
+			renderDocumentCenter(c, s)
 		}
-		return
-	}
-	if s.dep.Documents != nil {
-		renderDocumentCenter(c, s)
 		return
 	}
 	if s.dep.Memory != nil {
@@ -112,6 +122,368 @@ func renderKnowledgeEntry(c *ui.Context, t *ui.Theme, entry KnowledgeEntry) {
 		})
 }
 
+// resolveDocumentKB 解析当前知识库；列表为空时返回空知识库。
+func resolveDocumentKB(s *Shell) (docbase.KnowledgeBase, []docbase.KnowledgeBase, error) {
+	bases, err := s.dep.Documents.ListKnowledgeBases(context.Background(), s.currentSite.Key)
+	if err != nil {
+		return docbase.KnowledgeBase{}, nil, err
+	}
+	var current docbase.KnowledgeBase
+	if len(bases) > 0 {
+		current = bases[0]
+		for _, base := range bases {
+			if base.ID == s.docKB {
+				current = base
+				break
+			}
+		}
+		s.docKB = current.ID
+	}
+	return current, bases, nil
+}
+
+// renderKnowledgeQA 绘制基于知识库检索的文档问答与语义向量重建。
+func renderKnowledgeQA(c *ui.Context, s *Shell) {
+	t := c.Theme()
+	if s.currentSite == nil {
+		emptyState(c, t, StatusDependencyMissing, "先选择一个站点",
+			"知识库问答按站点与知识库隔离。", func() {
+				if ui.Button(c, "去站点组合").Clicked() {
+					s.NavTo(PanelSites)
+				}
+			})
+		return
+	}
+	current, bases, err := resolveDocumentKB(s)
+	if err != nil {
+		renderStatus(c, t, StatusError, "知识库加载失败："+err.Error())
+		return
+	}
+	if current.ID == "" {
+		emptyState(c, t, StatusDependencyMissing, "没有可用的知识库",
+			"先在文档资料页导入文档。", nil)
+		return
+	}
+	renderDocKnowledgeBase(c, s, t, bases, current)
+
+	cfg, cfgErr := aicfg.Load()
+	canChat := cfgErr == nil && cfg.ChatReady()
+	canEmbed := cfgErr == nil && cfg.EmbeddingReady()
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "知识库问答", "只依据检索到的资料回答，并给出版本/分块引用")
+		if cfgErr != nil {
+			renderStatus(c, t, StatusError, "读取 AI 配置失败："+cfgErr.Error())
+		}
+		if !canChat {
+			renderStatus(c, t, StatusDependencyMissing,
+				"尚未配置对话模型：到设置 → AI 与向量配置 OpenAI 兼容接口或 Ollama；未配置时仍可使用检索与引用。")
+			ui.Row(c).Children(func() {
+				if ui.Button(c, "去配置 AI").Padding(4, 12).Radius(7).Clicked() {
+					s.settingsTab = "ai"
+					s.NavTo(PanelSettings)
+				}
+			})
+		}
+		if canChat {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.TextInput(c, &s.docQuestion).Placeholder("例如：品牌词在标题中的使用规则是什么？").
+					Label("问题").Grow(1)
+				_, _, asking := s.docAnswerSnapshot()
+				if ui.PrimaryButton(c, "提问").Disabled(asking).Clicked() {
+					question := strings.TrimSpace(s.docQuestion)
+					if question == "" {
+						s.setDocAnswerError("问题不能为空")
+					} else {
+						s.startDocAsk(c, current.ID, question)
+					}
+				}
+			})
+		}
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
+			rebuilding, note := s.docRebuildSnapshot()
+			if ui.Button(c, "重建语义向量").
+				Disabled(rebuilding || !canEmbed).
+				Tooltip("按当前 embedding 模型重建当前知识库的向量").Clicked() {
+				s.startDocRebuild(c, current.ID)
+			}
+			if !canEmbed {
+				ui.Text(c, "未配置 embedding，检索使用关键词 + 本地特征向量。").
+					FontSize(11).TextColor(t.TextMuted)
+			}
+			if rebuilding {
+				ui.Text(c, "正在重建向量…").FontSize(11).TextColor(t.TextMuted)
+			}
+			if note != "" {
+				ui.Text(c, note).FontSize(11).TextColor(t.TextMuted)
+			}
+		})
+		ui.Text(c, "向量按模型空间隔离；切换 embedding 模型后需重建。未配置 rerank 时保持本地混合排序。").
+			FontSize(11).TextColor(t.TextMuted)
+	})
+
+	answer, answerErr, asking := s.docAnswerSnapshot()
+	if asking {
+		renderStatus(c, t, StatusLoading, "正在检索资料并生成回答…")
+		return
+	}
+	if answerErr != "" {
+		renderStatus(c, t, StatusError, answerErr)
+	}
+	if answer == nil {
+		return
+	}
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "回答", "模型输出可能有误，请以下方引用核对")
+		ui.Text(c, answer.Text).FontSize(14)
+	})
+	sectionHeading(c, t, "引用", fmt.Sprintf("%d 条", len(answer.Hits)))
+	ui.Column(c).Gap(8).Children(func() {
+		for _, hit := range answer.Hits {
+			renderDocumentHit(c, t, hit)
+		}
+	})
+}
+
+// docAnswerSnapshot 读取问答状态快照。
+func (s *Shell) docAnswerSnapshot() (*docbase.Answer, string, bool) {
+	s.docJobMu.Lock()
+	defer s.docJobMu.Unlock()
+	return s.docAnswer, s.docAnswerErr, s.docAsking
+}
+
+// clearDocAnswer 清除问答结果，并让仍在执行的回答作废。
+func (s *Shell) clearDocAnswer() {
+	s.docJobMu.Lock()
+	s.docAnswerToken++
+	s.docAnswer = nil
+	s.docAnswerErr = ""
+	s.docAsking = false
+	s.docJobMu.Unlock()
+}
+
+// setDocAnswerError 设置问答错误并清除旧回答。
+func (s *Shell) setDocAnswerError(text string) {
+	s.docJobMu.Lock()
+	s.docAnswerErr = text
+	s.docAnswer = nil
+	s.docJobMu.Unlock()
+}
+
+// startDocAsk 在后台执行检索与问答，完成后刷新界面。
+func (s *Shell) startDocAsk(c *ui.Context, kbID, question string) {
+	s.docJobMu.Lock()
+	if s.docAsking {
+		s.docJobMu.Unlock()
+		return
+	}
+	s.docAnswerToken++
+	token := s.docAnswerToken
+	s.docAsking = true
+	s.docAnswer = nil
+	s.docAnswerErr = ""
+	s.docJobMu.Unlock()
+	siteKey := s.currentSite.Key
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		answer, err := s.dep.Documents.Ask(ctx, siteKey, kbID, question, 8)
+		s.docJobMu.Lock()
+		if token == s.docAnswerToken {
+			s.docAsking = false
+			if err != nil {
+				s.docAnswerErr = "问答失败：" + err.Error()
+			} else {
+				s.docAnswer = &answer
+			}
+		}
+		s.docJobMu.Unlock()
+		c.Invalidate()
+	}()
+}
+
+// docRebuildSnapshot 读取向量重建状态。
+func (s *Shell) docRebuildSnapshot() (bool, string) {
+	s.docJobMu.Lock()
+	defer s.docJobMu.Unlock()
+	return s.docRebuilding, s.docRebuildNote
+}
+
+// startDocRebuild 在后台重建当前知识库的语义向量。
+func (s *Shell) startDocRebuild(c *ui.Context, kbID string) {
+	s.docJobMu.Lock()
+	if s.docRebuilding {
+		s.docJobMu.Unlock()
+		return
+	}
+	s.docRebuildToken++
+	token := s.docRebuildToken
+	s.docRebuilding = true
+	s.docRebuildNote = ""
+	s.docJobMu.Unlock()
+	siteKey := s.currentSite.Key
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		result, err := s.dep.Documents.RebuildVectors(ctx, siteKey, kbID)
+		s.docJobMu.Lock()
+		if token == s.docRebuildToken {
+			s.docRebuilding = false
+			if err != nil {
+				s.docRebuildNote = "重建失败：" + err.Error()
+			} else {
+				s.docRebuildNote = fmt.Sprintf("已重建 %d 篇文档 / %d 个分块（%s）",
+					result.Documents, result.Chunks, result.Space)
+			}
+		}
+		s.docJobMu.Unlock()
+		c.Invalidate()
+	}()
+}
+
+// renderKnowledgeWiki 绘制知识 Wiki：分类索引、文档摘要与本地共现关系。
+func renderKnowledgeWiki(c *ui.Context, s *Shell) {
+	t := c.Theme()
+	if s.currentSite == nil {
+		emptyState(c, t, StatusDependencyMissing, "先选择一个站点",
+			"知识 Wiki 按站点与知识库隔离。", func() {
+				if ui.Button(c, "去站点组合").Clicked() {
+					s.NavTo(PanelSites)
+				}
+			})
+		return
+	}
+	current, bases, err := resolveDocumentKB(s)
+	if err != nil {
+		renderStatus(c, t, StatusError, "知识库加载失败："+err.Error())
+		return
+	}
+	if current.ID == "" {
+		emptyState(c, t, StatusDependencyMissing, "没有可用的知识库",
+			"先在文档资料页导入文档。", nil)
+		return
+	}
+	renderDocKnowledgeBase(c, s, t, bases, current)
+	graph, err := s.dep.Documents.Wiki(context.Background(), s.currentSite.Key, current.ID)
+	if err != nil {
+		renderStatus(c, t, StatusError, "关系索引加载失败："+err.Error())
+		return
+	}
+	if len(graph.Nodes) == 0 {
+		emptyState(c, t, StatusEmpty, "Wiki 暂无文档",
+			"导入资料后会按分类、标签与正文共现词生成关系索引。", nil)
+		return
+	}
+	uiCard(c, t, func() {
+		sectionHeading(c, t, "知识 Wiki", "本地共现关系索引，不调用模型")
+		metaRow(c, t, "文档", fmt.Sprintf("%d 篇", len(graph.Nodes)), ui.Color{})
+		metaRow(c, t, "范围", "标题、标签与各版本正文中的共现词", ui.Color{})
+		if graph.Truncated {
+			ui.Text(c, fmt.Sprintf("文档超过 %d 篇，关系索引只覆盖前 %d 篇；可用分类或拆分知识库缩小范围。",
+				docbase.WikiMaxDocuments, docbase.WikiMaxDocuments)).FontSize(11).TextColor(t.Warning)
+		}
+		ui.Text(c, "关系用于导航与发现，不作为事实证据；回答与结论仍以文档版本/分块引用为准。").
+			FontSize(11).TextColor(t.TextMuted)
+	})
+
+	selected := s.findWikiNode(graph, s.docWikiID)
+	if selected == nil {
+		selected = &graph.Nodes[0]
+		s.docWikiID = selected.DocumentID
+	}
+	uiCard(c, t, func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+			ui.Text(c, selected.Title).FontSize(18).FontWeight(600)
+			tintedBadge(c, docbase.CategoryName(selected.Category), t.Accent)
+			for _, tag := range selected.Tags {
+				tintedBadge(c, tag, t.TextMuted)
+			}
+		})
+		ui.Text(c, selected.Source).FontSize(10).TextColor(t.TextMuted)
+		if selected.Summary != "" {
+			ui.Text(c, selected.Summary).FontSize(13).TextColor(t.TextMuted).MaxLines(6)
+		}
+		if len(selected.Terms) > 0 {
+			ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
+				ui.Text(c, "主题词").FontSize(11).TextColor(t.TextMuted)
+				for _, term := range selected.Terms {
+					tintedBadge(c, term, t.TextMuted)
+				}
+			})
+		}
+		ui.Divider(c)
+		if len(selected.Related) == 0 {
+			ui.Text(c, "暂无足够共现词形成关联文档。").FontSize(11).TextColor(t.TextMuted)
+			return
+		}
+		ui.Text(c, "关联文档").FontSize(12).FontWeight(600)
+		for _, link := range selected.Related {
+			link := link
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				if ui.Button(c, link.Title).Padding(2, 8).Radius(6).Clicked() {
+					s.docWikiID = link.DocumentID
+				}
+				ui.Text(c, "共现："+strings.Join(link.Shared, " · ")).FontSize(10).TextColor(t.TextMuted)
+				ui.Spacer(c)
+				ui.Text(c, fmt.Sprintf("关系 %.2f", link.Score)).FontSize(10).TextColor(t.TextMuted)
+			})
+		}
+	})
+
+	for _, category := range docbase.Categories() {
+		var nodes []docbase.WikiNode
+		for _, node := range graph.Nodes {
+			if node.Category == category.ID {
+				nodes = append(nodes, node)
+			}
+		}
+		if len(nodes) == 0 {
+			continue
+		}
+		sectionHeading(c, t, category.Name, fmt.Sprintf("%d 篇", len(nodes)))
+		ui.Column(c).Gap(6).Children(func() {
+			for _, node := range nodes {
+				node := node
+				uiCard(c, t, func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+						ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+							ui.Text(c, node.Title).FontSize(14).FontWeight(600).SingleLine()
+							ui.Text(c, node.Source).FontSize(10).TextColor(t.TextMuted).SingleLine()
+							meta := fmt.Sprintf("%d 个关联", len(node.Related))
+							if len(node.Terms) > 0 {
+								meta += " · " + strings.Join(node.Terms[:minInt(len(node.Terms), 5)], " · ")
+							}
+							ui.Text(c, meta).FontSize(10).TextColor(t.TextMuted).SingleLine()
+						})
+						if ui.Button(c, "打开").Padding(2, 8).Radius(6).Clicked() {
+							s.docWikiID = node.DocumentID
+						}
+					})
+				})
+			}
+		})
+	}
+}
+
+// findWikiNode 按 ID 查找 Wiki 节点。
+func (s *Shell) findWikiNode(graph docbase.WikiGraph, id string) *docbase.WikiNode {
+	for index := range graph.Nodes {
+		if graph.Nodes[index].DocumentID == id {
+			return &graph.Nodes[index]
+		}
+	}
+	return nil
+}
+
+// wikiDocumentLimit 与 docbase 的 Wiki 文档上限保持一致，用于界面说明。
+
+// minInt 返回两个整数中的较小值。
+func minInt(left, right int) int {
+	if left < right {
+		return left
+	}
+	return right
+}
+
 // renderDocumentCenter 绘制 SQLite 文档知识库：导入、检索、引用与文档列表。
 func renderDocumentCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
@@ -130,16 +502,37 @@ func renderDocumentCenter(c *ui.Context, s *Shell) {
 	if s.docNewCategory == "" {
 		s.docNewCategory = "reference"
 	}
+	currentKB, bases, err := resolveDocumentKB(s)
+	if err != nil {
+		renderStatus(c, t, StatusError, "知识库列表加载失败："+err.Error())
+		return
+	}
+	if currentKB.ID == "" {
+		emptyState(c, t, StatusDependencyMissing, "没有可用的知识库",
+			"默认知识库尚未创建。请检查本地 SQLite 数据库权限。", nil)
+		return
+	}
+	renderDocKnowledgeBase(c, s, t, bases, currentKB)
 	renderDocCategories(c, s, t)
+	aiCfg, aiCfgErr := aicfg.Load()
+	semantic := aiCfgErr == nil && aiCfg.EmbeddingReady()
+	searchBadge := "SQLite · 关键词 + 特征向量"
+	searchNote := "文档、版本、分块与引用均保存在本机 SQLite；检索为关键词 + 本地特征向量。"
+	if semantic {
+		searchBadge = "SQLite · " + aiCfg.EmbeddingModel
+		searchNote = "文档、版本、分块与引用均保存在本机 SQLite；检索为关键词 + 模型语义向量 + 本地特征向量" +
+			"，配置 rerank 时再做一次排序。"
+	}
 	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.TextInput(c, &s.docQuery).Placeholder("搜索文档内容…").Label("搜索文档").Grow(1)
-		tintedBadge(c, "SQLite · 特征向量", t.Accent)
+		tintedBadge(c, searchBadge, t.Accent)
 	})
-	ui.Text(c, "文档、版本、分块与引用均保存在本机 SQLite；检索为关键词 + 本地特征向量，不是模型语义检索。").
-		FontSize(11).TextColor(t.TextMuted)
+	ui.Text(c, searchNote).FontSize(11).TextColor(t.TextMuted)
 	ui.Collapsible(c, "导入目录 / 添加文档", &s.docComposerOpen, func() {
 		uiCard(c, t, func() {
-			sectionHeading(c, t, "导入目录", "支持 .md / .markdown / .txt")
+			sectionHeading(c, t, "导入目录", "支持 "+strings.Join(docparse.SupportedExtensions(), " / "))
+			ui.Text(c, "DOCX/PPTX 在本地解析；PDF 需要系统 pdftotext，缺失时逐文件返回 dependency_missing。").
+				FontSize(11).TextColor(t.TextMuted)
 			labels := make([]string, 0, len(docbase.Categories()))
 			for _, category := range docbase.Categories() {
 				labels = append(labels, category.Name)
@@ -159,7 +552,7 @@ func renderDocumentCenter(c *ui.Context, s *Shell) {
 				ui.TextInput(c, &s.docDir).Label("知识库目录").Grow(1)
 				if ui.Button(c, "导入目录").Clicked() {
 					ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-					result, err := s.dep.Documents.ImportDirectory(ctx, s.currentSite.Key, s.docDir, s.docNewCategory)
+					result, err := s.dep.Documents.ImportDirectory(ctx, s.currentSite.Key, s.docKB, s.docDir, s.docNewCategory)
 					cancel()
 					if err != nil {
 						s.docNotice = "导入失败：" + err.Error()
@@ -202,7 +595,7 @@ func renderDocumentCenter(c *ui.Context, s *Shell) {
 						title = "文档 " + time.Now().Format("01-02 15:04")
 					}
 					document, err := s.dep.Documents.Add(context.Background(), s.currentSite.Key, docbase.DocumentInput{
-						Title: title, SourceURL: strings.TrimSpace(s.docSourceURL), Kind: "doc",
+						KBID: s.docKB, Title: title, SourceURL: strings.TrimSpace(s.docSourceURL), Kind: "doc",
 						Category: s.docNewCategory, Tags: splitTags(s.docTags), Content: body,
 					})
 					if err != nil {
@@ -220,7 +613,7 @@ func renderDocumentCenter(c *ui.Context, s *Shell) {
 	}
 
 	if strings.TrimSpace(s.docQuery) != "" {
-		hits, err := s.dep.Documents.Search(context.Background(), s.currentSite.Key, s.docQuery, s.docCategory, 20)
+		hits, err := s.dep.Documents.Search(context.Background(), s.currentSite.Key, s.docKB, s.docQuery, s.docCategory, 20)
 		if err != nil {
 			renderStatus(c, t, StatusError, "检索失败："+err.Error())
 			return
@@ -239,7 +632,7 @@ func renderDocumentCenter(c *ui.Context, s *Shell) {
 		return
 	}
 
-	documents, err := s.dep.Documents.List(s.currentSite.Key, s.docCategory)
+	documents, err := s.dep.Documents.List(context.Background(), s.currentSite.Key, s.docKB, s.docCategory)
 	if err != nil {
 		renderStatus(c, t, StatusError, "文档加载失败："+err.Error())
 		return
@@ -295,6 +688,9 @@ func renderDocumentHit(c *ui.Context, t *ui.Theme, hit docbase.Hit) {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, hit.Title).FontSize(14).FontWeight(600).Grow(1).MinWidth(0)
 			tintedBadge(c, docbase.CategoryName(hit.Category), t.TextMuted)
+			if hit.Semantic > 0 {
+				tintedBadge(c, "语义", t.Accent)
+			}
 			tintedBadge(c, fmt.Sprintf("v%d · 分块 %d", hit.Citation.VersionNo, hit.Citation.ChunkNo), t.Accent)
 		})
 		ui.Text(c, hit.Snippet).FontSize(12).TextColor(t.TextMuted).MaxLines(5)
@@ -306,9 +702,88 @@ func renderDocumentHit(c *ui.Context, t *ui.Theme, hit docbase.Hit) {
 	})
 }
 
+// renderDocKnowledgeBase 绘制知识库容器选择与创建/删除入口。
+func renderDocKnowledgeBase(c *ui.Context, s *Shell, t *ui.Theme, bases []docbase.KnowledgeBase, current docbase.KnowledgeBase) {
+	uiCard(c, t, func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
+			tintedBadge(c, "知识库", t.Accent)
+			labels := make([]string, 0, len(bases))
+			for _, base := range bases {
+				labels = append(labels, base.Name)
+			}
+			selected := current.Name
+			if ui.Select(c, &selected, labels).Width(200).Label("当前知识库").Changed() {
+				for _, base := range bases {
+					if base.Name == selected {
+						s.docKB = base.ID
+						s.clearDocAnswer()
+						break
+					}
+				}
+			}
+			ui.Spacer(c)
+			if current.Name != docbase.DefaultKnowledgeBaseName {
+				if ui.Button(c, "删除当前知识库").Padding(2, 8).Radius(6).
+					Tooltip("仅空知识库可删除；默认知识库不可删除").Clicked() {
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					err := s.dep.Documents.DeleteKnowledgeBase(ctx, s.currentSite.Key, current.ID)
+					cancel()
+					if err != nil {
+						s.docKBNotice = "删除失败：" + err.Error()
+					} else {
+						s.docKBNotice = "知识库已删除"
+						s.docKB = bases[0].ID
+						s.clearDocAnswer()
+					}
+				}
+			}
+		})
+		if current.Description != "" {
+			ui.Text(c, current.Description).FontSize(11).TextColor(t.TextMuted)
+		}
+		if s.docKBNotice != "" {
+			ui.Text(c, s.docKBNotice).FontSize(11).TextColor(t.TextMuted)
+		}
+	})
+	ui.Collapsible(c, "新建知识库", &s.docKBCreateOpen, func() {
+		uiCard(c, t, func() {
+			sectionHeading(c, t, "新建知识库", "按品牌、产品线或项目拆分资料")
+			ui.TextInput(c, &s.docKBName).Placeholder("例如：品牌规范、2026 产品资料").
+				Label("知识库名称")
+			ui.TextInput(c, &s.docKBDescription).Placeholder("用途说明（可选）").
+				Label("知识库说明")
+			ui.Row(c).Gap(8).Children(func() {
+				if ui.PrimaryButton(c, "创建").Clicked() {
+					name := strings.TrimSpace(s.docKBName)
+					if name == "" {
+						s.docKBNotice = "知识库名称不能为空"
+						return
+					}
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					base, err := s.dep.Documents.CreateKnowledgeBase(ctx, s.currentSite.Key, name, s.docKBDescription)
+					cancel()
+					if err != nil {
+						s.docKBNotice = "创建失败：" + err.Error()
+						return
+					}
+					s.docKB = base.ID
+					s.clearDocAnswer()
+					s.docKBName, s.docKBDescription = "", ""
+					s.docKBCreateOpen = false
+					s.docKBNotice = "已创建知识库：" + base.Name
+				}
+				if ui.Button(c, "取消").Clicked() {
+					s.docKBNotice = ""
+					s.docKBCreateOpen = false
+				}
+			})
+		})
+	})
+}
+
 // renderDocCategories 绘制知识分类筛选与计数。
 func renderDocCategories(c *ui.Context, s *Shell, t *ui.Theme) {
-	counts, err := s.dep.Documents.CountByCategory(s.currentSite.Key)
+	counts, err := s.dep.Documents.CountByCategory(context.Background(), s.currentSite.Key, s.docKB)
 	if err != nil {
 		return
 	}
