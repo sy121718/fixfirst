@@ -89,6 +89,9 @@ type Shell struct {
 	authURL    string
 	authErr    string
 	authBusy   bool
+
+	reportView *ReportView
+	reportErr  string
 }
 
 // 侧栏分区 ID，与 docs/01 §7 的桌面信息架构一致。
@@ -177,6 +180,12 @@ func (s *Shell) LoadSites(ctx context.Context) error {
 		s.setError(err)
 		return err
 	}
+	if s.currentSite == nil && len(s.sites) > 0 {
+		s.currentSite = &s.sites[0]
+		if s.dep.Tasks != nil {
+			_ = s.loadTasks(ctx)
+		}
+	}
 	return nil
 }
 
@@ -223,6 +232,10 @@ func (s *Shell) SelectSite(ctx context.Context, siteID int64) error {
 	s.taskPage = 0
 	s.errText = ""
 
+	if s.dep.Tasks == nil {
+		s.tasksStatus = StatusDependencyMissing
+		return nil
+	}
 	return s.loadTasks(ctx)
 }
 
@@ -477,4 +490,30 @@ func (s *Shell) AuthStateView() AuthState {
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
 	return AuthState{Status: s.authStatus, URL: s.authURL, Err: s.authErr, Busy: s.authBusy}
+}
+
+// RunReportForCurrentSite 用统一 Dispatcher 执行一个真实报告并保存视图。
+// 桌面只展示结果，不复制分析算法。
+func (s *Shell) RunReportForCurrentSite(ctx context.Context, reportID string) error {
+	if s.currentSite == nil {
+		return ErrDependencyMissing
+	}
+	if s.dep.Reports == nil {
+		return ErrDependencyMissing
+	}
+	params, err := json.Marshal(map[string]string{"site": s.currentSite.Domain})
+	if err != nil {
+		return err
+	}
+	result, err := s.dep.Reports.RunReport(ctx, contracts.Request{
+		Scope: s.currentSite.Scope(), Operation: "report." + reportID, Params: params,
+	})
+	if err != nil {
+		s.reportErr = err.Error()
+		s.setError(err)
+		return err
+	}
+	s.reportErr = ""
+	s.reportView = BuildReportView(result)
+	return nil
 }

@@ -35,10 +35,17 @@ func main() {
 
 	dispatcher := app.New(registry, db)
 	// 报告经统一 Dispatcher；生产数据依赖尚未注入时显式 dependency_missing。
-	mcp.RegisterReportHandlers(dispatcher, reports.NewService(reports.ProductionDepsFromEnv()))
+	reportService := reports.NewService(reports.ProductionDepsFromEnv())
+	mcp.RegisterReportHandlers(dispatcher, reportService)
+	mcp.RegisterAllReportOperations(dispatcher, reportService)
 	shell := appui.NewDesktopShell(appui.DesktopOptions{
 		Store:      db,
 		Dispatcher: dispatcher,
+		Deps: appui.Deps{
+			Sites:    appui.LiveSiteSource{},
+			Skills:   appui.LiveSkillSource{},
+			Settings: appui.LiveSettingsSource{},
+		},
 	})
 
 	mygo.App.WhenReady(func() {

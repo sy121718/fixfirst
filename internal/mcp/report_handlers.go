@@ -44,3 +44,16 @@ func RegisterReportHandlers(dispatcher *app.Dispatcher, service *reports.Service
 	dispatcher.Register("mcp.seo_describe_provider", missing("提供方连接状态"))
 	dispatcher.Register("mcp.seo_run_provider", missing("提供方连接状态"))
 }
+
+// RegisterAllReportOperations 把 28 个报告注册为 report.<id>，供桌面/内部调用。
+func RegisterAllReportOperations(dispatcher *app.Dispatcher, service *reports.Service) {
+	if dispatcher == nil || service == nil {
+		return
+	}
+	for _, spec := range reports.Catalog() {
+		id := spec.ID
+		dispatcher.Register("report."+id, func(ctx context.Context, request contracts.Request) (contracts.Result, error) {
+			return service.RunReport(ctx, request.Scope, id, request.Params)
+		})
+	}
+}
