@@ -162,6 +162,15 @@ func deriveDataAlerts(overview *dashboard.Overview) []alertItem {
 	add("平均点击率异常", overview.Search.CTR, overview.Previous.CTR, 0.20, false)
 	add("平均排名变差", overview.Search.Position, overview.Previous.Position, 0.20, true)
 	add("GA4 会话异常", overview.GA4.Sessions, overview.GA4.PrevSessions, 0.20, false)
+	if overview.Health.Known && overview.Health.Score < 60 {
+		reason := fmt.Sprintf("健康分 %d（%s）", overview.Health.Score, overview.Health.Grade)
+		if len(overview.Health.Factors) > 0 {
+			reason += "；" + overview.Health.Factors[0]
+		}
+		items = append(items, alertItem{
+			Title: "站点健康分偏低", Site: site, At: now, Severity: "warning", Reason: reason,
+		})
+	}
 	return items
 }
 

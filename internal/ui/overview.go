@@ -116,6 +116,7 @@ func renderOverview(c *ui.Context, s *Shell) {
 	}
 
 	renderSearchMetrics(c, t, *overview)
+	renderHealthCard(c, t, overview.Health)
 	renderSearchCharts(c, t, *overview)
 	renderGA4Section(c, s, t, *overview)
 	renderSearchTables(c, t, *overview)
@@ -141,7 +142,7 @@ func overviewMetric(c *ui.Context, t *ui.Theme, label, value string, delta delta
 		Background(cardColor(t)).Border(1, hairlineColor(t).Alpha(0.55)).
 		Shadow(0, 1, 3, 0, cardShadow(t)).Children(func() {
 		ui.Text(c, label).FontSize(12).TextColor(t.TextMuted)
-		ui.Text(c, value).FontSize(28).FontWeight(600).SingleLine()
+		ui.Text(c, value).Font(displayFont()).FontSize(28).FontWeight(600).LetterSpacing(-0.4).SingleLine()
 		ui.Text(c, delta.Text).FontSize(11).FontWeight(500).TextColor(delta.Color)
 	})
 }
@@ -322,7 +323,7 @@ func renderGA4Section(c *ui.Context, s *Shell, t *ui.Theme, overview dashboard.O
 func overviewMetricPlain(c *ui.Context, t *ui.Theme, label, value string, delta deltaText) {
 	ui.Column(c).Gap(3).Children(func() {
 		ui.Text(c, label).FontSize(11).TextColor(t.TextMuted)
-		ui.Text(c, value).FontSize(22).FontWeight(600).SingleLine()
+		ui.Text(c, value).Font(displayFont()).FontSize(22).FontWeight(600).LetterSpacing(-0.3).SingleLine()
 		ui.Text(c, delta.Text).FontSize(10).TextColor(delta.Color).SingleLine()
 	})
 }
@@ -335,10 +336,11 @@ func renderSearchTables(c *ui.Context, t *ui.Theme, overview dashboard.Overview)
 			queryRows = append(queryRows, []string{
 				row.Query, formatCount(row.Clicks), formatCount(row.Impressions),
 				formatPercent(row.CTR), formatPosition(row.Position),
+				positionChange(row.Position, row.PrevPosition, row.HasPrev),
 			})
 		}
-		overviewTableCard(c, t, "热门查询", "按点击排序", []string{"查询", "点击", "展示", "CTR", "排名"},
-			[]float32{2.6, 1, 1, 1, 1}, queryRows)
+		overviewTableCard(c, t, "热门查询", "按点击排序 · 含排名变化", []string{"查询", "点击", "展示", "CTR", "排名", "变化"},
+			[]float32{2.4, 0.9, 0.9, 0.8, 0.8, 0.9}, queryRows)
 
 		pageRows := make([][]string, 0, len(overview.Pages))
 		for _, row := range overview.Pages {
@@ -457,18 +459,12 @@ func displayPage(value string) string {
 
 // impressionsColor 是展示次数曲线的颜色。
 func impressionsColor(t *ui.Theme) ui.Color {
-	if t.Dark {
-		return ui.Hex("#7D7AFF")
-	}
-	return ui.Hex("#5E5CE6")
+	return PaletteFor(t).Secondary
 }
 
 // ga4Color 是 GA4 会话曲线的颜色。
 func ga4Color(t *ui.Theme) ui.Color {
-	if t.Dark {
-		return ui.Hex("#BF5AF2")
-	}
-	return ui.Hex("#AF52DE")
+	return PaletteFor(t).Secondary
 }
 
 // containsLabel 判断下拉选项是否包含当前选择。
@@ -479,4 +475,72 @@ func containsLabel(labels []string, value string) bool {
 		}
 	}
 	return false
+}
+
+// renderHealthCard 绘制站点健康分与影响因子。
+func renderHealthCard(c *ui.Context, t *ui.Theme, health dashboard.Health) {
+	uiCard(c, t, func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Column(c).Gap(1).Children(func() {
+				ui.Text(c, "站点健康").FontSize(12).TextColor(t.TextMuted)
+				ui.Text(c, health.Grade).FontSize(12).FontWeight(600).
+					TextColor(healthColor(t, health))
+			})
+			if health.Known {
+				ui.Text(c, fmt.Sprint(health.Score)).Font(displayFont()).
+					FontSize(30).FontWeight(600).LetterSpacing(-0.5).
+					TextColor(healthColor(t, health))
+			} else {
+				ui.Text(c, "—").Font(displayFont()).FontSize(30).FontWeight(600).
+					TextColor(t.TextMuted)
+			}
+			ui.Spacer(c)
+			ui.Text(c, "基于当前周期可用信号的相对分数，不是 Google 官方指标").
+				FontSize(10).TextColor(t.TextMuted)
+		})
+		if health.Known {
+			track := ui.Row(c).FillWidth().Height(6).Radius(999).
+				Background(subtleColor(t))
+			track.Children(func() {
+				ui.Box(c).WidthPercent(float32(health.Score)).Height(6).Radius(999).
+					Background(healthColor(t, health))
+			})
+			ui.Column(c).Gap(2).Children(func() {
+				for _, factor := range health.Factors {
+					ui.Text(c, "· "+factor).FontSize(11).TextColor(t.TextMuted)
+				}
+			})
+		}
+	})
+}
+
+func healthColor(t *ui.Theme, health dashboard.Health) ui.Color {
+	if !health.Known {
+		return t.TextMuted
+	}
+	switch {
+	case health.Score >= 85:
+		return t.Success
+	case health.Score >= 70:
+		return t.Accent
+	case health.Score >= 50:
+		return t.Warning
+	default:
+		return t.Danger
+	}
+}
+
+// positionChange 展示排名变化；排名数字下降表示名次提升。
+func positionChange(current, previous float64, hasPrevious bool) string {
+	if !hasPrevious || previous <= 0 || current <= 0 {
+		return "—"
+	}
+	delta := current - previous
+	if delta <= -0.05 {
+		return fmt.Sprintf("↑ %.1f", -delta)
+	}
+	if delta >= 0.05 {
+		return fmt.Sprintf("↓ %.1f", delta)
+	}
+	return "持平"
 }

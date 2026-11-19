@@ -304,7 +304,7 @@ func settingsTabIcon(id string) *ui.SVG {
 // renderSettingsGeneral 绘制外观与默认行为。
 func renderSettingsGeneral(c *ui.Context, s *Shell, t *ui.Theme) {
 	uiCard(c, t, func() {
-		sectionHeading(c, t, "外观", "跟随系统或固定主题")
+		sectionHeading(c, t, "主题", "四套 curated 配色，不开放任意颜色")
 		choice := 0
 		switch s.themeMode {
 		case "light":
@@ -313,8 +313,8 @@ func renderSettingsGeneral(c *ui.Context, s *Shell, t *ui.Theme) {
 			choice = 2
 		}
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Text(c, "主题").FontSize(13).Width(90)
-			if ui.Segmented(c, &choice, "跟随系统", "浅色", "深色").Label("主题").Changed() {
+			ui.Text(c, "明暗").FontSize(13).Width(90)
+			if ui.Segmented(c, &choice, "跟随系统", "浅色", "深色").Label("明暗").Changed() {
 				switch choice {
 				case 1:
 					s.setThemeMode("light")
@@ -323,6 +323,45 @@ func renderSettingsGeneral(c *ui.Context, s *Shell, t *ui.Theme) {
 				default:
 					s.setThemeMode("system")
 				}
+			}
+		})
+		ui.Grid(c).Columns(gridColumns(c, 2)).Gap(10).Children(func() {
+			for _, option := range ThemeOptions() {
+				option := option
+				canvas, cardColorValue := option.Canvas, option.Card
+				accent, textColor := option.Accent, option.Text
+				if t.Dark {
+					canvas, cardColorValue = option.DarkCanvas, option.DarkCard
+					accent, textColor = option.DarkAccent, option.DarkText
+				}
+				selected := s.themeID == option.ID
+				card := ui.Column(c).FillWidth().Gap(8).Padding(12).Radius(10).
+					Background(canvas).Border(1, hairlineColor(t).Alpha(0.6))
+				if selected {
+					card.BorderColor(accent).Border(2, accent)
+				}
+				card.Children(func() {
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, option.Name).FontSize(14).FontWeight(600).TextColor(textColor).Grow(1)
+						if selected {
+							tintedBadge(c, "当前", accent)
+						}
+					})
+					ui.Row(c).Gap(5).Children(func() {
+						for _, color := range []ui.Color{canvas, cardColorValue, accent, textColor} {
+							ui.Box(c).Size(22, 14).Radius(4).Background(color).
+								Border(1, textColor.Alpha(0.10))
+						}
+					})
+					ui.Text(c, option.Description).FontSize(11).TextColor(textColor.Alpha(0.65)).MaxLines(2)
+					if !selected {
+						if ui.Button(c, "使用此主题").Padding(3, 10).Radius(7).
+							TextColor(accent).Background(accent.Alpha(0.14)).
+							Clicked() {
+							s.setThemeID(option.ID)
+						}
+					}
+				})
 			}
 		})
 	})

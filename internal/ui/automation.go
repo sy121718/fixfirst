@@ -52,7 +52,7 @@ func automationStat(c *ui.Context, t *ui.Theme, label string, value int, color u
 		Background(cardColor(t)).Border(1, hairlineColor(t).Alpha(0.55)).
 		Shadow(0, 1, 3, 0, cardShadow(t)).Children(func() {
 		ui.Text(c, label).FontSize(11).TextColor(t.TextMuted)
-		ui.Text(c, fmt.Sprint(value)).FontSize(24).FontWeight(600).TextColor(color)
+		ui.Text(c, fmt.Sprint(value)).Font(displayFont()).FontSize(24).FontWeight(600).LetterSpacing(-0.3).TextColor(color)
 	})
 }
 

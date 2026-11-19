@@ -47,9 +47,18 @@ type Overview struct {
 	Queries   []QueryRow
 	Pages     []PageRow
 	GA4       GA4Overview
+	Health    Health
 	Status    string
 	Warnings  []string
 	LoadedAt  time.Time
+}
+
+// Health 是首页可用信号推导出的站点健康分；不是 Google 官方指标。
+type Health struct {
+	Known   bool
+	Score   int
+	Grade   string
+	Factors []string
 }
 
 // SearchTotals 是搜索表现合计；环比由调用方与上一周期比较。
@@ -72,11 +81,13 @@ type DayPoint struct {
 
 // QueryRow 是热门查询。
 type QueryRow struct {
-	Query       string
-	Clicks      float64
-	Impressions float64
-	CTR         float64
-	Position    float64
+	Query        string
+	Clicks       float64
+	Impressions  float64
+	CTR          float64
+	Position     float64
+	PrevPosition float64
+	HasPrev      bool
 }
 
 // PageRow 是热门页面。
@@ -203,16 +214,18 @@ func (s *Service) Load(ctx context.Context, site Site, days int) (Overview, erro
 
 	// 其余请求彼此独立，并行读取以缩短首屏时间。
 	var (
-		previous providers.Dataset
-		prevErr  error
-		queries  providers.Dataset
-		queryErr error
-		pages    providers.Dataset
-		pageErr  error
-		ga4      GA4Overview
-		wg       sync.WaitGroup
+		previous     providers.Dataset
+		prevErr      error
+		queries      providers.Dataset
+		queryErr     error
+		prevQueries  providers.Dataset
+		prevQueryErr error
+		pages        providers.Dataset
+		pageErr      error
+		ga4          GA4Overview
+		wg           sync.WaitGroup
 	)
-	wg.Add(4)
+	wg.Add(5)
 	go func() {
 		defer wg.Done()
 		previous, prevErr = s.fetchSearch(ctx, scope, site, prev, []string{"date"}, 400)
@@ -220,6 +233,10 @@ func (s *Service) Load(ctx context.Context, site Site, days int) (Overview, erro
 	go func() {
 		defer wg.Done()
 		queries, queryErr = s.fetchSearch(ctx, scope, site, rng, []string{"query"}, 100)
+	}()
+	go func() {
+		defer wg.Done()
+		prevQueries, prevQueryErr = s.fetchSearch(ctx, scope, site, prev, []string{"query"}, 100)
 	}()
 	go func() {
 		defer wg.Done()
@@ -247,6 +264,9 @@ func (s *Service) Load(ctx context.Context, site Site, days int) (Overview, erro
 	out.Search = totals(current.Rows)
 	out.Previous = totals(previous.Rows)
 	out.Queries = queryRows(queries.Rows, 10)
+	if prevQueryErr == nil {
+		attachPreviousPositions(out.Queries, prevQueries.Rows)
+	}
 	out.Pages = pageRows(pages.Rows, 10)
 	out.GA4 = ga4
 	if out.GA4.Error != "" {
@@ -256,7 +276,59 @@ func (s *Service) Load(ctx context.Context, site Site, days int) (Overview, erro
 	if current.Status == contracts.StatusPartial || out.GA4.Daily == nil {
 		out.Status = contracts.StatusPartial
 	}
+	out.Health = computeHealth(out)
 	return out, nil
+}
+
+// computeHealth 按当前周期可用信号给出 0-100 的相对健康分。
+func computeHealth(overview Overview) Health {
+	if overview.Search.Clicks == 0 && overview.Search.Impressions == 0 &&
+		overview.GA4.Sessions == 0 && len(overview.Queries) == 0 {
+		return Health{Grade: "数据不足"}
+	}
+	score := 100
+	var factors []string
+	penalize := func(condition bool, points int, reason string) {
+		if condition {
+			score -= points
+			factors = append(factors, reason)
+		}
+	}
+	drop := func(current, previous float64) bool {
+		return previous > 0 && (current-previous)/previous < -0.20
+	}
+	penalize(drop(overview.Search.Clicks, overview.Previous.Clicks), 20, "点击次数较上一周期下降超过 20%")
+	penalize(drop(overview.Search.Impressions, overview.Previous.Impressions), 10, "展示次数下降超过 20%")
+	penalize(drop(overview.Search.CTR, overview.Previous.CTR), 10, "平均点击率下降超过 20%")
+	penalize(overview.Previous.Position > 0 && overview.Search.Position > overview.Previous.Position*1.20,
+		10, "平均排名明显变差")
+	penalize(drop(overview.GA4.Sessions, overview.GA4.PrevSessions), 15, "GA4 会话下降超过 20%")
+	penalize(len(overview.Warnings) > 0, minInt(15, len(overview.Warnings)*5),
+		fmt.Sprintf("报告有 %d 条警告", len(overview.Warnings)))
+	penalize(overview.GA4.Error != "", 10, "GA4 数据不完整："+overview.GA4.Error)
+	if score < 0 {
+		score = 0
+	}
+	grade := "风险"
+	switch {
+	case score >= 85:
+		grade = "优秀"
+	case score >= 70:
+		grade = "良好"
+	case score >= 50:
+		grade = "需关注"
+	}
+	if len(factors) == 0 {
+		factors = append(factors, "当前周期没有明显异常信号")
+	}
+	return Health{Known: true, Score: score, Grade: grade, Factors: factors}
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 // fetchSearch 读取一页 GSC 数据；property 使用真实属性 URL 或 sc-domain。
@@ -640,4 +712,23 @@ func propertyOptions(properties []google.PropertySummary) []PropertyOption {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// attachPreviousPositions 把上一周期同查询的排名附到当前行，用于排名变化。
+func attachPreviousPositions(rows []QueryRow, previous []providers.Row) {
+	index := map[string]float64{}
+	for _, row := range previous {
+		if len(row.Keys) == 0 {
+			continue
+		}
+		position, ok := row.Metrics["position"]
+		if ok {
+			index[row.Keys[0]] = position
+		}
+	}
+	for i := range rows {
+		if position, ok := index[rows[i].Query]; ok {
+			rows[i].PrevPosition, rows[i].HasPrev = position, true
+		}
+	}
 }

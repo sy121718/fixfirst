@@ -8,7 +8,8 @@ import (
 
 // Preferences 是桌面用户的工作区偏好。
 type Preferences struct {
-	Theme          string `json:"theme,omitempty"` // system / light / dark
+	Theme          string `json:"theme,omitempty"`   // system / light / dark
+	ThemeID        string `json:"themeId,omitempty"` // ink-gold / celadon / deep-sea / vermilion
 	DefaultSiteKey string `json:"defaultSiteKey,omitempty"`
 	OverviewDays   int    `json:"overviewDays,omitempty"`
 }
@@ -34,6 +35,9 @@ func (LivePreferences) Load() (Preferences, error) {
 	}
 	if prefs.Theme != "light" && prefs.Theme != "dark" {
 		prefs.Theme = "system"
+	}
+	if _, ok := themePackByID[prefs.ThemeID]; !ok {
+		prefs.ThemeID = "ink-gold"
 	}
 	if prefs.OverviewDays != 7 && prefs.OverviewDays != 28 && prefs.OverviewDays != 90 {
 		prefs.OverviewDays = 28
@@ -69,6 +73,9 @@ func (s *Shell) ensurePreferences() {
 	default:
 		s.themeMode = "system"
 	}
+	if _, ok := themePackByID[prefs.ThemeID]; ok {
+		s.themeID = prefs.ThemeID
+	}
 	s.defaultSiteKey = prefs.DefaultSiteKey
 	if prefs.OverviewDays == 7 || prefs.OverviewDays == 28 || prefs.OverviewDays == 90 {
 		s.overviewDays = prefs.OverviewDays
@@ -82,7 +89,8 @@ func (s *Shell) currentPreferences() Preferences {
 		theme = "system"
 	}
 	return Preferences{
-		Theme: theme, DefaultSiteKey: s.defaultSiteKey, OverviewDays: s.overviewDays,
+		Theme: theme, ThemeID: s.themeID,
+		DefaultSiteKey: s.defaultSiteKey, OverviewDays: s.overviewDays,
 	}
 }
 
@@ -100,6 +108,15 @@ func (s *Shell) setThemeMode(mode string) {
 		mode = "system"
 	}
 	s.themeMode = mode
+	s.savePreferences()
+}
+
+// setThemeID 切换主题包并持久化。
+func (s *Shell) setThemeID(id string) {
+	if _, ok := themePackByID[id]; !ok {
+		return
+	}
+	s.themeID = id
 	s.savePreferences()
 }
 

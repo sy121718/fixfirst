@@ -153,6 +153,7 @@ type Shell struct {
 	systemCaptured bool
 	systemDark     bool
 	themeMode      string
+	themeID        string
 	defaultSiteKey string
 	settingsTab    string
 
@@ -219,7 +220,8 @@ type siteLoadResult struct {
 // NewShell 创建操作面；依赖可以为空，缺失时显式显示。
 func NewShell(dep Deps) *Shell {
 	return &Shell{dep: dep, siteLoads: make(chan siteLoadResult, 1),
-		panel: PanelOverview, overviewDays: 28, capabilitySurface: 1}
+		panel: PanelOverview, overviewDays: 28, capabilitySurface: 1,
+		themeID: "ink-gold"}
 }
 
 // Deps 返回当前注入依赖，供各面板判断能力是否可用。
@@ -620,7 +622,7 @@ func (s *Shell) Render(c *ui.Context) {
 		s.systemDark = c.Theme() != nil && c.Theme().Dark
 		s.systemCaptured = true
 	}
-	t := themeForMode(c, s.themeMode, s.systemDark)
+	t := themeForMode(c, s.themeMode, s.systemDark, s.themeID)
 	if s.dep.Automation != nil && !s.automationWired {
 		s.dep.Automation.SetOnChange(func() { c.Invalidate() })
 		s.dep.Automation.EnsureScheduler()
@@ -699,7 +701,8 @@ func (s *Shell) renderCompactNav(c *ui.Context, t *ui.Theme) {
 
 // renderSidebar 绘制品牌、分区导航与底部状态。
 func (s *Shell) renderSidebar(c *ui.Context, t *ui.Theme) {
-	ui.Column(c).Width(236).Shrink(0).FillHeight().Background(sidebarColor(t)).
+	ui.Column(c).Width(236).Shrink(0).FillHeight().
+		Gradient(sidebarColor(t), sidebarDeepColor(t), 180).
 		BorderWidth(0, 1, 0, 0).BorderColor(hairlineColor(t)).Children(func() {
 		ui.Row(c).Padding(18, 16, 10).Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Size(30, 30).Radius(9).Gradient(ui.Hex("#0A84FF"), ui.Hex("#0057D9"), 145).

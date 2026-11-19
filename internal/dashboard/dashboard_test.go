@@ -224,3 +224,24 @@ func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("content-type", "application/json")
 	_ = json.NewEncoder(w).Encode(value)
 }
+
+// TestHealthScore 验证健康分按环比下降扣分，空数据保持未知。
+func TestHealthScore(t *testing.T) {
+	empty := computeHealth(Overview{})
+	if empty.Known {
+		t.Fatalf("空数据不应给出健康分: %+v", empty)
+	}
+	overview := Overview{
+		Search:   SearchTotals{Clicks: 50, Impressions: 500, CTR: 0.05, Position: 12},
+		Previous: SearchTotals{Clicks: 100, Impressions: 1000, CTR: 0.1, Position: 8},
+		GA4:      GA4Overview{Sessions: 50, PrevSessions: 100},
+		Warnings: []string{"GA4 部分数据缺失"},
+	}
+	health := computeHealth(overview)
+	if !health.Known || health.Score >= 100 || health.Grade == "" {
+		t.Fatalf("健康分计算错误: %+v", health)
+	}
+	if len(health.Factors) == 0 {
+		t.Fatalf("健康分需要给出因子")
+	}
+}

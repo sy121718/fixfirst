@@ -72,6 +72,16 @@ func (memoryFake) Search(query string, limit int) []memory.Hit {
 	return hits
 }
 
+type themePrefs struct {
+	themeID string
+	mode    string
+}
+
+func (p themePrefs) Load() (appui.Preferences, error) {
+	return appui.Preferences{ThemeID: p.themeID, Theme: p.mode, OverviewDays: 28}, nil
+}
+func (themePrefs) Save(appui.Preferences) error { return nil }
+
 func (memoryFake) Add(entry memory.Entry) (memory.Entry, bool, error) { return entry, true, nil }
 func (memoryFake) SyncTasks([]automation.Task) (int, error)           { return 0, nil }
 
@@ -201,6 +211,10 @@ func (overviewFake) Load(_ context.Context, site dashboard.Site, days int) (dash
 				{Page: "/blog/b", Sessions: 420, Users: 350, KeyEvents: 12},
 			},
 		},
+		Health: dashboard.Health{
+			Known: true, Score: 92, Grade: "优秀",
+			Factors: []string{"当前周期没有明显异常信号"},
+		},
 		Status: contracts.StatusComplete,
 	}, nil
 }
@@ -269,21 +283,6 @@ func main() {
 		}
 		fmt.Println("/tmp/" + name + ".png")
 	}
-	shotDark := func(name string, view func(*ui.Context)) {
-		tester := ui.NewTesterWith(view, 1180, 760, ui.TesterOptions{Dark: true})
-		time.Sleep(100 * time.Millisecond)
-		tester.Frame()
-		img := tester.Image()
-		file, err := os.Create("/tmp/" + name + ".png")
-		if err != nil {
-			panic(err)
-		}
-		defer file.Close()
-		if err := png.Encode(file, img); err != nil {
-			panic(err)
-		}
-		fmt.Println("/tmp/" + name + ".png")
-	}
 
 	dep := appui.Deps{
 		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{}, Overview: overviewFake{},
@@ -329,6 +328,20 @@ func main() {
 	broken := appui.NewShell(appui.Deps{Sites: failingSites{}, Skills: fakes{}, Settings: fakes{}, Overview: overviewFake{}})
 	shot("preview-error", broken.Render)
 
-	shell.NavTo(appui.PanelOverview)
-	shotDark("preview-overview-dark", shell.Render)
+	for _, theme := range []struct {
+		name, id, mode string
+	}{
+		{"preview-theme-celadon", "celadon", "light"},
+		{"preview-theme-vermilion", "vermilion", "light"},
+		{"preview-theme-ink-dark", "ink-gold", "dark"},
+	} {
+		themeShell := appui.NewShell(appui.Deps{
+			Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{},
+			Overview: overviewFake{}, Automation: automationFake{}, Memory: memoryFake{},
+			Preferences: themePrefs{themeID: theme.id, mode: theme.mode},
+		})
+		_ = themeShell.LoadSites(context.Background())
+		themeShell.NavTo(appui.PanelOverview)
+		shot(theme.name, themeShell.Render)
+	}
 }

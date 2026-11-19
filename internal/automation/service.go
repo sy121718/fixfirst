@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"mygo-seo/internal/contracts"
@@ -35,6 +36,7 @@ type Workflow struct {
 	ReportID    string
 	Kind        string // report / skill
 	Skill       string
+	URLParam    bool // 报告需要站点首页 URL，而不是 site 参数
 }
 
 // Workflows 返回首页与任务中心提供的自动化预设。
@@ -69,6 +71,11 @@ func Workflows() []Workflow {
 			ID: "site-onboarding-skill", Title: "站点入驻检查（原生 Skill）",
 			Description: "运行设置检查、索引覆盖与搜索表现，生成入驻摘要。",
 			Kind:        "skill", Skill: "seo-site-onboarding",
+		},
+		{
+			ID: "performance-health", Title: "性能与 CWV 检查",
+			Description: "对站点首页运行 Lighthouse 与 CrUX 性能检查。",
+			ReportID:    "performance-audit", URLParam: true,
 		},
 	}
 }
@@ -146,7 +153,11 @@ func (s *Service) run(site Site, workflow Workflow, taskID string) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	params, _ := json.Marshal(map[string]string{"site": site.Domain})
+	requestParams := map[string]string{"site": site.Domain}
+	if workflow.URLParam {
+		requestParams = map[string]string{"url": siteHomeURL(site.Domain), "strategy": "mobile"}
+	}
+	params, _ := json.Marshal(requestParams)
 	var result contracts.Result
 	var err error
 	if workflow.Kind == "skill" {
@@ -275,4 +286,16 @@ func (s *Service) RunDue(now time.Time) int {
 		_, _ = s.StartScheduled(site, schedule.WorkflowID)
 	}
 	return len(due)
+}
+
+// siteHomeURL 从 GSC 属性推导可审计的首页 URL。
+func siteHomeURL(domain string) string {
+	domain = strings.TrimSpace(domain)
+	if strings.HasPrefix(domain, "sc-domain:") {
+		return "https://" + strings.TrimPrefix(domain, "sc-domain:") + "/"
+	}
+	if strings.HasPrefix(domain, "http://") || strings.HasPrefix(domain, "https://") {
+		return domain
+	}
+	return "https://" + domain + "/"
 }
