@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -35,7 +36,7 @@ func (fakes) SaveOverview(string, int, dashboard.Overview) error { return nil }
 
 func (fakes) ListSites(context.Context) ([]appui.Site, appui.LoadStatus, error) {
 	return []appui.Site{
-		{ID: 1, WorkspaceID: 1, Key: "https://demo-a.example/", Domain: "https://demo-a.example/",
+		{ID: 1, WorkspaceID: 1, Key: previewSiteKey, Domain: previewSiteKey,
 			Label: "演示站点 A", Connection: "GSC · siteOwner", DataDate: "2026-11-17",
 			GA4Property: "properties/123"},
 		{ID: 2, WorkspaceID: 1, Key: "https://demo-b.example/", Domain: "https://demo-b.example/",
@@ -362,10 +363,14 @@ func runPreview() error {
 	if err := aicfg.Save(aicfg.Config{Backend: "ollama", BaseURL: "https://preview.invalid", ChatModel: "preview-chat"}); err != nil {
 		return err
 	}
-	return renderPreviews(dir, previewDeps(docs))
+	runID, err := seedWorkspace(context.Background(), db)
+	if err != nil {
+		return fmt.Errorf("准备单站与团队演示记录：%w", err)
+	}
+	return renderPreviews(dir, previewDeps(db, docs), runID)
 }
 
-func previewDeps(docs appui.DocumentSource) appui.Deps {
+func previewDeps(db *sql.DB, docs appui.DocumentSource) appui.Deps {
 	auto := automationFake{}
 	return appui.Deps{
 		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{}, Overview: overviewFake{},
@@ -373,5 +378,6 @@ func previewDeps(docs appui.DocumentSource) appui.Deps {
 		Audit: appui.LocalAuditSource{Automation: auto}, Approvals: appui.LocalApprovals{},
 		Memory: memoryFake{}, Rankings: rankFake{}, Notifications: notificationFake{}, Documents: docs, Sitemap: sitemapFake{},
 		Cache: fakes{}, Preferences: appui.LivePreferences{},
+		OpenWorkspaceDB: func() (*sql.DB, error) { return db, nil }, DetailSearch: previewSearch{db},
 	}
 }

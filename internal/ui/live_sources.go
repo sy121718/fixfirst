@@ -36,9 +36,13 @@ func (LiveSiteSource) ListSites(ctx context.Context) ([]Site, LoadStatus, error)
 		TokenStore: tokenStore,
 		SitesURL:   os.Getenv("SEO_GSC_SITES_URL"),
 	})
+	grant := currentOverviewGrant()
 	entries, err := client.ListSites(ctx)
 	if err != nil {
 		return nil, StatusError, err
+	}
+	if grant == "" || currentOverviewGrant() != grant {
+		return nil, StatusDependencyMissing, fmt.Errorf("站点读取期间授权已变化，请重新读取")
 	}
 	bindings := map[string]string{}
 	_ = storeCfg.Load("ga4-bindings.json", &bindings)
@@ -54,7 +58,7 @@ func (LiveSiteSource) ListSites(ctx context.Context) ([]Site, LoadStatus, error)
 			ID:          int64(index + 1),
 			WorkspaceID: 1, Key: entry.SiteURL, Domain: entry.SiteURL,
 			Label: label, Connection: "GSC · " + entry.PermissionLevel,
-			GA4Property: property,
+			GA4Property: property, GrantID: grant,
 		}
 		if property == "" {
 			site.MissingSources = []string{"GA4 属性未绑定到此站点"}

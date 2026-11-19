@@ -46,9 +46,13 @@ func (l *LocalDataCache) LoadSites() ([]Site, time.Time, bool, error) {
 	if err != nil {
 		return nil, time.Time{}, false, err
 	}
+	grant := currentOverviewGrant()
+	if grant == "" {
+		return nil, time.Time{}, false, nil
+	}
 	var sites []Site
-	at, ok, err := store.GetInto(context.Background(), "sites-v1", &sites)
-	if err != nil || !ok || len(sites) == 0 {
+	at, ok, err := store.GetInto(context.Background(), "sites-v2|"+grant, &sites)
+	if err != nil || !ok || len(sites) == 0 || grant != currentOverviewGrant() {
 		return nil, at, false, err
 	}
 	return sites, at, true, nil
@@ -60,7 +64,16 @@ func (l *LocalDataCache) SaveSites(sites []Site) error {
 	if err != nil {
 		return err
 	}
-	return store.PutJSON(context.Background(), "sites-v1", sites, time.Now())
+	grant := currentOverviewGrant()
+	if grant == "" {
+		return fmt.Errorf("没有可关联的本机授权，未写站点缓存")
+	}
+	for _, site := range sites {
+		if site.GrantID != grant {
+			return fmt.Errorf("站点清单不属于当前授权，未写入缓存")
+		}
+	}
+	return store.PutJSON(context.Background(), "sites-v2|"+grant, sites, time.Now())
 }
 
 // LoadOverview 读取一个站点在指定周期内的首页快照。
@@ -69,9 +82,13 @@ func (l *LocalDataCache) LoadOverview(siteKey string, days int) (dashboard.Overv
 	if err != nil {
 		return dashboard.Overview{}, time.Time{}, false, err
 	}
+	grant := currentOverviewGrant()
+	if grant == "" {
+		return dashboard.Overview{}, time.Time{}, false, nil
+	}
 	var overview dashboard.Overview
-	at, ok, err := store.GetInto(context.Background(), overviewCacheKey(siteKey, days), &overview)
-	if err != nil || !ok {
+	at, ok, err := store.GetInto(context.Background(), overviewCacheKey(grant, siteKey, days), &overview)
+	if err != nil || !ok || overview.GrantID != grant || overview.Site.Key != siteKey || overview.Days != days || grant != currentOverviewGrant() {
 		return dashboard.Overview{}, at, false, err
 	}
 	return overview, at, true, nil
@@ -83,12 +100,16 @@ func (l *LocalDataCache) SaveOverview(siteKey string, days int, overview dashboa
 	if err != nil {
 		return err
 	}
-	return store.PutJSON(context.Background(), overviewCacheKey(siteKey, days), overview, time.Now())
+	grant := currentOverviewGrant()
+	if grant == "" || overview.GrantID != grant || overview.Site.Key != siteKey || overview.Days != days {
+		return fmt.Errorf("概览与当前授权、属性或周期不匹配，未写入缓存")
+	}
+	return store.PutJSON(context.Background(), overviewCacheKey(grant, siteKey, days), overview, time.Now())
 }
 
-// overviewCacheKey 生成首页缓存的稳定键。
-func overviewCacheKey(siteKey string, days int) string {
-	return fmt.Sprintf("overview-v1|%s|%d", siteKey, days)
+// overviewCacheKey 不复用不能证明所属账号的旧缓存。
+func overviewCacheKey(grant, siteKey string, days int) string {
+	return fmt.Sprintf("overview-v2|%s|%s|%d", grant, siteKey, days)
 }
 
 // cacheAgeText 返回缓存年龄的可读说明。

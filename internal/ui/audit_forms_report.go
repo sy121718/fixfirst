@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -18,17 +19,19 @@ type auditReportRequest struct {
 	target        string // 单页 URL 或全站体检的 Sitemap URL
 	limit         int    // 大于零表示有 Sitemap 准备阶段
 	discoveryNote string
+	discovery     *SitemapDiscovery // 原始范围也随请求保存；重试不重新发现或丢掉未送检页。
 	partialScope  bool
 }
 
 // prepareURLs 固定实际送检的清单；运行报告失败后重试不得重新发现或扩展范围。
 func (r *auditReportRequest) prepareURLs(d SitemapDiscovery) error {
+	r.discovery = &d
 	r.discoveryNote = sitemapNote(d)
 	if len(d.URLs) == 0 {
 		return fmt.Errorf("Sitemap 未发现可体检的页面 URL，请核对地址后重新发现。%s", r.discoveryNote)
 	}
 	n := min(len(d.URLs), r.limit)
-	r.partialScope = n < len(d.URLs) || d.Truncated || len(d.Errors) > 0 || d.Excluded > 0
+	r.partialScope = n < len(d.URLs) || d.Truncated || len(d.Errors) > 0 || d.Excluded > 0 || d.Outside > 0
 	r.discoveryNote += fmt.Sprintf("；本次送检 %d 页", n)
 	if n < len(d.URLs) {
 		r.discoveryNote += fmt.Sprintf("，另有 %d 页因体检上限未送检", len(d.URLs)-n)
@@ -69,25 +72,45 @@ func (s *Shell) startBoundReport(c *ui.Context, req auditReportRequest) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), req.timeout)
 		defer cancel()
 		defer c.Invalidate()
-		if req.limit > 0 && len(req.params) == 0 {
-			d, err := s.discoverSitemap(ctx, req.site, req.target)
-			if err == nil {
-				err = req.prepareURLs(d)
-			}
-			s.reportMu.Lock()
-			if s.reportToken == token {
-				s.lastReport = req
-				if err != nil {
-					s.reportRunning, s.reportErr = false, "Sitemap 准备失败："+err.Error()
+		if req.limit == 0 {
+			_ = s.runReportForSiteWithParams(ctx, req.site, req.id, req.params, token)
+			return
+		}
+		h, err := s.beginHistory(ctx, req.site, req.id, req.target)
+		if err == nil {
+			d := req.discovery
+			if len(req.params) == 0 {
+				var found SitemapDiscovery
+				found, err = s.discoverSitemap(ctx, req.site, req.target)
+				d = &found
+				if err == nil {
+					err = req.prepareURLs(found)
 				}
 			}
-			s.reportMu.Unlock()
-			if err != nil {
-				return
+			// 无论是预览清单、直接开始还是重试，都在发出抓取请求前持久化完整发现。
+			if d != nil {
+				err = errors.Join(err, h.discovery(ctx, *d, err))
 			}
-			c.Invalidate()
+			if h != nil && req.partialScope {
+				h.partial = true
+			}
 		}
-		_ = s.runReportForSiteWithParams(ctx, req.site, req.id, req.params, token)
+		if err != nil {
+			err = errors.Join(err, h.finish(ctx, "failed", failedHistoryNote(err), nil))
+		}
+		s.reportMu.Lock()
+		if s.reportToken == token {
+			s.lastReport = req
+			if err != nil {
+				s.reportRunning, s.reportErr = false, "Sitemap 准备失败："+err.Error()
+			}
+		}
+		s.reportMu.Unlock()
+		if err != nil {
+			return
+		}
+		c.Invalidate()
+		_ = s.runReportForSiteWithParams(ctx, req.site, req.id, req.params, token, h)
 	}()
 	return true
 }

@@ -65,12 +65,12 @@ func NewGSC(cfg GSCConfig) *GSC {
 	return &GSC{cfg: cfg}
 }
 
-// searchRow 是 Search Analytics 的上游行。
-type searchRow struct {
+// SearchAnalyticsRow 是 Search Analytics 的上游行。
+type SearchAnalyticsRow struct {
 	Keys        []string `json:"keys"`
 	Clicks      *float64 `json:"clicks"`
 	Impressions *float64 `json:"impressions"`
-	Ctr         *float64 `json:"ctr"`
+	CTR         *float64 `json:"ctr"`
 	Position    *float64 `json:"position"`
 }
 
@@ -136,14 +136,118 @@ func (g *GSC) baseURL() string {
 
 // searchRequest 是 Search Analytics 请求体。
 type searchRequest struct {
-	StartDate       string   `json:"startDate"`
-	EndDate         string   `json:"endDate"`
-	Dimensions      []string `json:"dimensions,omitempty"`
-	Type            string   `json:"type,omitempty"`
-	DataState       string   `json:"dataState,omitempty"`
-	AggregationType string   `json:"aggregationType,omitempty"`
-	RowLimit        int      `json:"rowLimit"`
-	StartRow        int      `json:"startRow"`
+	StartDate       string              `json:"startDate"`
+	EndDate         string              `json:"endDate"`
+	Dimensions      []string            `json:"dimensions,omitempty"`
+	Type            string              `json:"type,omitempty"`
+	DataState       string              `json:"dataState,omitempty"`
+	AggregationType string              `json:"aggregationType,omitempty"`
+	RowLimit        int                 `json:"rowLimit"`
+	StartRow        int                 `json:"startRow"`
+	FilterGroups    []searchFilterGroup `json:"dimensionFilterGroups,omitempty"`
+}
+
+type searchFilterGroup struct {
+	GroupType string         `json:"groupType"`
+	Filters   []searchFilter `json:"filters"`
+}
+
+type searchFilter struct {
+	Dimension  string `json:"dimension"`
+	Operator   string `json:"operator"`
+	Expression string `json:"expression"`
+}
+
+// SearchDetailLimit 是本站单次明细采集的原始行数上限，不是 Google 可报告的总行数。
+const SearchDetailLimit = 25000
+
+// SearchDetailRequest 固定一次明细采集的属性、实际日期和可选交叉维度过滤。
+// 精确过滤值按原文发送，不改大小写、URL 或空格。
+type SearchDetailRequest struct {
+	Property                           string
+	Range                              providers.DateRange
+	Dimension, FilterDimension, Filter string
+}
+
+// Validate 只接受已确定的日期和 query/page 两种维度，禁止无值过滤或同维度下钻。
+func (q SearchDetailRequest) Validate() error {
+	if strings.TrimSpace(q.Property) == "" || q.Range.StartDate == "" || q.Range.EndDate == "" {
+		return providers.Error(providers.CodeInvalidInput, "搜索明细需要完整属性和明确的起止日期", false, nil)
+	}
+	if _, err := providers.ResolveRange(q.Range.StartDate, q.Range.EndDate, 0, time.Time{}, nil); err != nil {
+		return err
+	}
+	validDimension := func(d string) bool { return d == "query" || d == "page" }
+	if !validDimension(q.Dimension) || (q.FilterDimension == "") != (q.Filter == "") ||
+		(q.FilterDimension != "" && (!validDimension(q.FilterDimension) || q.FilterDimension == q.Dimension)) {
+		return providers.Error(providers.CodeInvalidInput, "搜索明细仅支持 query/page 及其反向精确过滤", false, nil)
+	}
+	return nil
+}
+
+// WalkSearchDetail 在同一授权和窗口分批读取明细，返回是否确因本机上限截断。
+// 短页即停止；恰好满额时仅多探测一行，不把探测行交给调用方。
+func (g *GSC) WalkSearchDetail(ctx context.Context, scope contracts.Scope, q SearchDetailRequest, visit func([]SearchAnalyticsRow)) (bool, error) {
+	if err := providers.ValidateSiteScope(scope); err != nil {
+		return false, err
+	}
+	if err := q.Validate(); err != nil {
+		return false, err
+	}
+	if g.cfg.Property != "" && g.cfg.Property != q.Property {
+		return false, providers.Error(providers.CodeWrongProperty, "明细属性与连接属性不一致", false, nil)
+	}
+	if g.cfg.TokenStore == nil {
+		return false, providers.Error(providers.CodeDependencyMissing, "明细读取需要 Google 授权", false, nil)
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	token, err := g.cfg.TokenStore.AccessToken(ctx, g.cfg.ConnectionID)
+	if err != nil {
+		return false, err
+	}
+	endpoint := fmt.Sprintf("%s/sites/%s/searchAnalytics/query", g.baseURL(), url.PathEscape(q.Property))
+	body := searchRequest{StartDate: q.Range.StartDate, EndDate: q.Range.EndDate, Dimensions: []string{q.Dimension}, Type: "web", DataState: "final", AggregationType: "auto"}
+	if q.FilterDimension != "" {
+		body.FilterGroups = []searchFilterGroup{{GroupType: "and", Filters: []searchFilter{{Dimension: q.FilterDimension, Operator: "equals", Expression: q.Filter}}}}
+	}
+	pageSize := 1000
+	if g.cfg.PageSize > 0 {
+		pageSize = min(pageSize, g.cfg.PageSize)
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		body.RowLimit = min(pageSize, SearchDetailLimit-body.StartRow)
+		probe := body.RowLimit == 0
+		if probe {
+			body.RowLimit = 1
+		}
+		var page *struct {
+			Rows []SearchAnalyticsRow `json:"rows"`
+		}
+		if err := g.postJSON(ctx, endpoint, token, body, &page); err != nil {
+			return false, err
+		}
+		if page == nil || len(page.Rows) > body.RowLimit {
+			return false, providers.Error(providers.CodeUnavailable, "Search Console 明细分页响应异常", false, nil)
+		}
+		if probe {
+			return len(page.Rows) != 0, nil
+		}
+		for _, row := range page.Rows {
+			if len(row.Keys) != 1 || row.Keys[0] == "" {
+				return false, providers.Error(providers.CodeUnavailable, "Search Console 明细行缺少所请求的维度值", false, nil)
+			}
+		}
+		visit(page.Rows)
+		if len(page.Rows) < body.RowLimit {
+			return false, nil
+		}
+		body.StartRow += len(page.Rows)
+	}
 }
 
 func (g *GSC) fetchSearch(ctx context.Context, params map[string]json.RawMessage, now time.Time) (providers.Dataset, error) {
@@ -189,7 +293,7 @@ func (g *GSC) fetchSearch(ctx context.Context, params map[string]json.RawMessage
 	endpoint := fmt.Sprintf("%s/sites/%s/searchAnalytics/query",
 		g.baseURL(), url.PathEscape(property))
 
-	var rows []searchRow
+	var rows []SearchAnalyticsRow
 	startRow := 0
 	for {
 		limit := pageSize
@@ -210,7 +314,7 @@ func (g *GSC) fetchSearch(ctx context.Context, params map[string]json.RawMessage
 			StartRow:        startRow,
 		}
 		var page struct {
-			Rows []searchRow `json:"rows"`
+			Rows []SearchAnalyticsRow `json:"rows"`
 		}
 		if err := g.postJSON(ctx, endpoint, token, body, &page); err != nil {
 			return providers.Dataset{}, err
@@ -241,8 +345,8 @@ func (g *GSC) fetchSearch(ctx context.Context, params map[string]json.RawMessage
 		if row.Impressions != nil {
 			metrics["impressions"] = *row.Impressions
 		}
-		if row.Ctr != nil {
-			metrics["ctr"] = *row.Ctr
+		if row.CTR != nil {
+			metrics["ctr"] = *row.CTR
 		}
 		if row.Position != nil {
 			metrics["position"] = *row.Position

@@ -144,12 +144,61 @@ func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, string
 	return vectors, c.space(), nil
 }
 
-// Chat 使用 system 与 user 提示完成一次问答。
+// ChatResult 仅记录服务实际返回的纯文本、模型名与用量；未报告的计数为 nil。
+// 请求模型名、估算金额和估算 token 均不用于补缺。
+type ChatResult struct {
+	Text, Model                            string
+	InputTokens, OutputTokens, TotalTokens *int
+}
+
+// Chat 使用 system 与 user 提示完成一次问答，保留原知识库调用约定。
 func (c *Client) Chat(ctx context.Context, system, user string) (string, error) {
+	r, err := c.chat(ctx, system, user)
+	return r.Text, err
+}
+
+func (c *Client) chat(ctx context.Context, system, user string) (ChatResult, error) {
 	if c.backend == BackendOllama {
 		return c.chatOllama(ctx, system, user)
 	}
 	return c.chatOpenAI(ctx, system, user)
+}
+
+// ChatDetailed 仅向显式选择的端点发送 system 和 user 文本，不跟随重定向或尝试其他模型。
+// 服务可能回显凭据、URL 或提示词，因此错误信息不带响应正文，结果也会移除本次凭据。
+func (c *Client) ChatDetailed(ctx context.Context, system, user string) (ChatResult, error) {
+	if !c.ChatReady() {
+		return ChatResult{}, ErrNotConfigured
+	}
+	one := *c
+	one.http = &http.Client{Transport: c.http.Transport, Timeout: c.http.Timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	r, err := one.chat(ctx, system, user)
+	// 凭据回显不是可记账的模型名，也不能当作正常答复交给后续角色。
+	if key := strings.TrimSpace(c.cfg.APIKey); key != "" {
+		if strings.Contains(r.Model, key) {
+			r.Model = ""
+		}
+		if strings.Contains(r.Text, key) {
+			r.Text = ""
+			return r, errors.New("ai: 对话结果包含连接凭据，未采用")
+		}
+	}
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return ChatResult{}, context.Canceled
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return ChatResult{}, context.DeadlineExceeded
+		}
+		return r, errors.New("ai: 对话失败，请检查所选连接和模型")
+	}
+	if strings.TrimSpace(r.Text) == "" {
+		r.Text = ""
+		return r, errors.New("ai: 对话服务未返回文本")
+	}
+	return r, nil
 }
 
 func (c *Client) space() string {

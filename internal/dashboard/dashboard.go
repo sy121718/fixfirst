@@ -19,9 +19,10 @@ import (
 
 // Site 是首页所需的站点标识，由调用方从站点列表转换。
 type Site struct {
-	Key    string
-	Domain string
-	Label  string
+	WorkspaceID int64
+	Key         string
+	Domain      string
+	Label       string
 }
 
 // Runner 读取一个站点在指定天数内的首页数据。
@@ -40,6 +41,8 @@ type PropertyOption struct {
 
 // Overview 是首页一次加载的完整快照。
 type Overview struct {
+	// GrantID 是本机授权的非凭据摘要；旧快照没有来源证明，不作为模型输入。
+	GrantID   string `json:"grantId,omitempty"`
 	Site      Site
 	Days      int
 	Range     providers.DateRange

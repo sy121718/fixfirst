@@ -341,7 +341,7 @@ func (s *Shell) fetchCompareOverview(c *ui.Context, site Site, days int, key str
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		overview, err := s.dep.Overview.Load(ctx, dashboard.Site{
-			Key: site.Key, Domain: site.Domain, Label: site.Label,
+			WorkspaceID: site.WorkspaceID, Key: site.Key, Domain: site.Domain, Label: site.Label,
 		}, days)
 		if err == nil && s.dep.Cache != nil {
 			_ = s.dep.Cache.SaveOverview(site.Key, days, overview)

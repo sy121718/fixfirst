@@ -60,12 +60,12 @@ func (c *Client) embedOpenAI(ctx context.Context, texts []string) ([][]float32, 
 }
 
 // chatOpenAI 调用 OpenAI 兼容的 /v1/chat/completions 接口。
-func (c *Client) chatOpenAI(ctx context.Context, system, user string) (string, error) {
+func (c *Client) chatOpenAI(ctx context.Context, system, user string) (ChatResult, error) {
 	if c.cfg.APIKey == "" {
-		return "", fmt.Errorf("%w: OpenAI 兼容后端缺少 API key", ErrNotConfigured)
+		return ChatResult{}, fmt.Errorf("%w: OpenAI 兼容后端缺少 API key", ErrNotConfigured)
 	}
 	if c.cfg.ChatModel == "" {
-		return "", fmt.Errorf("%w: 缺少对话模型", ErrNotConfigured)
+		return ChatResult{}, fmt.Errorf("%w: 缺少对话模型", ErrNotConfigured)
 	}
 
 	payload := map[string]any{
@@ -73,17 +73,25 @@ func (c *Client) chatOpenAI(ctx context.Context, system, user string) (string, e
 		"messages": buildMessages(system, user),
 	}
 	var resp struct {
+		Model   string `json:"model"`
 		Choices []struct {
 			Message chatMessage `json:"message"`
 		} `json:"choices"`
+		Usage struct {
+			Prompt     *int `json:"prompt_tokens"`
+			Completion *int `json:"completion_tokens"`
+			Total      *int `json:"total_tokens"`
+		} `json:"usage"`
 	}
 	if err := c.postJSON(ctx, c.openAIURL("/v1/chat/completions"), payload, &resp, true); err != nil {
-		return "", err
+		return ChatResult{}, err
 	}
+	result := ChatResult{Model: resp.Model, InputTokens: resp.Usage.Prompt, OutputTokens: resp.Usage.Completion, TotalTokens: resp.Usage.Total}
 	if len(resp.Choices) == 0 {
-		return "", fmt.Errorf("ai: chat 返回空 choices")
+		return result, fmt.Errorf("ai: chat 返回空 choices")
 	}
-	return resp.Choices[0].Message.Content, nil
+	result.Text = resp.Choices[0].Message.Content
+	return result, nil
 }
 
 // embedOllama 逐个调用 Ollama 的 /api/embeddings 接口，
@@ -125,9 +133,9 @@ func (c *Client) embedOllama(ctx context.Context, texts []string) ([][]float32, 
 }
 
 // chatOllama 调用 Ollama 的 /api/chat 接口。
-func (c *Client) chatOllama(ctx context.Context, system, user string) (string, error) {
+func (c *Client) chatOllama(ctx context.Context, system, user string) (ChatResult, error) {
 	if c.cfg.ChatModel == "" {
-		return "", fmt.Errorf("%w: 缺少对话模型", ErrNotConfigured)
+		return ChatResult{}, fmt.Errorf("%w: 缺少对话模型", ErrNotConfigured)
 	}
 
 	payload := map[string]any{
@@ -136,15 +144,19 @@ func (c *Client) chatOllama(ctx context.Context, system, user string) (string, e
 		"stream":   false,
 	}
 	var resp struct {
-		Message chatMessage `json:"message"`
+		Model      string      `json:"model"`
+		Message    chatMessage `json:"message"`
+		Prompt     *int        `json:"prompt_eval_count"`
+		Completion *int        `json:"eval_count"`
 	}
 	if err := c.postJSON(ctx, c.ollamaURL("/api/chat"), payload, &resp, false); err != nil {
-		return "", err
+		return ChatResult{}, err
 	}
-	if resp.Message.Content == "" {
-		return "", fmt.Errorf("ai: Ollama chat 返回空内容")
+	result := ChatResult{Text: resp.Message.Content, Model: resp.Model, InputTokens: resp.Prompt, OutputTokens: resp.Completion}
+	if result.Text == "" {
+		return result, fmt.Errorf("ai: Ollama chat 返回空内容")
 	}
-	return resp.Message.Content, nil
+	return result, nil
 }
 
 // rerankPayload 是通用 rerank 接口的请求体。

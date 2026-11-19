@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/dashboard"
+	"mygo-seo/internal/sitefile"
 )
 
 // urlInspector 提供 GSC URL Inspection 只读结果。
@@ -23,6 +25,8 @@ type SitemapDiscovery struct {
 	URLs       []string
 	Sitemaps   int
 	Excluded   int
+	Outside    int
+	knownURLs  []string // 含未入送检候选的参数/Feed 页，发现后即归档。
 	Errors     []string
 	Truncated  bool
 	Discovered time.Time
@@ -40,11 +44,12 @@ const (
 
 // auditForms 只在 UI 线程更换表单与读取任务；报告快照由 reportMu 保护。
 type auditForms struct {
-	auditDraft   *auditDraft
-	sitemapRead  *auditRead
-	indexRead    *auditRead
-	lastReport   auditReportRequest
-	reportInList bool
+	auditDraft      *auditDraft
+	sitemapRead     *auditRead
+	indexRead       *auditRead
+	lastReport      auditReportRequest
+	reportInList    bool
+	archiveWarnings map[sitefile.Scope]string // reportMu 保护，切站后仍可回原站看到写入失败。
 }
 
 // auditDraft 绑定打开时的站点；重新打开，即使是同站同种操作，也是新草稿。
@@ -118,14 +123,11 @@ func (s *Shell) openAudit(id string) {
 
 // siteBaseURL 把 GSC 属性转换为可请求的站点根 URL。
 func siteBaseURL(site *Site) string {
-	value := strings.TrimSpace(site.Domain)
-	if value == "" {
-		value = site.Key
-	}
+	value := strings.TrimSpace(auditProperty(*site))
 	if strings.HasPrefix(value, "sc-domain:") {
 		return "https://" + strings.TrimPrefix(value, "sc-domain:")
 	}
-	value = strings.TrimRight(value, "/")
+	value = strings.TrimSuffix(value, "/")
 	if !strings.HasPrefix(value, "http://") && !strings.HasPrefix(value, "https://") {
 		value = "https://" + value
 	}
@@ -153,6 +155,8 @@ func (f *auditDraft) validateURL() bool {
 	f.err = ""
 	if !validHTTPURL(f.effectiveURL()) {
 		f.err = "请输入不含凭据的 http(s) URL"
+	} else if _, ok := auditTarget(f.site, f.effectiveURL()); !ok {
+		f.err = "URL 必须属于当前站点属性且不能携带凭据"
 	}
 	return f.err == ""
 }
@@ -163,6 +167,8 @@ func (s *Shell) startAuditRead(c *ui.Context, f *auditDraft) {
 		return
 	}
 	job := &auditRead{owner: f, target: f.effectiveURL(), done: make(chan struct{})}
+	boundSite := f.site
+	target, _ := auditTarget(boundSite, job.target)
 	var read func()
 	if f.id == fullAuditAction {
 		if s.dep.Sitemap == nil || s.sitemapRead.busy() {
@@ -172,7 +178,20 @@ func (s *Shell) startAuditRead(c *ui.Context, f *auditDraft) {
 		read = func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
-			job.discovery, job.err = s.discoverSitemap(ctx, f.site, job.target)
+			h, err := s.beginHistory(ctx, boundSite, "sitemap", target)
+			if err != nil {
+				job.err = err
+				return
+			}
+			job.discovery, job.err = s.discoverSitemap(ctx, boundSite, target)
+			if saveErr := h.discovery(ctx, job.discovery, job.err); saveErr != nil {
+				job.err = errors.Join(job.err, saveErr)
+			}
+			status, note := "succeeded", ""
+			if job.err != nil {
+				status, note = "failed", failedHistoryNote(job.err)
+			}
+			job.err = errors.Join(job.err, h.finish(ctx, status, note, nil))
 		}
 	} else {
 		inspector, ok := s.dep.Overview.(urlInspector)
@@ -180,11 +199,21 @@ func (s *Shell) startAuditRead(c *ui.Context, f *auditDraft) {
 			return
 		}
 		s.indexRead = job
-		site := dashboard.Site{Key: f.site.Key, Domain: f.site.Domain, Label: f.site.Label}
+		site := dashboard.Site{Key: boundSite.Key, Domain: auditProperty(boundSite), Label: boundSite.Label}
 		read = func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
-			job.inspection, job.err = inspector.InspectURL(ctx, site, job.target)
+			h, err := s.beginHistory(ctx, boundSite, "url-inspection", target)
+			if err != nil {
+				job.err = err
+				return
+			}
+			if err = h.requested(ctx, []string{target}); err != nil {
+				job.err = errors.Join(err, h.finish(ctx, "failed", "送检记录未保存，未发起查询", nil))
+				return
+			}
+			job.inspection, job.err = inspector.InspectURL(ctx, site, target)
+			job.err = errors.Join(job.err, h.inspection(ctx, target, job.inspection, job.err))
 		}
 	}
 	f.cleanTarget, f.cleanLimit = f.target, f.limit
@@ -197,14 +226,32 @@ func (s *Shell) startAuditRead(c *ui.Context, f *auditDraft) {
 
 // discoverSitemap 调用 sitemap 数据源；发现上限与实际体检的页数上限相互独立。
 func (s *Shell) discoverSitemap(ctx context.Context, site Site, sitemapURL string) (SitemapDiscovery, error) {
-	result, err := s.dep.Sitemap.Discover(ctx, siteBaseURL(&site), sitemapURL, 20000)
-	if err != nil {
-		return result, err
+	target, ok := auditTarget(site, sitemapURL)
+	if !ok {
+		return SitemapDiscovery{}, errors.New("Sitemap URL 不属于当前属性或含凭据")
 	}
-	filtered, excluded := filterAuditURLs(result.URLs)
+	result, err := s.dep.Sitemap.Discover(ctx, siteBaseURL(&site), target, 20000)
+	// 数据源只判断同站；工作区必须再检查完整前缀/端口，部分发现也要保留。
+	if len(result.URLs) > 20000 {
+		result.URLs, result.Truncated = result.URLs[:20000], true
+	}
+	seen := make(map[string]bool, len(result.URLs))
+	result.knownURLs = make([]string, 0, len(result.URLs))
+	for _, raw := range result.URLs {
+		u, ok := auditTarget(site, raw)
+		if !ok {
+			result.Outside++
+			continue
+		}
+		if !seen[u] {
+			seen[u] = true
+			result.knownURLs = append(result.knownURLs, u)
+		}
+	}
+	filtered, excluded := filterAuditURLs(result.knownURLs)
 	result.URLs = filtered
 	result.Excluded += excluded
-	return result, nil
+	return result, err
 }
 
 // auditExcludePatterns 是旧工作区固化的参数/Feed 排除规则。
@@ -244,6 +291,9 @@ func sitemapNote(result SitemapDiscovery) string {
 	}
 	if result.Excluded > 0 {
 		note += fmt.Sprintf("；已排除 %d 个参数/Feed URL", result.Excluded)
+	}
+	if result.Outside > 0 {
+		note += fmt.Sprintf("；已跳过 %d 个不属于当前属性或不安全的 URL", result.Outside)
 	}
 	if result.Truncated {
 		note += "；已达到发现上限，清单不完整"

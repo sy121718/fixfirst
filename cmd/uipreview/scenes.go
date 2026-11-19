@@ -6,13 +6,14 @@ import (
 	appui "mygo-seo/internal/ui"
 )
 
-func renderPreviews(dir string, deps appui.Deps) error {
+func renderPreviews(dir string, deps appui.Deps, runID string) error {
 	for _, scene := range []struct {
 		name string
 		run  func(*preview)
 	}{
 		{"知识库", knowledgePreviews}, {"站点选择", sitePreviews}, {"主题", themePreviews},
-		{"工作台", workspacePreviews}, {"设置", settingsPreviews},
+		{"工作台", workspacePreviews}, {"设置", settingsPreviews}, {"单站工作区", singleSitePreviews},
+		{"AI 工作台", func(p *preview) { teamPreviews(p, runID) }},
 	} {
 		p := newPreview(dir, appui.NewShell(deps).Render)
 		p.wait("点击次数") // 等待首次站点读取与概览加载，而不是直接设置当前页或数据。
@@ -184,6 +185,7 @@ func workspacePreviews(p *preview) {
 	p.size(desktopW, desktopH)
 	p.nav("站点组合")
 	p.shot("sites", "Search Console 属性")
+	p.reveal("运行 quick-wins")
 	p.click("运行 quick-wins")
 	p.shot("reports-result", "演示关键词 A")
 	p.nav("工具")
@@ -196,6 +198,53 @@ func workspacePreviews(p *preview) {
 	p.shotSize("capabilities-tall", "能力目录", 1180, 1400)
 	p.click("打开命令台")
 	p.layer("capabilities-console", "兼容命令台", "运行命令", true) // 只检查抽屉，不运行 CLI。
+}
+
+func singleSitePreviews(p *preview) {
+	p.nav("站点组合")
+	p.click("查看档案 " + previewSiteKey + " · 工作区 1")
+	p.wait("本站总览")
+	p.click("档案页面")
+	p.wait("查看 " + previewSiteKey + "blog/a") // 此行只来自 GSC 演示快照，不在体检记录中。
+	p.shot("site-pages", "查看 "+previewPageURL)
+	p.click("查看 " + previewPageURL)
+	p.wait(previewPageTitle) // 不能把只含抽屉标题的空详情当作已回放。
+	p.wait("查看 演示关键词 A")
+	p.size(desktopW, 960) // 同屏展示页面证据和反查的关键词。
+	p.layer("site-page-detail", "页面详情", "返回列表", true)
+	p.size(520, 680)
+	p.layer("site-page-detail-narrow", "页面详情", "返回列表", true)
+	p.close("返回列表")
+	p.size(desktopW, desktopH)
+	p.click("返回站点组合")
+}
+
+func teamPreviews(p *preview, runID string) {
+	p.nav("AI 工作台")
+	p.click("筛选运行站点")
+	p.click("https://demo-b.example/ · 工作区 1")
+	p.wait("没有已保存的分析运行。旧任务快照不能补建为团队会话。")
+	p.click("筛选运行站点")
+	p.click(previewSiteKey + " · 工作区 1")
+	p.shot("ai-history", "查看分析 "+runID)
+	p.click("查看分析 " + runID)
+	p.wait("查看任务板")
+	p.click("查看任务板")
+	p.shotSize("ai-task-board", "输入来自：search", 1180, 1200)
+	p.click("查看依赖链")
+	p.click("查看链路节点 review")
+	p.wait("收到候选交接：S1、T1")
+	p.shot("ai-team-chain", "查看链路节点 review")
+	p.shotSize("ai-team-chain-narrow", "查看链路节点 review", 520, 820)
+	p.click("查看报告")
+	p.wait("查看发现 T1")
+	p.shotSize("ai-team-report", "成员结果与证据", 1180, 1000)
+	// 从报告返回原始体检批次，确认团队记录和单站档案确实来自同一演示库。
+	const auditRef = "定位证据 报告 T1 E2"
+	p.reveal(auditRef)
+	p.click(auditRef)
+	p.wait("本次运行页面")
+	p.wait("查看 " + previewPageURL)
 }
 
 func settingsPreviews(p *preview) {

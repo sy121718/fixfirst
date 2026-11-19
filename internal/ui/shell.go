@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"mygo-seo/internal/memory"
 	"mygo-seo/internal/notify"
 	"mygo-seo/internal/reports"
+	"mygo-seo/internal/seoteam"
 )
 
 // JobEvent 是任务事件流中的一项，序号在同一任务内单调递增。
@@ -54,6 +56,12 @@ type Deps struct {
 	Documents     DocumentSource
 	Cache         DataCache
 	Sitemap       SitemapSource
+
+	OpenWorkspaceDB func() (*sql.DB, error)
+	DetailSearch    DetailSearchSource
+	TeamModel       seoteam.Runner
+	TeamProfiles    func() ([]teamProfileOption, error)
+	TeamEvidence    func(context.Context, Site, int, string, string) ([]seoteam.Evidence, error)
 }
 
 // DataCache 保存官方站点与概览数据的本地快照，供切站时立即展示。
@@ -116,6 +124,10 @@ type Shell struct {
 	opsForms
 	settingsForms
 	auditForms
+	profileForms
+	workspaceStorage
+	siteDetail siteDetailState
+	aiWork     aiWorkspaceState
 
 	sites          []Site
 	sitesStatus    LoadStatus
@@ -149,11 +161,12 @@ type Shell struct {
 	showDiff         bool
 	taskPage         int
 
-	authMu     sync.Mutex
-	authStatus string
-	authURL    string
-	authErr    string
-	authBusy   bool
+	authMu      sync.Mutex
+	authStatus  string
+	authURL     string
+	authErr     string
+	authBusy    bool
+	authChanged bool // 新授权由界面线程接手，旧的账户级快照不能延用。
 
 	reportMu        sync.Mutex
 	reportView      *ReportView
@@ -259,6 +272,8 @@ type Shell struct {
 const (
 	// PanelOverview 是首页总览。
 	PanelOverview = "overview"
+	// PanelAI 是按站点隔离的 AI 分析工作台。
+	PanelAI = "ai-workbench"
 	// PanelAutomation 是自动化任务中心。
 	PanelAutomation = "automation"
 	// PanelAlerts 是派生自任务的异常/警告中心。
@@ -267,6 +282,8 @@ const (
 	PanelRankings = "rankings"
 	// PanelSites 是站点工作区。
 	PanelSites = "sites"
+	// PanelSiteDetail 是站点组合下的只读档案，不占用全局侧栏入口。
+	PanelSiteDetail = "site-detail"
 	// PanelTasks 是任务中心。
 	PanelTasks = "tasks"
 	// PanelReports 是分析中心。
@@ -316,8 +333,8 @@ func (s *Shell) Deps() Deps { return s.dep }
 // NavTo 切换当前分区；未知分区回退到站点工作区。
 func (s *Shell) NavTo(panel string) {
 	defer s.expireAction()
-	if panel == PanelTasks {
-		// 本地任务页面保留给高级诊断，不出现在主导航中。
+	if panel == PanelTasks || panel == PanelSiteDetail {
+		// 二级页面由真实的对象入口进入，不出现在全局导航中。
 		s.panel = panel
 		return
 	}
@@ -376,6 +393,9 @@ func (s *Shell) applySites(ctx context.Context, sites []Site, status LoadStatus,
 		}
 		s.sitesStatus = normalizeStatus(status, err, len(s.sites))
 		s.setError(err)
+		// 权限拒绝/注销也会沿错误分支到达这里，不能让旧范围的在途模型接着调用。
+		s.reconcileAIWorkspace()
+		s.syncSiteDetail()
 		return err
 	}
 	previousSite := s.currentSite
@@ -386,7 +406,7 @@ func (s *Shell) applySites(ctx context.Context, sites []Site, status LoadStatus,
 	if s.currentSite != nil {
 		kept := false
 		for i := range s.sites {
-			if s.sites[i].Key == s.currentSite.Key {
+			if s.sites[i].Key == s.currentSite.Key && s.sites[i].WorkspaceID == s.currentSite.WorkspaceID {
 				s.currentSite = &s.sites[i]
 				kept = true
 				break
@@ -411,17 +431,22 @@ func (s *Shell) applySites(ctx context.Context, sites []Site, status LoadStatus,
 			_ = s.loadTasks(ctx)
 		}
 	}
-	if previousSite != nil && (s.currentSite == nil || s.currentSite.Key != previousSite.Key) {
+	if previousSite != nil && (s.currentSite == nil || aiScope(*s.currentSite) != aiScope(*previousSite)) {
 		s.resetSiteForms()
 		s.CloseReport()
 		s.invalidateOverview()
 	}
 	s.syncCompareSelection()
+	s.syncSiteDetail()
+	s.reconcileAIWorkspace()
 	return nil
 }
 
 // resetSiteForms 终止旧站点的表单会话；正在执行的后台工作不改变目标。
 func (s *Shell) resetSiteForms() {
+	if s.panel == PanelAI {
+		s.leaveAIWorkspace()
+	}
 	s.expireAction()
 	s.resetKnowledgeSite()
 	s.resetAuditForms()
@@ -575,12 +600,13 @@ func (s *Shell) beginSiteLoad(c *ui.Context) {
 		s.sitesStatus = StatusLoading
 	}
 	s.errText = ""
+	loads := s.siteLoads // 授权切换时替换通道；旧请求只能写回它自己的代际。
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		sites, status, err := s.dep.Sites.ListSites(ctx)
 		select {
-		case s.siteLoads <- siteLoadResult{Sites: sites, Status: status, Err: err}:
+		case loads <- siteLoadResult{Sites: sites, Status: status, Err: err}:
 		default:
 			// 已有未消费的结果时丢弃本次结果；下一次刷新会重新读取。
 		}
@@ -670,7 +696,7 @@ func (s *Shell) SelectSite(ctx context.Context, siteID int64) error {
 	// 切站不能沿用原站的草稿、费用确认或迟到的回答。
 	oldSite := s.currentSite
 	s.currentSite = chosen
-	if oldSite == nil || oldSite.Key != chosen.Key {
+	if oldSite == nil || aiScope(*oldSite) != aiScope(*chosen) {
 		s.resetSiteForms()
 	}
 	s.CloseReport()
@@ -857,23 +883,13 @@ func mustJSON(v any) json.RawMessage {
 	return raw
 }
 
-// Panels 返回侧栏分区顺序与标题。
+// Panels 与宽屏侧栏共用同一顺序，避免窄窗导航遗漏或错排入口。
 func Panels() []struct{ ID, Label string } {
-	return []struct{ ID, Label string }{
-		{PanelOverview, "概览"},
-		{PanelRankings, "排名"},
-		{PanelSites, "站点组合"},
-		{PanelAlerts, "警报"},
-		{PanelReports, "分析中心"},
-		{PanelAutomation, "自动化"},
-		{PanelContent, "内容 / GEO"},
-		{PanelKnowledge, "知识库"},
-		{PanelSkills, "Skills"},
-		{PanelTools, "工具"},
-		{PanelApprovals, "审批"},
-		{PanelCapabilities, "能力与命令"},
-		{PanelSettings, "设置 / 审计"},
+	var items []struct{ ID, Label string }
+	for _, group := range PanelGroups() {
+		items = append(items, group.Items...)
 	}
+	return items
 }
 
 // PanelGroup 是侧栏的一个分组。
@@ -885,12 +901,15 @@ type PanelGroup struct {
 // PanelGroups 返回桌面侧栏的分组导航；本地任务等高级页面不在其中。
 func PanelGroups() []PanelGroup {
 	return []PanelGroup{
-		{Title: "运营", Items: []struct{ ID, Label string }{
+		{Title: "工作台", Items: []struct{ ID, Label string }{
 			{PanelOverview, "概览"},
-			{PanelRankings, "排名"},
 			{PanelSites, "站点组合"},
-			{PanelAlerts, "警报"},
+			{PanelAI, "AI 工作台"},
+		}},
+		{Title: "运营", Items: []struct{ ID, Label string }{
+			{PanelRankings, "排名"},
 			{PanelReports, "分析中心"},
+			{PanelAlerts, "警报"},
 		}},
 		{Title: "自动化", Items: []struct{ ID, Label string }{
 			{PanelAutomation, "自动化"},
@@ -923,6 +942,7 @@ func (s *Shell) Render(c *ui.Context) {
 		s.dep.Automation.EnsureScheduler()
 		s.automationWired = true
 	}
+	s.resetChangedGrant()
 	s.drainSiteLoad()
 	s.ensureSiteCache(c)
 	if s.overviewTickerOnce && s.currentSite != nil {
@@ -975,7 +995,7 @@ func (s *Shell) renderCompactNav(c *ui.Context, t *ui.Theme) {
 		})
 		ui.Text(c, "MyGo SEO").FontSize(14).FontWeight(600)
 		ui.Spacer(c)
-		if s.currentSite != nil {
+		if s.currentSite != nil && s.panel != PanelSiteDetail && s.panel != PanelAI {
 			if ui.Button(c, s.currentSite.Label).Label("选择站点").Padding(4, 8).Radius(6).Clicked() {
 				s.OpenSitePicker()
 			}
@@ -1048,6 +1068,10 @@ func (s *Shell) renderPanel(c *ui.Context) {
 			s.leaveKnowledgePage()
 		case PanelReports:
 			s.resetAuditForms()
+		case PanelAI:
+			s.leaveAIWorkspace()
+		case PanelSiteDetail:
+			s.leaveSiteDetail()
 		}
 		s.renderedPanel = s.panel
 	}
@@ -1074,6 +1098,10 @@ func (s *Shell) renderPanel(c *ui.Context) {
 		renderSettingsCenter(c, s)
 	case PanelSites:
 		renderSiteWorkspace(c, s)
+	case PanelSiteDetail:
+		s.renderSiteDetail(c)
+	case PanelAI:
+		s.renderAIWorkspace(c)
 	case PanelRankings:
 		renderRankings(c, s)
 	case PanelAlerts:
@@ -1086,6 +1114,9 @@ func (s *Shell) renderPanel(c *ui.Context) {
 
 // panelLabel 返回分区的侧栏标题；未知分区按站点工作区处理。
 func panelLabel(panel string) string {
+	if panel == PanelSiteDetail {
+		return "单站工作区"
+	}
 	if panel == PanelTasks {
 		return "本地任务"
 	}
@@ -1101,7 +1132,9 @@ func panelLabel(panel string) string {
 func panelHint(panel string) string {
 	switch panel {
 	case PanelSites:
-		return "Google Search Console 属性与连接状态"
+		return "打开单站档案，或选择要操作的属性"
+	case PanelAI:
+		return "本站证据、模型分工与可回看的分析结论"
 	case PanelRankings:
 		return "独立关键词的 SERP 排名与历史变化"
 	case PanelAlerts:
@@ -1148,7 +1181,7 @@ func (s *Shell) renderHeader(c *ui.Context, t *ui.Theme) {
 					ui.Text(c, hint).FontSize(12).TextColor(t.TextMuted)
 				}
 			})
-			if len(s.sites) > 0 && !compactLayout(c) {
+			if len(s.sites) > 0 && !compactLayout(c) && s.panel != PanelSiteDetail && s.panel != PanelAI {
 				label := "选择站点"
 				if s.currentSite != nil {
 					label = s.currentSite.Label
@@ -1299,23 +1332,9 @@ func (s *Shell) runReportForSite(ctx context.Context, site Site, reportID string
 }
 
 // runReportForSiteWithParams 在站点作用域执行带参数的报告。
-func (s *Shell) runReportForSiteWithParams(ctx context.Context, site Site, reportID string, extra json.RawMessage, token int) error {
-	var result contracts.Result
-	var err error
-	values := map[string]json.RawMessage{}
-	if len(extra) > 0 {
-		err = json.Unmarshal(extra, &values)
-		if err == nil && values == nil {
-			err = fmt.Errorf("报告参数必须是对象")
-		}
-	}
-	if err == nil {
-		// 即使传入的参数带有 site，也以打开操作时绑定的目标为准。
-		values["site"] = mustJSON(site.Domain)
-		result, err = s.dep.Reports.RunReport(ctx, contracts.Request{
-			Scope: site.Scope(), Operation: "report." + reportID, Params: mustJSON(values),
-		})
-	}
+func (s *Shell) runReportForSiteWithParams(ctx context.Context, site Site, reportID string, extra json.RawMessage, token int, prepared ...*historyRun) error {
+	// 先归档到提交时的属性，再决定当前界面是否还要显示，不丢弃切站后的真实结果。
+	result, err := s.dispatchRecordedReport(ctx, site, reportID, extra, prepared...)
 	s.reportMu.Lock()
 	if token != s.reportToken {
 		s.reportMu.Unlock()
@@ -1386,7 +1405,7 @@ func (s *Shell) ensureOverview(c *ui.Context) {
 	s.startOverviewTicker(c)
 	days := s.overviewDays
 	site := dashboard.Site{
-		Key: s.currentSite.Key, Domain: s.currentSite.Domain, Label: s.currentSite.Label,
+		WorkspaceID: s.currentSite.WorkspaceID, Key: s.currentSite.Key, Domain: s.currentSite.Domain, Label: s.currentSite.Label,
 	}
 	key := fmt.Sprintf("%s|%d", site.Key, days)
 	now := time.Now()

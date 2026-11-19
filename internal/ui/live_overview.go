@@ -15,13 +15,18 @@ import (
 type LiveOverviewRunner struct {
 	mu      sync.Mutex
 	service *dashboard.Service
+	grant   string
 }
 
 // serviceOrError 延迟初始化数据服务。
 func (r *LiveOverviewRunner) serviceOrError() (*dashboard.Service, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.service != nil {
+	grant := currentOverviewGrant()
+	if grant == "" {
+		return nil, fmt.Errorf("未完成 Google 授权")
+	}
+	if r.service != nil && r.grant == grant {
 		return r.service, nil
 	}
 	storeCfg, err := localcfg.Open()
@@ -34,17 +39,25 @@ func (r *LiveOverviewRunner) serviceOrError() (*dashboard.Service, error) {
 	}
 	bindings := map[string]string{}
 	_ = storeCfg.Load("ga4-bindings.json", &bindings)
+	r.grant = grant
 	r.service = dashboard.NewService(dashboard.Options{TokenStore: tokenStore, Bindings: bindings})
 	return r.service, nil
 }
 
 // Load 实现 dashboard.Runner。
 func (r *LiveOverviewRunner) Load(ctx context.Context, site dashboard.Site, days int) (dashboard.Overview, error) {
+	grant := currentOverviewGrant()
 	service, err := r.serviceOrError()
 	if err != nil {
 		return dashboard.Overview{}, err
 	}
 	overview, err := service.Load(ctx, site, days)
+	if err == nil {
+		if grant != currentOverviewGrant() {
+			return dashboard.Overview{}, fmt.Errorf("采集期间 Google 授权已更换，请重新读取")
+		}
+		overview.GrantID = grant
+	}
 	if err == nil && overview.GA4.PropertyID != "" {
 		r.mu.Lock()
 		saveErr := saveGA4Binding(site.Key, overview.GA4.PropertyID, false)

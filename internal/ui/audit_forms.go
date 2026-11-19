@@ -8,7 +8,31 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/dashboard"
+	"mygo-seo/internal/sitefile"
 )
+
+// renderArchiveWarning 在报告目录或结果顶部保留原属性的本地写入失败，不重放外部操作。
+func (s *Shell) renderArchiveWarning(c *ui.Context, t *ui.Theme) {
+	site := s.currentSite
+	if site == nil {
+		return
+	}
+	scope := sitefile.Scope{WorkspaceID: site.WorkspaceID, SiteKey: site.Key}
+	s.reportMu.Lock()
+	warning := s.archiveWarnings[scope]
+	s.reportMu.Unlock()
+	if warning == "" {
+		return
+	}
+	renderStatus(c, t, StatusError, warning)
+	if ui.Button(c, "知道了，关闭归档提醒").Clicked() {
+		s.reportMu.Lock()
+		if s.archiveWarnings[scope] == warning {
+			delete(s.archiveWarnings, scope)
+		}
+		s.reportMu.Unlock()
+	}
+}
 
 // renderAuditForm 只挂载当前操作，普通报告目录不创建输入框，也不读取网络。
 func (s *Shell) renderAuditForm(c *ui.Context, t *ui.Theme, reportBusy bool) {

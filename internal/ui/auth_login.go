@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -39,12 +40,46 @@ func (s *Shell) beginLogin(c *ui.Context) {
 		if err := session.Wait(context.Background()); err != nil {
 			s.SetAuthState("登录失败", "", err.Error(), false)
 		} else {
-			s.SetAuthState("已登录；刷新后生效", "", "", false)
-			// 登录后丢弃旧的首页失败状态，下次进入概览会重新读取。
-			s.invalidateOverview()
+			s.SetAuthState("已登录；正在读取该账号的站点", "", "", false)
+			s.authMu.Lock()
+			s.authChanged = true
+			s.authMu.Unlock()
 		}
 		c.Invalidate()
 	}()
+}
+
+// resetChangedGrant 在界面线程撤下旧授权的数据、抽屉和待发送工作，再从新账号读取。
+func (s *Shell) resetChangedGrant() {
+	s.authMu.Lock()
+	changed := s.authChanged
+	s.authChanged = false
+	s.authMu.Unlock()
+	if !changed {
+		return
+	}
+	s.siteLoads = make(chan siteLoadResult, 1)
+	s.sites, s.currentSite, s.sitesStatus = nil, nil, ""
+	s.siteLoading, s.siteRefreshing, s.cacheLoaded = false, false, false
+	s.siteCacheAt, s.siteNextRetry = time.Time{}, time.Time{}
+	s.tasks, s.task, s.selectedTask, s.tasksStatus = nil, nil, "", ""
+	s.events, s.cursor, s.approvals, s.apprStatus = nil, 0, nil, ""
+	s.compareSiteKeys = nil
+	s.sitePickStates = make(map[string]*ui.CheckState)
+	s.compareMu.Lock()
+	s.compareKey, s.compareStates = "", make(map[string]*compareOverviewState)
+	s.compareMu.Unlock()
+	s.ga4PropsMu.Lock()
+	s.ga4PropsToken++
+	s.ga4Props, s.ga4PropsLoaded, s.ga4PropsLoading, s.ga4PropsErr = nil, false, false, ""
+	s.ga4PropsMu.Unlock()
+	s.closeAction()
+	s.clearSiteDetail()
+	s.reconcileAIWorkspace()
+	s.leaveAIWorkspace()
+	s.resetSiteForms()
+	s.CloseReport()
+	s.invalidateOverview()
 }
 
 // renderLoginStatus 显示登录进度或结果，不重复绘制操作按钮。

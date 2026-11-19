@@ -84,6 +84,7 @@ func renderSettingsAI(c *ui.Context, s *Shell, t *ui.Theme) {
 			s.openAction(aiSettingsAction)
 		}
 	})
+	renderModelProfiles(c, s, t)
 	if !s.actionOpen(aiSettingsAction) {
 		return
 	}

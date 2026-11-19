@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/localdb"
 )
 
 // DesktopOptions 组装真实桌面操作面所需的依赖。
@@ -65,6 +66,18 @@ func NewDesktopShell(opts DesktopOptions) *Shell {
 	}
 	if dep.Sitemap == nil {
 		dep.Sitemap = LiveSitemapSource{}
+	}
+	if dep.OpenWorkspaceDB == nil {
+		dep.OpenWorkspaceDB = localdb.OpenDefault
+	}
+	if dep.DetailSearch == nil {
+		dep.DetailSearch = NewLiveDetailSearch()
+	}
+	if dep.TeamModel == nil {
+		dep.TeamModel = localTeamModels{}
+	}
+	if dep.TeamProfiles == nil {
+		dep.TeamProfiles = localTeamProfiles
 	}
 	return NewShell(dep)
 }

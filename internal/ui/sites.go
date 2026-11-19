@@ -15,14 +15,16 @@ import (
 // Site 是站点工作区展示的站点摘要。Label 必须是真实站点名；
 // 演示数据由调用方在 Label 中显式标注“演示”。
 type Site struct {
-	ID             int64
-	WorkspaceID    int64
-	Key            string
-	Domain         string
-	Label          string
-	Connection     string
-	DataDate       string
-	GA4Property    string
+	ID          int64
+	WorkspaceID int64
+	Key         string
+	Domain      string
+	Label       string
+	Connection  string
+	DataDate    string
+	GA4Property string
+	// GrantID 仅绑定本机授权缓存，不作为展示字段或模型输入。
+	GrantID        string `json:"grantId,omitempty"`
 	MissingSources []string
 }
 
@@ -101,6 +103,7 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 	}
 
 	renderSitePortfolioStats(c, s, t, view)
+	renderSitePortfolioList(c, s, t, view)
 	if current := view.Site; current != nil {
 		uiCard(c, t, func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
@@ -143,27 +146,47 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 		})
 	}
 
-	sectionHeading(c, t, "Search Console 属性", fmt.Sprintf("%d 个", len(view.Sites)))
+}
+
+// renderSitePortfolioList 在查看与设为主站之间保留明确区别；列表状态独立于档案目标。
+func renderSitePortfolioList(c *ui.Context, s *Shell, t *ui.Theme, view *ViewState) {
+	lookup := make(map[string]Site, len(view.Sites))
+	rows := make([]detailRow, 0, len(view.Sites))
+	for _, site := range view.Sites {
+		key := fmt.Sprintf("%d:%s", site.WorkspaceID, site.Key)
+		lookup[key] = site
+		rows = append(rows, detailRow{key: key, title: site.Label, summary: site.Domain + " " + site.Connection})
+	}
+	list := &s.siteDetail.portfolio
+	list.setRows(rows)
+	window := detailListWindow(c, "Search Console 属性", list, detailNameOrders)
 	ui.Column(c).FillWidth().Clip().Radius(12).Background(cardColor(t)).
 		Border(1, hairlineColor(t).Alpha(0.55)).Shadow(0, 1, 3, 0, cardShadow(t)).
 		Children(func() {
-			for i, site := range view.Sites {
-				site := site
+			for i, row := range window {
+				site := lookup[row.key]
 				if i > 0 {
 					ui.Divider(c)
 				}
-				isCurrent := view.Site != nil && view.Site.ID == site.ID
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).
+				isCurrent := view.Site != nil && aiScope(*view.Site) == aiScope(site)
+				identity := fmt.Sprintf("%s · 工作区 %d", site.Key, site.WorkspaceID)
+				allowed := s.aiCanReadSites() && aiPermitted(site)
+				ui.Row(c).Key(row.key).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().
 					Padding(12, 16).Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					property := ui.ButtonBase(c).Label("打开站点工作区 " + identity).Disabled(!allowed).
+						Grow(1).MinWidth(0).Column().AlignItems(ui.Start).Gap(2).Tooltip("打开此属性的单站工作区")
+					property.Children(func() {
 						ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.Text(c, site.Label).FontSize(14).FontWeight(600).SingleLine()
+							ui.Text(c, site.Label).FontSize(14).FontWeight(600).TextColor(t.Accent).SingleLine()
 							if isCurrent {
 								tintedBadge(c, "当前", t.Accent)
 							}
 						})
 						ui.Text(c, site.Domain).FontSize(12).TextColor(t.TextMuted).SingleLine()
 					})
+					if property.Clicked() {
+						s.openSiteDetail(site)
+					}
 					ui.Text(c, orUnknown(site.Connection)).FontSize(12).TextColor(t.TextMuted)
 					if site.GA4Property != "" {
 						tintedBadge(c, "GA4", t.Accent)
@@ -172,6 +195,9 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 					}
 					if task, ok := latestSiteTask(s, site.Key); ok {
 						tintedBadge(c, automationStatusLabel(task.Status), automationStatusColor(t, task.Status))
+					}
+					if ui.Button(c, "查看档案").Label("查看档案 " + identity).Disabled(!allowed).Clicked() {
+						s.openSiteDetail(site)
 					}
 					if isCurrent {
 						ui.Text(c, "已选择").FontSize(12).TextColor(t.TextMuted)

@@ -19,6 +19,11 @@ type RankSource interface {
 	CheckSite(ctx context.Context, siteKey string) ([]rank.Check, string, error)
 }
 
+// RankHistorySource 可按完整站点键和关键词 ID 读取全部已存检查；缺少该能力时不以最近两次代替历史。
+type RankHistorySource interface {
+	History(siteKey, keywordID string) ([]rank.Check, error)
+}
+
 // LiveRankings 使用本地 rank-tracking.json 与 DataForSEO SERP。
 type LiveRankings struct {
 	mu      sync.Mutex
@@ -103,6 +108,15 @@ func (l *LiveRankings) Previous(keywordID string) (rank.Check, bool) {
 		return rank.Check{}, false
 	}
 	return service.Previous(keywordID)
+}
+
+// History 只返回相应完整站点键下该关键词的所有已存检查，不启动付费检查。
+func (l *LiveRankings) History(siteKey, keywordID string) ([]rank.Check, error) {
+	service, err := l.serviceOrError()
+	if err != nil {
+		return nil, err
+	}
+	return service.History(siteKey, keywordID)
 }
 
 // CheckSite 检查站点全部关键词。

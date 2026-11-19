@@ -11,6 +11,7 @@ type actionSpec struct {
 type actionScope struct {
 	page, site, kb, settings string
 	knowledgeTab             int
+	workspace                int64
 }
 
 type actionLayer struct {
@@ -28,9 +29,13 @@ func (s *Shell) scopeForAction(id string) actionScope {
 		return scope
 	}
 	if s.currentSite != nil {
-		scope.site = s.currentSite.Key
+		scope.site, scope.workspace = s.currentSite.Key, s.currentSite.WorkspaceID
 	}
 	switch s.panel {
+	case PanelSiteDetail:
+		scope.site, scope.workspace = s.siteDetail.site.Key, s.siteDetail.site.WorkspaceID
+	case PanelAI:
+		scope.site, scope.workspace = s.aiWork.scope.SiteKey, s.aiWork.scope.WorkspaceID
 	case PanelKnowledge:
 		scope.kb, scope.knowledgeTab = s.docKB, s.knowledgeTab
 	case PanelSettings:

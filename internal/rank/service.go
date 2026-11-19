@@ -3,7 +3,9 @@ package rank
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -50,6 +52,49 @@ func (s *Service) Latest(keywordID string) (Check, bool) { return s.store.Latest
 
 // Previous 返回上一次检查。
 func (s *Service) Previous(keywordID string) (Check, bool) { return s.store.Previous(keywordID) }
+
+// History 只读指定站点所属关键词的全部检查，最新在前；不会触发 SERP 请求。
+func (s *Service) History(siteKey, keywordID string) ([]Check, error) {
+	if strings.TrimSpace(siteKey) == "" || strings.TrimSpace(keywordID) == "" {
+		return nil, fmt.Errorf("排名历史需要完整站点键和关键词 ID")
+	}
+	store := s.store
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	var out []Check
+	if store.db != nil {
+		// 在同一读快照中验证归属并读取历史，不信任界面此前列出的关键词。
+		rows, err := store.db.Query(`SELECT c.keyword_id,c.at,c.position,c.url,c.found,c.cost
+			FROM rank_keywords k JOIN rank_checks c ON c.keyword_id=k.id
+			WHERE k.site_key=? AND k.id=? ORDER BY c.at DESC,c.id DESC`, siteKey, keywordID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var check Check
+			var at int64
+			if err := rows.Scan(&check.KeywordID, &at, &check.Position, &check.URL, &check.Found, &check.Cost); err != nil {
+				return nil, err
+			}
+			check.At = time.Unix(0, at).UTC()
+			out = append(out, check)
+		}
+		return out, rows.Err()
+	}
+	for _, kw := range store.keywords {
+		if kw.SiteKey == siteKey && kw.ID == keywordID {
+			for i := len(store.checks) - 1; i >= 0; i-- {
+				if check := store.checks[i]; check.KeywordID == keywordID {
+					out = append(out, check)
+				}
+			}
+			sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
+			break
+		}
+	}
+	return out, nil
+}
 
 // CheckSite 检查站点全部关键词；返回新增检查与费用。
 func (s *Service) CheckSite(ctx context.Context, siteKey string) ([]Check, string, error) {

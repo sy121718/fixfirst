@@ -365,6 +365,7 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 		return
 	}
 
+	s.renderArchiveWarning(c, t)
 	s.reportMu.Lock()
 	req, view, reportErr, running, inList := s.lastReport, s.reportView, s.reportErr, s.reportRunning, s.reportInList
 	s.reportMu.Unlock()

@@ -61,7 +61,7 @@ func panelIcon(panel string) *ui.SVG {
 		return iconReports
 	case PanelContent:
 		return iconContent
-	case PanelSkills:
+	case PanelSkills, PanelAI:
 		return iconSkills
 	case PanelKnowledge:
 		return iconKnowledge
