@@ -1,0 +1,39 @@
+package ui
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/store"
+)
+
+// DesktopOptions 组装真实桌面操作面所需的依赖。
+// 只有非空字段才会接入；其余面板显示 dependency_missing。
+type DesktopOptions struct {
+	// Store 是 T02 的执行内核存储；用于事件游标读取。
+	Store *store.Store
+	// Dispatcher 是统一执行入口；报告通过它执行，不复制算法。
+	Dispatcher contracts.Dispatcher
+	// Sites、Tasks 等其余来源由上层按站点工作区装配。
+	Deps Deps
+}
+
+// NewDesktopShell 把真实的 T02 存储与 Dispatcher 接入操作面。
+// 事件源使用按游标读取的 ReadEvents；报告通过 Dispatcher 执行。
+// 这保证桌面与 CLI/MCP 共用同一执行通路，且不把模型文本当完成状态。
+func NewDesktopShell(opts DesktopOptions) *Shell {
+	dep := opts.Deps
+	if dep.Events == nil && opts.Store != nil {
+		dep.Events = StoreEventSource{Store: opts.Store}
+	}
+	if dep.Reports == nil && opts.Dispatcher != nil {
+		dep.Reports = DispatcherRunner{Dispatcher: opts.Dispatcher}
+	}
+	return NewShell(dep)
+}
+
+// Content 把操作面注册为 MyGo 窗口内容。
+// 调用方在 mygo.App.WhenReady 中把它交给 mygo.NewWindow；测试可直接传 Render。
+func (s *Shell) Content() *ui.Content {
+	return ui.View(s.Render)
+}
