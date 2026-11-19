@@ -51,6 +51,17 @@ export SEO_GA4_PROPERTY="properties/123"
 export SEO_BING_API_KEY="..."
 ```
 
+Google OAuth 登录（loopback + PKCE，令牌保存在本地 0600 文件）：
+
+```bash
+export GOOGLE_CLIENT_SECRET="..."
+./seoapp auth setup-client --client-id "<client-id>" --credential-ref env:GOOGLE_CLIENT_SECRET
+./seoapp auth login --email you@example.com
+# 之后可只设置属性名，不再手动导出 access token
+export SEO_GSC_PROPERTY="sc-domain:example.com"
+export SEO_GA4_PROPERTY="properties/123"
+```
+
 启动 MCP stdio 服务器（供 MCP 客户端连接）：
 
 ```bash

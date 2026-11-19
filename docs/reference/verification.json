@@ -3,8 +3,8 @@
   "commit": "0c4d4fae5e0e6eb8e7dc6bd520bb9028f02ac8d4",
   "generatedAt": "2026-11-19",
   "summary": {
-    "implemented": 213,
-    "dependency_missing": 12
+    "implemented": 219,
+    "dependency_missing": 6
   },
   "notes": [
     "implemented 表示代码与契约级测试存在；不代表上游逐字节 golden 或 live 通过。",
@@ -14,7 +14,8 @@
     "15 个 SEO 流程/验收/解析类 Skills 已完成 Go 原生工作流；4 个浏览器/DNS/图片类按用户范围排除并标 dependency_missing。",
     "92 项 CLI 管理入口已路由：本地配置/缓存/日志/账号引用/提供方连接/站点清单/Skill 管理/Lint 为本地实现；外部数据与付费执行保持 dependency_missing。",
     "MCP stdio JSON-RPC 服务已实现（initialize/tools.list/tools.call）；生产 DataDeps 适配器已支持 GSC/GA4/Bing 环境令牌与抓取/性能注入。",
-    "data/gsc-query/export/analytics google report/updates/Clicky/Simple Analytics 报告已接原生提供方或官方事件表；真实账号验收仍 live_pending。"
+    "data/gsc-query/export/analytics google report/updates/Clicky/Simple Analytics 报告已接原生提供方或官方事件表；真实账号验收仍 live_pending。",
+    "Google OAuth loopback+PKCE 登录/刷新、本地令牌自动刷新与 GA4 Admin 属性列表已实现。"
   ],
   "records": [
     {
@@ -92,10 +93,10 @@
     {
       "id": "cli.analytics.google.properties",
       "surface": "cli",
-      "status": "dependency_missing",
-      "testCommand": "go test ./tests/contract -run '^TestCLIManagement(Surface|Local)$'",
-      "evidence": "tests/contract/cli_manage_test.go",
-      "dependency": "CLI 路由已实现；真实账号/数据/付费服务适配器未配置，保持 dependency_missing。",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestGA4Properties$'",
+      "evidence": "tests/contract/ga4_admin_test.go",
+      "dependency": "真实 Google 账号授权与 live 结果仍 live_pending；令牌本地 0600 保存。",
       "liveResult": ""
     },
     {
@@ -182,10 +183,10 @@
     {
       "id": "cli.auth.login",
       "surface": "cli",
-      "status": "dependency_missing",
-      "testCommand": "go test ./tests/contract -run '^TestCLIManagement(Surface|Local)$'",
-      "evidence": "tests/contract/cli_manage_test.go",
-      "dependency": "CLI 路由已实现；真实账号/数据/付费服务适配器未配置，保持 dependency_missing。",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestOAuthCLIRefreshAndLoginGuard$'",
+      "evidence": "tests/contract/oauth_test.go",
+      "dependency": "真实 Google 账号授权与 live 结果仍 live_pending；令牌本地 0600 保存。",
       "liveResult": ""
     },
     {
@@ -200,10 +201,10 @@
     {
       "id": "cli.auth.refresh",
       "surface": "cli",
-      "status": "dependency_missing",
-      "testCommand": "go test ./tests/contract -run '^TestCLIManagement(Surface|Local)$'",
-      "evidence": "tests/contract/cli_manage_test.go",
-      "dependency": "CLI 路由已实现；真实账号/数据/付费服务适配器未配置，保持 dependency_missing。",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestOAuthCLIRefreshAndLoginGuard$'",
+      "evidence": "tests/contract/oauth_test.go",
+      "dependency": "真实 Google 账号授权与 live 结果仍 live_pending；令牌本地 0600 保存。",
       "liveResult": ""
     },
     {
@@ -812,10 +813,10 @@
     {
       "id": "cli.providers.run",
       "surface": "cli",
-      "status": "dependency_missing",
-      "testCommand": "go test ./tests/contract -run '^TestCLIManagement(Surface|Local)$'",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIManagementSurface$'",
       "evidence": "tests/contract/cli_manage_test.go",
-      "dependency": "CLI 路由已实现；真实账号/数据/付费服务适配器未配置，保持 dependency_missing。",
+      "dependency": "命令已接研究/提交服务；真实付费与外部写入仍 live_pending，必须 --confirm。",
       "liveResult": ""
     },
     {
@@ -911,10 +912,10 @@
     {
       "id": "cli.research",
       "surface": "cli",
-      "status": "dependency_missing",
-      "testCommand": "go test ./tests/contract -run '^TestCLIManagement(Surface|Local)$'",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIManagementSurface$'",
       "evidence": "tests/contract/cli_manage_test.go",
-      "dependency": "CLI 路由已实现；真实账号/数据/付费服务适配器未配置，保持 dependency_missing。",
+      "dependency": "命令已接研究/提交服务；真实付费与外部写入仍 live_pending，必须 --confirm。",
       "liveResult": ""
     },
     {
@@ -1082,10 +1083,10 @@
     {
       "id": "cli.submit",
       "surface": "cli",
-      "status": "dependency_missing",
-      "testCommand": "go test ./tests/contract -run '^TestCLIManagement(Surface|Local)$'",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIManagementSurface$'",
       "evidence": "tests/contract/cli_manage_test.go",
-      "dependency": "CLI 路由已实现；真实账号/数据/付费服务适配器未配置，保持 dependency_missing。",
+      "dependency": "命令已接研究/提交服务；真实付费与外部写入仍 live_pending，必须 --confirm。",
       "liveResult": ""
     },
     {

@@ -33,6 +33,8 @@ type GA4Config struct {
 	Location *time.Location
 	// PageSize 是单次 runReport 的行数上限，默认 1000。
 	PageSize int
+	// AdminURL 覆盖 GA4 Admin accountSummaries 端点，测试使用替身。
+	AdminURL string
 }
 
 // GA4 是 Google Analytics 4 提供方。
@@ -412,4 +414,87 @@ func nameList(names []string) []map[string]string {
 		out = append(out, map[string]string{"name": name})
 	}
 	return out
+}
+
+// PropertySummary 是 GA4 Admin 属性摘要。
+type PropertySummary struct {
+	Property     string `json:"property"`
+	DisplayName  string `json:"displayName"`
+	PropertyType string `json:"propertyType,omitempty"`
+	Account      string `json:"account,omitempty"`
+	AccountName  string `json:"accountName,omitempty"`
+}
+
+// ListProperties 读取账号可用的 GA4 属性；只读。
+func (g *GA4) ListProperties(ctx context.Context, scope contracts.Scope) ([]PropertySummary, error) {
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	if g.cfg.TokenStore == nil {
+		return nil, providers.Error(providers.CodeDependencyMissing, "缺少 GA4 访问令牌", false, nil)
+	}
+	token, err := g.cfg.TokenStore.AccessToken(ctx, g.cfg.ConnectionID)
+	if err != nil {
+		return nil, providers.ClassifyNetworkError(err, "GA4 Admin")
+	}
+	endpoint := g.cfg.AdminURL
+	if endpoint == "" {
+		endpoint = "https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200"
+	}
+	var out []PropertySummary
+	next := endpoint
+	for next != "" {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, next, nil)
+		if err != nil {
+			return nil, err
+		}
+		request.Header.Set("Authorization", "Bearer "+token)
+		response, err := g.client().Do(request)
+		if err != nil {
+			return nil, providers.ClassifyNetworkError(err, "GA4 Admin")
+		}
+		body, err := providers.ReadLimited(response.Body, 4<<20)
+		response.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+		if response.StatusCode >= 400 {
+			return nil, providers.ClassifyHTTPError(response.StatusCode, response.Header.Get("Retry-After"), "GA4 Admin", g.now())
+		}
+		var payload struct {
+			AccountSummaries []struct {
+				Account           string `json:"account"`
+				DisplayName       string `json:"displayName"`
+				PropertySummaries []struct {
+					Property     string `json:"property"`
+					DisplayName  string `json:"displayName"`
+					PropertyType string `json:"propertyType"`
+				} `json:"propertySummaries"`
+			} `json:"accountSummaries"`
+			NextPageToken string `json:"nextPageToken"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
+			return nil, providers.Error(providers.CodeUnavailable, "解析 GA4 Admin 响应失败", false, nil)
+		}
+		for _, account := range payload.AccountSummaries {
+			for _, property := range account.PropertySummaries {
+				out = append(out, PropertySummary{
+					Property: property.Property, DisplayName: property.DisplayName,
+					PropertyType: property.PropertyType, Account: account.Account, AccountName: account.DisplayName,
+				})
+			}
+		}
+		if payload.NextPageToken == "" {
+			next = ""
+		} else {
+			base := endpoint
+			if strings.Contains(base, "?") {
+				base += "&"
+			} else {
+				base += "?"
+			}
+			next = base + "pageToken=" + url.QueryEscape(payload.NextPageToken)
+		}
+	}
+	return out, nil
 }

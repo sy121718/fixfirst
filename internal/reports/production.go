@@ -10,6 +10,8 @@ import (
 
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/crawl"
+	"mygo-seo/internal/localcfg"
+	"mygo-seo/internal/oauth"
 	"mygo-seo/internal/performance"
 	"mygo-seo/internal/providers"
 	"mygo-seo/internal/providers/bing"
@@ -58,16 +60,27 @@ func ProductionDeps(cfg ProductionConfig) DataDeps {
 // 未配置的提供方保持 nil，不伪造数据。
 func ProductionDepsFromEnv() DataDeps {
 	cfg := ProductionConfig{}
+	localTokens := localOAuthTokenStore()
 	if token := os.Getenv("SEO_GSC_ACCESS_TOKEN"); token != "" {
 		cfg.GSC = google.NewGSC(google.GSCConfig{
 			Property:   os.Getenv("SEO_GSC_PROPERTY"),
 			TokenStore: staticTokenStore{token: token},
+		})
+	} else if localTokens != nil {
+		cfg.GSC = google.NewGSC(google.GSCConfig{
+			Property:   os.Getenv("SEO_GSC_PROPERTY"),
+			TokenStore: localTokens,
 		})
 	}
 	if token := os.Getenv("SEO_GA4_ACCESS_TOKEN"); token != "" {
 		cfg.GA4 = google.NewGA4(google.GA4Config{
 			Property:   os.Getenv("SEO_GA4_PROPERTY"),
 			TokenStore: staticTokenStore{token: token},
+		})
+	} else if localTokens != nil {
+		cfg.GA4 = google.NewGA4(google.GA4Config{
+			Property:   os.Getenv("SEO_GA4_PROPERTY"),
+			TokenStore: localTokens,
 		})
 	}
 	if key := os.Getenv("SEO_BING_API_KEY"); key != "" {
@@ -292,4 +305,36 @@ func bingAdapter(provider DatasetProvider) func(context.Context, contracts.Scope
 		}
 		return data, nil
 	}
+}
+
+// localOAuthTokenStore 复用 auth login 保存的本地令牌；没有令牌或客户端配置时返回 nil。
+func localOAuthTokenStore() *oauth.LocalTokenStore {
+	storeCfg, err := localcfg.Open()
+	if err != nil {
+		return nil
+	}
+	tokens, _ := storeCfg.LoadTokens()
+	if tokens.AccessToken == "" && tokens.RefreshToken == "" {
+		return nil
+	}
+	settings, _ := storeCfg.Settings()
+	clientID := settings.Auth.ClientID
+	if clientID == "" {
+		clientID = tokens.ClientID
+	}
+	if clientID == "" {
+		return nil
+	}
+	secret, err := oauth.ResolveSecret(settings.Auth.CredentialRef)
+	if err != nil {
+		return nil
+	}
+	config := oauth.DefaultConfig(clientID, secret)
+	if tokens.TokenURL != "" {
+		config.TokenURL = tokens.TokenURL
+	}
+	if value := os.Getenv("SEO_OAUTH_TOKEN_URL"); value != "" {
+		config.TokenURL = value
+	}
+	return &oauth.LocalTokenStore{Store: storeCfg, Config: config}
 }

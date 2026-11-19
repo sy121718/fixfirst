@@ -2,9 +2,13 @@ package cli
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,12 +18,18 @@ import (
 
 	"mygo-seo/internal/app"
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/indexing"
 	"mygo-seo/internal/localcfg"
 	"mygo-seo/internal/mcp"
+	"mygo-seo/internal/oauth"
 	"mygo-seo/internal/providers"
+	"mygo-seo/internal/providers/ahrefs"
 	"mygo-seo/internal/providers/clicky"
+	"mygo-seo/internal/providers/dataforseo"
+	"mygo-seo/internal/providers/google"
 	"mygo-seo/internal/providers/simpleanalytics"
 	"mygo-seo/internal/reports"
+	"mygo-seo/internal/research"
 	"mygo-seo/internal/skills/native"
 	"mygo-seo/internal/store"
 )
@@ -78,8 +88,12 @@ func runManaged(args []string, stdout, stderr io.Writer) (int, bool) {
 		return runGSCData(words[0], args, stdout, stderr), true
 	case "updates":
 		return runUpdates(args, stdout, stderr), true
-	case "research", "submit", "crawl-queue":
-		return managedMissing(args, stdout, stderr, words[0]+" 的生产服务适配器"), true
+	case "research":
+		return runResearch(words, "", "", args, stdout, stderr), true
+	case "submit":
+		return runSubmit(words, args, stdout, stderr), true
+	case "crawl-queue":
+		return managedMissing(args, stdout, stderr, "持久抓取队列"), true
 	}
 	return 0, false
 }
@@ -317,21 +331,31 @@ func runAuth(storeCfg *localcfg.Store, words []string, args []string, stdout, st
 	}
 	accounts, _ := storeCfg.Accounts()
 	switch words[1] {
-	case "login", "refresh":
-		return managedMissing(args, stdout, stderr, "Google OAuth 登录服务")
+	case "login":
+		return oauthLogin(storeCfg, settings, args, stdout, stderr)
+	case "refresh":
+		return oauthRefresh(storeCfg, settings, args, stdout, stderr)
 	case "logout":
 		_ = storeCfg.SaveAccounts(nil)
+		_ = storeCfg.ClearTokens()
 		settings.DefaultAccount = ""
 		_ = saveSettings(storeCfg, settings)
 		return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{"logout": true}, nil)
 	case "whoami":
-		if settings.DefaultAccount == "" {
+		tokens, _ := storeCfg.LoadTokens()
+		email := settings.DefaultAccount
+		if email == "" {
+			email = tokens.Email
+		}
+		if email == "" {
 			return managedMissing(args, stdout, stderr, "当前账号（尚未登录）")
 		}
-		return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{"email": settings.DefaultAccount}, nil)
+		return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{"email": email}, nil)
 	case "status":
+		tokens, _ := storeCfg.LoadTokens()
+		loggedIn := len(accounts) > 0 || tokens.AccessToken != "" || tokens.RefreshToken != ""
 		return managedResult(args, stdout, stderr, contracts.StatusComplete,
-			map[string]any{"loggedIn": len(accounts) > 0, "accounts": len(accounts)}, nil)
+			map[string]any{"loggedIn": loggedIn, "accounts": len(accounts), "hasTokens": tokens.AccessToken != "" || tokens.RefreshToken != ""}, nil)
 	case "storage":
 		storage := settings.Auth.TokenStorage
 		if storage == "" {
@@ -456,7 +480,12 @@ func runProviders(storeCfg *localcfg.Store, words []string, args []string, stdou
 		name := positionalOr(words, 2)
 		return providerAction(storeCfg, name, sub, args, stdout, stderr)
 	case "run":
-		return managedMissing(args, stdout, stderr, "提供方执行器（需要凭据与原生适配器）")
+		provider := positionalOr(words, 2)
+		action := positionalOr(words, 3)
+		if provider == "" || action == "" {
+			return managedErr(args, stdout, stderr, "missing_argument", "providers run 需要 <provider> <action>", 2)
+		}
+		return runResearch(words, provider, action, args, stdout, stderr)
 	case "doctor":
 		connections, _ := storeCfg.Connections()
 		var issues []string
@@ -530,10 +559,14 @@ func runAnalytics(storeCfg *localcfg.Store, words []string, args []string, stdou
 		if len(words) < 3 {
 			return groupHelp(args, stdout, stderr, "analytics google", []string{"properties", "report"})
 		}
-		if words[2] == "report" {
+		switch words[2] {
+		case "report":
 			return runGA4Report(args, stdout, stderr)
+		case "properties":
+			return runGA4Properties(args, stdout, stderr)
+		default:
+			return managedErr(args, stdout, stderr, "unknown_command", "未知 analytics google 子命令", 2)
 		}
-		return managedMissing(args, stdout, stderr, "Google Analytics 属性列表")
 	default:
 		return managedErr(args, stdout, stderr, "unknown_command", "未知 analytics 子命令", 2)
 	}
@@ -1057,4 +1090,350 @@ func resolveCredential(ref string) (string, error) {
 	default:
 		return "", fmt.Errorf("凭据引用必须是 env:NAME 或 file:/path，不保存明文密钥")
 	}
+}
+
+func openResearchService() (*research.Service, *store.Store, []research.Adapter, error) {
+	dsn := os.Getenv("MYGO_SEO_DSN")
+	if dsn == "" {
+		return nil, nil, nil, fmt.Errorf("MYGO_SEO_DSN 未设置")
+	}
+	st, err := store.Open(context.Background(), dsn)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var adapters []research.Adapter
+	configPath := os.Getenv("MYGO_SEO_CONFIG")
+	if configPath == "" {
+		configPath = "config.local.json"
+	}
+	if opts, err := dataforseo.LoadLocalConfig(configPath); err == nil {
+		adapters = append(adapters, dataforseo.NewAdapter(dataforseo.NewClient(opts)))
+	}
+	if key := os.Getenv("SEO_AHREFS_API_KEY"); key != "" {
+		adapters = append(adapters, ahrefs.NewAdapter(ahrefs.NewClient(ahrefs.Options{APIKey: key})))
+	}
+	return research.NewService(st, adapters...), st, adapters, nil
+}
+
+func runResearch(words []string, provider, action string, args []string, stdout, stderr io.Writer) int {
+	if action == "" {
+		if provider == "" {
+			if len(words) < 2 {
+				return groupHelp(args, stdout, stderr, "research", []string{"<action> --target ... --confirm"})
+			}
+			action = words[1]
+		}
+	}
+	if action == "" {
+		return managedErr(args, stdout, stderr, "missing_argument", "缺少 research 动作", 2)
+	}
+	if !hasFlag(args, "--confirm") {
+		return managedErr(args, stdout, stderr, "approval_required", "研究动作可能产生费用，需要 --confirm；预算由数据库预留/结算", 2)
+	}
+	scope, err := scopeFromArgs(args)
+	if err != nil {
+		return managedErr(args, stdout, stderr, "scope_required", err.Error(), 2)
+	}
+	service, st, adapters, err := openResearchService()
+	if err != nil {
+		return managedMissing(args, stdout, stderr, "研究服务数据库/凭据: "+err.Error())
+	}
+	defer st.Close()
+	if len(adapters) == 0 {
+		return managedMissing(args, stdout, stderr, "DataForSEO/Ahrefs 凭据")
+	}
+	request := research.Request{Scope: scope, Action: action}
+	if provider != "" {
+		request.Provider = provider
+	} else if value, ok := flagValue(args, "--provider"); ok {
+		request.Provider = value
+	}
+	request.Target, _ = flagValue(args, "--target")
+	if request.Target == "" {
+		request.Target, _ = flagValue(args, "--site")
+	}
+	request.ScopeMode, _ = flagValue(args, "--scope")
+	request.Country, _ = flagValue(args, "--country")
+	request.Language, _ = flagValue(args, "--language")
+	request.Device, _ = flagValue(args, "--device")
+	request.Currency, _ = flagValue(args, "--currency")
+	request.Refresh = hasFlag(args, "--refresh")
+	request.Depth, _ = intFlag(args, "--depth", 0)
+	request.Limit, _ = intFlag(args, "--limit", 0)
+	if values := commaFlag(args, "--keywords"); len(values) > 0 {
+		request.Keywords = values
+	}
+	if values := commaFlag(args, "--competitors"); len(values) > 0 {
+		request.Competitors = values
+	}
+	if values := commaFlag(args, "--brand"); len(values) > 0 {
+		request.Brand = values
+	}
+	result, runErr := service.Execute(context.Background(), request)
+	if runErr != nil {
+		return managedErr(args, stdout, stderr, "research_failed", runErr.Error(), 3)
+	}
+	status := contracts.StatusComplete
+	if result.Partial {
+		status = contracts.StatusPartial
+	}
+	warnings := append([]string{}, result.Notes...)
+	if result.Pending {
+		status = contracts.StatusPartial
+		warnings = append(warnings, "提供方任务已付费但未就绪；taskId="+result.TaskID+" 可免费续取")
+	}
+	return managedResult(args, stdout, stderr, status, result, warnings)
+}
+
+func runSubmit(words []string, args []string, stdout, stderr io.Writer) int {
+	if len(words) < 2 {
+		return groupHelp(args, stdout, stderr, "submit", []string{
+			"indexnow_key", "indexnow", "indexmysite", "indexmysite_status", "indexmysite_approve", "indexmysite_connect",
+		})
+	}
+	action := words[1]
+	if !hasFlag(args, "--confirm") {
+		return managedErr(args, stdout, stderr, "approval_required", "提交动作需要 --confirm；发送不等于已收录", 2)
+	}
+	scope, err := scopeFromArgs(args)
+	if err != nil {
+		return managedErr(args, stdout, stderr, "scope_required", err.Error(), 2)
+	}
+	dsn := os.Getenv("MYGO_SEO_DSN")
+	if dsn == "" {
+		return managedMissing(args, stdout, stderr, "提交所需的 PostgreSQL 数据库")
+	}
+	st, err := store.Open(context.Background(), dsn)
+	if err != nil {
+		return managedMissing(args, stdout, stderr, "PostgreSQL: "+err.Error())
+	}
+	defer st.Close()
+	submitter := indexing.NewSubmitter(st)
+	if token := os.Getenv("SEO_INDEX_MY_SITE_TOKEN"); token != "" {
+		submitter.IMSToken = token
+	}
+	params := map[string]any{}
+	for _, name := range []string{"site", "key", "name", "job-id", "url-id", "client-id", "redirect-uri", "state", "challenge"} {
+		if value, ok := flagValue(args, "--"+name); ok {
+			params[strings.ReplaceAll(name, "-", "_")] = value
+		}
+	}
+	if values := commaFlag(args, "--urls"); len(values) > 0 {
+		params["urls"] = values
+	}
+	if values := commaFlag(args, "--url-ids"); len(values) > 0 {
+		params["url_ids"] = values
+	}
+	params["confirm"] = true
+	if hasFlag(args, "--fast") {
+		params["fast"] = true
+	}
+	if hasFlag(args, "--bing") {
+		params["bing"] = true
+	}
+	if hasFlag(args, "--all") {
+		params["all"] = true
+	}
+	raw, _ := json.Marshal(params)
+	result, submitErr := submitter.Submit(context.Background(), indexing.Request{
+		Scope: scope, Action: action, Params: raw,
+	})
+	if submitErr != nil {
+		return managedErr(args, stdout, stderr, "submit_failed", submitErr.Error(), 3)
+	}
+	return writeResult(args, stdout, stderr, contracts.Result{
+		Data: result.Data, Text: result.Text, Status: result.Status,
+		Evidence: result.Evidence, Warnings: result.Warnings,
+	})
+}
+
+func commaFlag(args []string, name string) []string {
+	value, ok := flagValue(args, name)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, part := range strings.Split(value, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func oauthClientConfig(storeCfg *localcfg.Store, settings localcfg.Settings, args []string) (oauth.Config, error) {
+	clientID := settings.Auth.ClientID
+	if value, ok := flagValue(args, "--client-id"); ok && value != "" {
+		clientID = value
+	}
+	if clientID == "" {
+		return oauth.Config{}, fmt.Errorf("缺少 OAuth client id，请先运行 auth setup-client")
+	}
+	secretRef := settings.Auth.CredentialRef
+	if value, ok := flagValue(args, "--credential-ref"); ok && value != "" {
+		secretRef = value
+	}
+	secret, err := oauth.ResolveSecret(secretRef)
+	if err != nil {
+		return oauth.Config{}, err
+	}
+	cfg := oauth.DefaultConfig(clientID, secret)
+	if value := os.Getenv("SEO_OAUTH_AUTH_URL"); value != "" {
+		cfg.AuthURL = value
+	}
+	if value := os.Getenv("SEO_OAUTH_TOKEN_URL"); value != "" {
+		cfg.TokenURL = value
+	}
+	return cfg, nil
+}
+
+func oauthLogin(storeCfg *localcfg.Store, settings localcfg.Settings, args []string, stdout, stderr io.Writer) int {
+	cfg, err := oauthClientConfig(storeCfg, settings, args)
+	if err != nil {
+		return managedMissing(args, stdout, stderr, "OAuth 客户端配置: "+err.Error())
+	}
+	verifier, err := oauth.GenerateVerifier()
+	if err != nil {
+		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
+	}
+	stateBytes := make([]byte, 16)
+	_, _ = rand.Read(stateBytes)
+	state := hex.EncodeToString(stateBytes)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
+	}
+	redirectURI := "http://" + listener.Addr().String() + "/oauth/callback"
+	codeCh := make(chan string, 1)
+	errCh := make(chan error, 1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oauth/callback", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("state") != state {
+			http.Error(w, "state 不匹配", http.StatusBadRequest)
+			select {
+			case errCh <- fmt.Errorf("OAuth state 不匹配"):
+			default:
+			}
+			return
+		}
+		if message := r.URL.Query().Get("error"); message != "" {
+			http.Error(w, "授权失败", http.StatusBadRequest)
+			select {
+			case errCh <- fmt.Errorf("OAuth 授权失败: %s", message):
+			default:
+			}
+			return
+		}
+		code := r.URL.Query().Get("code")
+		if code == "" {
+			http.Error(w, "缺少授权码", http.StatusBadRequest)
+			select {
+			case errCh <- fmt.Errorf("OAuth 回调缺少授权码"):
+			default:
+			}
+			return
+		}
+		_, _ = w.Write([]byte("授权完成，可以关闭此窗口并回到终端。"))
+		codeCh <- code
+	})
+	server := &http.Server{Handler: mux}
+	go func() { _ = server.Serve(listener) }()
+	defer server.Close()
+
+	authURL := cfg.AuthCodeURL(redirectURI, state, verifier)
+	fmt.Fprintf(stdout, "在浏览器打开以下地址完成授权：\n%s\n", authURL)
+	var code string
+	select {
+	case code = <-codeCh:
+	case err := <-errCh:
+		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
+	case <-time.After(5 * time.Minute):
+		return managedErr(args, stdout, stderr, "oauth_timeout", "等待 OAuth 回调超时", 3)
+	}
+	token, err := cfg.Exchange(context.Background(), &http.Client{Timeout: 30 * time.Second}, code, redirectURI, verifier)
+	if err != nil {
+		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
+	}
+	email, _ := flagValue(args, "--email")
+	tokens := localcfg.Tokens{
+		AccessToken: token.AccessToken, RefreshToken: token.RefreshToken,
+		TokenType: token.TokenType, Scope: token.Scope,
+		Email: email, ClientID: cfg.ClientID, TokenURL: cfg.TokenURL,
+	}
+	if !token.Expiry.IsZero() {
+		tokens.Expiry = token.Expiry.UTC().Format(time.RFC3339)
+	}
+	if err := storeCfg.SaveTokens(tokens); err != nil {
+		return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+	}
+	if email != "" {
+		accounts, _ := storeCfg.Accounts()
+		accounts = append(accounts, localcfg.Account{Email: email, AddedAt: time.Now().UTC().Format(time.RFC3339), Default: true})
+		_ = storeCfg.SaveAccounts(accounts)
+		settings.DefaultAccount = email
+		_ = saveSettings(storeCfg, settings)
+	}
+	return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{
+		"authorized": true, "email": email, "scope": token.Scope,
+		"expiry": tokens.Expiry, "tokenStorage": "local-config-0600",
+	}, nil)
+}
+
+func oauthRefresh(storeCfg *localcfg.Store, settings localcfg.Settings, args []string, stdout, stderr io.Writer) int {
+	tokens, err := storeCfg.LoadTokens()
+	if err != nil {
+		return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+	}
+	if tokens.RefreshToken == "" {
+		return managedMissing(args, stdout, stderr, "OAuth refresh token（先运行 auth login）")
+	}
+	cfg, err := oauthClientConfig(storeCfg, settings, args)
+	if err != nil {
+		return managedMissing(args, stdout, stderr, "OAuth 客户端配置: "+err.Error())
+	}
+	refreshed, err := cfg.Refresh(context.Background(), &http.Client{Timeout: 30 * time.Second}, tokens.RefreshToken)
+	if err != nil {
+		return managedErr(args, stdout, stderr, "oauth_failed", err.Error(), 3)
+	}
+	tokens.AccessToken = refreshed.AccessToken
+	if refreshed.RefreshToken != "" {
+		tokens.RefreshToken = refreshed.RefreshToken
+	}
+	tokens.Scope = refreshed.Scope
+	if !refreshed.Expiry.IsZero() {
+		tokens.Expiry = refreshed.Expiry.UTC().Format(time.RFC3339)
+	}
+	if err := storeCfg.SaveTokens(tokens); err != nil {
+		return managedErr(args, stdout, stderr, "io_error", err.Error(), 3)
+	}
+	return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{
+		"refreshed": true, "expiry": tokens.Expiry,
+	}, nil)
+}
+
+func runGA4Properties(args []string, stdout, stderr io.Writer) int {
+	workspaceID := intFlagEnv(args, "--workspace-id", "MYGO_SEO_WORKSPACE_ID")
+	scope := contracts.Scope{Level: contracts.ScopeWorkspace, WorkspaceID: workspaceID}
+	if err := scope.Validate(); err != nil {
+		return managedErr(args, stdout, stderr, "scope_required", "需要 --workspace-id 或 MYGO_SEO_WORKSPACE_ID", 2)
+	}
+	storeCfg, err := localcfg.Open()
+	if err != nil {
+		return managedErr(args, stdout, stderr, "local_config_error", err.Error(), 3)
+	}
+	tokenStore, err := oauth.StoreFromLocal(storeCfg)
+	if err != nil {
+		return managedMissing(args, stdout, stderr, "GA4 OAuth 令牌/客户端: "+err.Error())
+	}
+	adminURL := os.Getenv("SEO_GA4_ADMIN_URL")
+	client := google.NewGA4(google.GA4Config{TokenStore: tokenStore, AdminURL: adminURL})
+	properties, err := client.ListProperties(context.Background(), scope)
+	if err != nil {
+		return managedErr(args, stdout, stderr, "provider_failed", err.Error(), 3)
+	}
+	status := contracts.StatusComplete
+	if len(properties) == 0 {
+		status = contracts.StatusEmpty
+	}
+	return managedResult(args, stdout, stderr, status, map[string]any{"properties": properties}, nil)
 }

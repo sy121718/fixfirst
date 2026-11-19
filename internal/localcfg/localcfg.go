@@ -224,3 +224,36 @@ func (s *Store) PruneLogs(maxAge time.Duration) (int, error) {
 	}
 	return removed, nil
 }
+
+// Tokens 是本地 OAuth 令牌；文件 0600，不写日志。
+type Tokens struct {
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken,omitempty"`
+	TokenType    string `json:"tokenType,omitempty"`
+	Expiry       string `json:"expiry,omitempty"`
+	Scope        string `json:"scope,omitempty"`
+	Email        string `json:"email,omitempty"`
+	ClientID     string `json:"clientId,omitempty"`
+	TokenURL     string `json:"tokenUrl,omitempty"`
+}
+
+// LoadTokens 读取本地令牌。
+func (s *Store) LoadTokens() (Tokens, error) {
+	var tokens Tokens
+	err := s.Load("tokens.json", &tokens)
+	return tokens, err
+}
+
+// SaveTokens 保存本地令牌。
+func (s *Store) SaveTokens(tokens Tokens) error {
+	return s.Save("tokens.json", tokens)
+}
+
+// ClearTokens 删除本地令牌。
+func (s *Store) ClearTokens() error {
+	err := os.Remove(s.Path("tokens.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
