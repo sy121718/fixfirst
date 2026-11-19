@@ -5727,6 +5727,7 @@
       }
     ],
     "behaviorFixture": "docs/reference/upstream-behavior.json",
+    "reportSectionCorrection": "docs/02-capability-matrix.md 写作 updates；上游 v0.24.0 实际 section 为 google-updates（packages/core/src/commands/report.ts:107-115），以可执行基线为准。",
     "renamedCommands": 17,
     "removedCommands": 38,
     "removedFlags": 14,
@@ -5989,7 +5990,7 @@
     "image-search",
     "bing",
     "issues",
-    "updates",
+    "google-updates",
     "progress",
     "teardown"
   ],

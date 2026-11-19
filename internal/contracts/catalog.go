@@ -215,7 +215,7 @@ func NewRegistry() *ManifestRegistry {
 			RequiresDB:     true,
 			Permissions:    []string{"site_read"},
 			SourceCommit:   commit,
-			SourceLocator:  "docs/02-capability-matrix.md:188",
+			SourceLocator:  "packages/core/src/commands/report.ts:78-115",
 			MappingStatus:  "planned",
 		})
 	}
@@ -231,7 +231,7 @@ func NewRegistry() *ManifestRegistry {
 			RequiresDB:     true,
 			Permissions:    []string{"site_read"},
 			SourceCommit:   commit,
-			SourceLocator:  "docs/02-capability-matrix.md:188（托管 weekly-audit）",
+			SourceLocator:  "packages/core/src/commands/audit.ts:113（托管 weekly-audit）",
 			MappingStatus:  "planned",
 		})
 	}

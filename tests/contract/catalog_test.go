@@ -140,7 +140,7 @@ var expectedMCPTools = []string{
 var expectedSections = []string{
 	"overview", "quick-wins", "low-ctr", "striking-distance", "second-page",
 	"content-decay", "cannibalization", "traffic-drop", "ai-queries",
-	"image-search", "bing", "issues", "updates", "progress", "teardown",
+	"image-search", "bing", "issues", "google-updates", "progress", "teardown",
 }
 
 var expectedResearchActions = []string{
