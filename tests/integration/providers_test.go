@@ -769,3 +769,35 @@ func TestGSCDynamicProperty(t *testing.T) {
 		`{"kind":"search","property":"https://other.example/","startDate":"2026-11-01","endDate":"2026-11-10"}`))
 	wantCode(t, err, providers.CodeWrongProperty)
 }
+
+// TestGA4DynamicProperty 验证未固定属性时按请求属性读取，
+// 固定属性时仍拒绝跨属性请求。
+func TestGA4DynamicProperty(t *testing.T) {
+	scope := contracts.Scope{Level: contracts.ScopeSite, WorkspaceID: 1, SiteID: 1}
+	var gotPath string
+	srv := t03Server(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.EscapedPath()
+		t03WriteJSON(t, w, http.StatusOK, map[string]any{
+			"dimensionHeaders": []any{map[string]string{"name": "landingPage"}},
+			"metricHeaders":    []any{map[string]string{"name": "sessions"}},
+			"rows":             []any{},
+		})
+	})
+	ga4 := google.NewGA4(google.GA4Config{BaseURL: srv.URL, TokenStore: t03StaticToken{token: "token-a"}})
+	_, err := ga4.Fetch(context.Background(), scope, json.RawMessage(
+		`{"kind":"report","property":"properties/123","dimensions":["landingPage"],"metrics":["sessions"],"startDate":"2026-11-01","endDate":"2026-11-10"}`))
+	if err != nil {
+		t.Fatalf("未固定属性时应按请求属性读取: %v", err)
+	}
+	if gotPath != "/v1beta/properties/123:runReport" {
+		t.Fatalf("请求路径 = %q，未使用请求属性", gotPath)
+	}
+
+	fixed := google.NewGA4(google.GA4Config{
+		BaseURL: srv.URL, Property: "properties/999",
+		TokenStore: t03StaticToken{token: "token-a"},
+	})
+	_, err = fixed.Fetch(context.Background(), scope, json.RawMessage(
+		`{"kind":"report","property":"properties/123","dimensions":["landingPage"],"metrics":["sessions"],"startDate":"2026-11-01","endDate":"2026-11-10"}`))
+	wantCode(t, err, providers.CodeWrongProperty)
+}

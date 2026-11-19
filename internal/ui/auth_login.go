@@ -40,6 +40,8 @@ func (s *Shell) beginLogin(c *ui.Context) {
 			s.SetAuthState("登录失败", "", err.Error(), false)
 		} else {
 			s.SetAuthState("已登录；刷新后生效", "", "", false)
+			// 登录后丢弃旧的首页失败状态，下次进入概览会重新读取。
+			s.invalidateOverview()
 		}
 		c.Invalidate()
 	}()

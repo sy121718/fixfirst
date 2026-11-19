@@ -116,9 +116,9 @@ func (g *GA4) Fetch(ctx context.Context, scope contracts.Scope, input json.RawMe
 	if err := providers.ValidateSiteScope(scope); err != nil {
 		return providers.Dataset{}, err
 	}
-	if g.cfg.Property == "" || g.cfg.TokenStore == nil {
+	if g.cfg.TokenStore == nil {
 		return providers.DependencyMissing(providers.GA4Source,
-			"缺少 Google Analytics 连接或属性配置，请先完成 Google 授权"), nil
+			"缺少 Google Analytics 连接，请先完成 Google 授权"), nil
 	}
 	params, err := providers.DecodeInput(input)
 	if err != nil {
@@ -131,14 +131,17 @@ func (g *GA4) Fetch(ctx context.Context, scope contracts.Scope, input json.RawMe
 			return providers.Dataset{}, providers.Error(providers.CodeInvalidInput, "kind 必须是字符串", false, nil)
 		}
 	}
-	if err := g.checkProperty(params); err != nil {
+	property, err := g.resolveProperty(params)
+	if err != nil {
 		return providers.Dataset{}, err
 	}
+	request := *g
+	request.cfg.Property = property
 	switch kind {
 	case "", "landing-pages":
-		return g.fetchLandingPages(ctx, params, now)
+		return request.fetchLandingPages(ctx, params, now)
 	case "report":
-		return g.fetchReport(ctx, params, now)
+		return request.fetchReport(ctx, params, now)
 	default:
 		return providers.Dataset{}, providers.Error(providers.CodeInvalidInput,
 			"不支持的 GA4 读取类型: "+kind, false, map[string]any{"kind": kind})
@@ -186,24 +189,29 @@ func (g *GA4) propertyID() (string, error) {
 	return id, nil
 }
 
-// checkProperty 拒绝与连接属性不一致的请求。
-func (g *GA4) checkProperty(params map[string]json.RawMessage) error {
-	raw, ok := params["property"]
-	if !ok {
-		return nil
+// resolveProperty 返回本次请求使用的 GA4 属性。
+// 连接固定属性时必须与请求一致；未固定时按请求选择，
+// 让桌面可以切换 GA4 属性而无需重启进程。
+func (g *GA4) resolveProperty(params map[string]json.RawMessage) (string, error) {
+	requested := ""
+	if raw, ok := params["property"]; ok {
+		if err := json.Unmarshal(raw, &requested); err != nil || requested == "" {
+			return "", providers.Error(providers.CodeInvalidInput, "property 必须是非空字符串", false, nil)
+		}
 	}
-	var property string
-	if err := json.Unmarshal(raw, &property); err != nil || property == "" {
-		return providers.Error(providers.CodeInvalidInput, "property 必须是非空字符串", false, nil)
+	if g.cfg.Property != "" {
+		configured := strings.TrimPrefix(g.cfg.Property, "properties/")
+		if requested != "" && strings.TrimPrefix(requested, "properties/") != configured {
+			return "", providers.Error(providers.CodeWrongProperty,
+				"请求属性与连接的 GA4 属性不一致", false,
+				map[string]any{"configured": configured, "requested": requested})
+		}
+		return g.cfg.Property, nil
 	}
-	requested := strings.TrimPrefix(property, "properties/")
-	configured := strings.TrimPrefix(g.cfg.Property, "properties/")
-	if requested != configured {
-		return providers.Error(providers.CodeWrongProperty,
-			"请求属性与连接的 GA4 属性不一致", false,
-			map[string]any{"configured": configured, "requested": requested})
+	if requested == "" {
+		return "", providers.Error(providers.CodeDependencyMissing, "缺少 GA4 属性", false, nil)
 	}
-	return nil
+	return requested, nil
 }
 
 func (g *GA4) resolveRange(params map[string]json.RawMessage, now time.Time) (providers.DateRange, error) {

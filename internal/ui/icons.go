@@ -10,6 +10,9 @@ func icon(shapes string) *ui.SVG {
 }
 
 var (
+	iconHome = icon(`<path d="M3.2 9.4 10 3.2l6.8 6.2"/>` +
+		`<path d="M4.8 8.2v8.6h10.4V8.2"/>` +
+		`<path d="M8.2 16.8v-4.6h3.6v4.6"/>`)
 	iconGlobe = icon(`<circle cx="10" cy="10" r="7.2"/>` +
 		`<path d="M2.8 10h14.4"/>` +
 		`<path d="M10 2.8c2 2 3 4.4 3 7.2s-1 5.2-3 7.2c-2-2-3-4.4-3-7.2s1-5.2 3-7.2z"/>`)
@@ -35,12 +38,13 @@ var (
 		`<path d="M10 7.4v4M10 14h.01"/>`)
 	iconSearch = icon(`<circle cx="8.8" cy="8.8" r="5.6"/>` +
 		`<path d="m13 13 4 4"/>`)
-	iconPlay = icon(`<path d="M6.4 3.8 16 10l-9.6 6.2z"/>`)
 )
 
 // panelIcon 返回侧栏分区对应的图标。
 func panelIcon(panel string) *ui.SVG {
 	switch panel {
+	case PanelOverview:
+		return iconHome
 	case PanelSites:
 		return iconGlobe
 	case PanelTasks:

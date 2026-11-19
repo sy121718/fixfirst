@@ -45,6 +45,7 @@ func main() {
 			Sites:    appui.LiveSiteSource{},
 			Skills:   appui.LiveSkillSource{},
 			Settings: appui.LiveSettingsSource{},
+			Overview: &appui.LiveOverviewRunner{},
 		},
 	})
 

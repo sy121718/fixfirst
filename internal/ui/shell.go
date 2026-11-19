@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/dashboard"
 	"mygo-seo/internal/reports"
 )
 
@@ -37,6 +39,7 @@ type Deps struct {
 	Settings  SettingsSource
 	Audit     AuditSource
 	AuthLogin AuthLoginSource
+	Overview  dashboard.Runner
 }
 
 // AuthState 是桌面登录状态快照。
@@ -102,10 +105,21 @@ type Shell struct {
 	reportRunning   bool
 	reportToken     int
 	showErrorDetail bool
+
+	overviewMu        sync.Mutex
+	overview          *dashboard.Overview
+	overviewErr       string
+	overviewLoading   bool
+	overviewKey       string
+	overviewToken     int
+	overviewDays      int
+	overviewGA4Choice string
 }
 
 // 侧栏分区 ID，与 docs/01 §7 的桌面信息架构一致。
 const (
+	// PanelOverview 是首页总览。
+	PanelOverview = "overview"
 	// PanelSites 是站点工作区。
 	PanelSites = "sites"
 	// PanelTasks 是任务中心。
@@ -141,7 +155,8 @@ type siteLoadResult struct {
 
 // NewShell 创建操作面；依赖可以为空，缺失时显式显示。
 func NewShell(dep Deps) *Shell {
-	return &Shell{dep: dep, siteLoads: make(chan siteLoadResult, 1)}
+	return &Shell{dep: dep, siteLoads: make(chan siteLoadResult, 1),
+		panel: PanelOverview, overviewDays: 28}
 }
 
 // Deps 返回当前注入依赖，供各面板判断能力是否可用。
@@ -155,7 +170,7 @@ func (s *Shell) NavTo(panel string) {
 			return
 		}
 	}
-	s.panel = PanelSites
+	s.panel = PanelOverview
 }
 
 // View 返回只读状态快照。切片是副本，调用方修改不影响内部状态。
@@ -293,6 +308,7 @@ func (s *Shell) SelectSite(ctx context.Context, siteID int64) error {
 	// 先清空旧站点的一切任务上下文，再设置新站点。
 	s.currentSite = chosen
 	s.CloseReport()
+	s.invalidateOverview()
 	s.tasks = nil
 	s.tasksStatus = ""
 	s.selectedTask = ""
@@ -472,6 +488,7 @@ func mustJSON(v any) json.RawMessage {
 // Panels 返回侧栏分区顺序与标题。
 func Panels() []struct{ ID, Label string } {
 	return []struct{ ID, Label string }{
+		{PanelOverview, "概览"},
 		{PanelSites, "站点工作区"},
 		{PanelTasks, "任务中心"},
 		{PanelReports, "分析中心"},
@@ -496,13 +513,13 @@ func (s *Shell) Render(c *ui.Context) {
 		s.renderSidebar(c, t)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			s.renderHeader(c, t)
-			// 站点工作区会把失败原因与重试操作放在内容区，避免重复横幅。
-			if s.errText != "" && s.panel != PanelSites {
+			// 站点与概览会把失败原因与重试操作放在内容区，避免重复横幅。
+			if s.errText != "" && s.panel != PanelSites && s.panel != PanelOverview {
 				s.renderErrorBanner(c, t)
 			}
 			ui.Scroll(c).Grow(1).Children(func() {
 				// 宽屏下限制阅读宽度，避免表格与卡片被拉得过散。
-				ui.Column(c).FillWidth().MaxWidth(1200).
+				ui.Column(c).FillWidth().MaxWidth(1320).Margin(0, ui.Auto).
 					Gap(22).Padding(16, 32, 32).Children(func() {
 					s.renderPanel(c)
 				})
@@ -564,9 +581,11 @@ func (s *Shell) renderPanel(c *ui.Context) {
 		renderApprovals(c, s)
 	case PanelSettings:
 		renderSettingsCenter(c, s)
-	default:
-		s.panel = PanelSites
+	case PanelSites:
 		renderSiteWorkspace(c, s)
+	default:
+		s.panel = PanelOverview
+		renderOverview(c, s)
 	}
 }
 
@@ -577,7 +596,7 @@ func panelLabel(panel string) string {
 			return known.Label
 		}
 	}
-	return "站点工作区"
+	return "概览"
 }
 
 // panelHint 返回标题栏下的简短说明。
@@ -585,6 +604,8 @@ func panelHint(panel string) string {
 	switch panel {
 	case PanelSites:
 		return "Google Search Console 属性与连接状态"
+	case PanelOverview:
+		return "搜索表现与站点流量总览"
 	case PanelTasks:
 		return "按站点作用域执行的任务、事件与证据"
 	case PanelReports:
@@ -634,7 +655,7 @@ func (s *Shell) renderHeader(c *ui.Context, t *ui.Theme) {
 					}
 				}
 			}
-			if s.dep.Sites != nil {
+			if s.dep.Sites != nil && s.panel != PanelOverview {
 				if ui.Button(c, "刷新").Tooltip("重新读取站点与连接状态").Clicked() {
 					s.beginSiteLoad(c)
 				}
@@ -788,4 +809,94 @@ func (s *Shell) reportSnapshot() (view *ReportView, errText, id, title string, r
 	s.reportMu.Lock()
 	defer s.reportMu.Unlock()
 	return s.reportView, s.reportErr, s.reportID, s.reportTitle, s.reportRunning
+}
+
+// ensureOverview 在后台加载首页数据；同一站点与日期范围只加载一次。
+func (s *Shell) ensureOverview(c *ui.Context) {
+	if s.dep.Overview == nil || s.currentSite == nil {
+		return
+	}
+	days := s.overviewDays
+	key := fmt.Sprintf("%s|%d", s.currentSite.Key, days)
+	s.overviewMu.Lock()
+	if s.overviewKey == key && (s.overviewLoading || s.overview != nil || s.overviewErr != "") {
+		s.overviewMu.Unlock()
+		return
+	}
+	s.overviewToken++
+	token := s.overviewToken
+	s.overviewKey = key
+	s.overviewLoading = true
+	s.overview = nil
+	s.overviewErr = ""
+	s.overviewMu.Unlock()
+
+	site := dashboard.Site{
+		Key: s.currentSite.Key, Domain: s.currentSite.Domain, Label: s.currentSite.Label,
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		overview, err := s.dep.Overview.Load(ctx, site, days)
+		s.overviewMu.Lock()
+		if token == s.overviewToken {
+			s.overviewLoading = false
+			if err != nil {
+				s.overviewErr = err.Error()
+			} else {
+				s.overview = &overview
+			}
+		}
+		s.overviewMu.Unlock()
+		c.Invalidate()
+	}()
+}
+
+// overviewSnapshot 返回首页数据的一致快照。
+func (s *Shell) overviewSnapshot() (*dashboard.Overview, string, bool) {
+	s.overviewMu.Lock()
+	defer s.overviewMu.Unlock()
+	return s.overview, s.overviewErr, s.overviewLoading
+}
+
+// invalidateOverview 丢弃当前首页结果，并让迟到的响应失效。
+func (s *Shell) invalidateOverview() {
+	s.overviewMu.Lock()
+	s.overviewToken++
+	s.overviewKey = ""
+	s.overview = nil
+	s.overviewErr = ""
+	s.overviewLoading = false
+	s.overviewMu.Unlock()
+}
+
+// ReloadOverview 强制重新加载首页。
+func (s *Shell) ReloadOverview(c *ui.Context) {
+	s.invalidateOverview()
+	c.Invalidate()
+}
+
+// SetOverviewDays 切换首页日期范围并按新范围重新加载。
+func (s *Shell) SetOverviewDays(c *ui.Context, days int) {
+	if days != 7 && days != 28 && days != 90 {
+		days = 28
+	}
+	if s.overviewDays == days {
+		return
+	}
+	s.overviewDays = days
+	s.invalidateOverview()
+	c.Invalidate()
+}
+
+// bindOverviewGA4 手动绑定当前站点的 GA4 属性并重新加载。
+func (s *Shell) bindOverviewGA4(c *ui.Context, property string) {
+	if s.currentSite == nil || property == "" {
+		return
+	}
+	if binder, ok := s.dep.Overview.(interface{ BindGA4(string, string) }); ok {
+		binder.BindGA4(s.currentSite.Key, property)
+	}
+	s.invalidateOverview()
+	c.Invalidate()
 }

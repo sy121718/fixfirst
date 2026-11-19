@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"image/png"
 	"os"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/dashboard"
+	"mygo-seo/internal/providers"
 	appui "mygo-seo/internal/ui"
 )
 
@@ -44,6 +47,60 @@ func (fakes) LoadSettings(context.Context) (appui.Settings, appui.LoadStatus, er
 	}, appui.StatusReady, nil
 }
 
+type overviewFake struct{}
+
+func (overviewFake) Load(_ context.Context, site dashboard.Site, days int) (dashboard.Overview, error) {
+	start := time.Date(2026, 10, 23, 0, 0, 0, 0, time.UTC)
+	daily := make([]dashboard.DayPoint, 0, 28)
+	for i := 0; i < 28; i++ {
+		day := start.AddDate(0, 0, i)
+		clicks := float64(72 + (i*13)%41)
+		impressions := float64(2100 + (i*37)%900)
+		sessions := float64(140 + (i*17)%70)
+		daily = append(daily, dashboard.DayPoint{
+			Date: day.Format("2006-01-02"), Clicks: clicks, Impressions: impressions,
+			Sessions: sessions, Users: sessions * 0.76, KeyEvents: 5 + float64(i%4),
+		})
+	}
+	return dashboard.Overview{
+		Site: site, Days: days,
+		Range:     providersRange("2026-10-23", "2026-11-19"),
+		PrevRange: providersRange("2026-09-25", "2026-10-22"),
+		Search:    dashboard.SearchTotals{Clicks: 2680, Impressions: 58400, CTR: 0.0459, Position: 12.4},
+		Previous:  dashboard.SearchTotals{Clicks: 2410, Impressions: 55100, CTR: 0.0437, Position: 13.1},
+		Daily:     daily,
+		Queries: []dashboard.QueryRow{
+			{Query: "演示关键词 A", Clicks: 320, Impressions: 5100, CTR: 0.0627, Position: 4.2},
+			{Query: "演示关键词 B", Clicks: 268, Impressions: 4300, CTR: 0.0623, Position: 5.8},
+			{Query: "演示关键词 C", Clicks: 214, Impressions: 3900, CTR: 0.0549, Position: 7.1},
+			{Query: "演示关键词 D", Clicks: 176, Impressions: 3400, CTR: 0.0518, Position: 8.4},
+			{Query: "演示关键词 E", Clicks: 142, Impressions: 2900, CTR: 0.049, Position: 9.6},
+		},
+		Pages: []dashboard.PageRow{
+			{Page: "https://demo-a.example/", Clicks: 520, Impressions: 9800},
+			{Page: "https://demo-a.example/guide", Clicks: 388, Impressions: 7600},
+			{Page: "https://demo-a.example/blog/a", Clicks: 214, Impressions: 4100},
+			{Page: "https://demo-a.example/blog/b", Clicks: 160, Impressions: 3200},
+		},
+		GA4: dashboard.GA4Overview{
+			Connected: true, PropertyID: "properties/123", PropertyName: "演示站点 A — GA4",
+			Sessions: 5210, Users: 3980, Engaged: 3520, KeyEvents: 143,
+			PrevSessions: 4930, PrevUsers: 3770, Daily: daily,
+			Landings: []dashboard.LandingRow{
+				{Page: "/", Sessions: 2100, Users: 1620, KeyEvents: 62},
+				{Page: "/guide", Sessions: 1280, Users: 980, KeyEvents: 34},
+				{Page: "/blog/a", Sessions: 640, Users: 510, KeyEvents: 21},
+				{Page: "/blog/b", Sessions: 420, Users: 350, KeyEvents: 12},
+			},
+		},
+		Status: contracts.StatusComplete,
+	}, nil
+}
+
+func providersRange(start, end string) providers.DateRange {
+	return providers.DateRange{StartDate: start, EndDate: end}
+}
+
 type runner struct{}
 
 func (runner) RunReport(context.Context, contracts.Request) (contracts.Result, error) {
@@ -69,6 +126,8 @@ func (failingSites) ListSites(context.Context) ([]appui.Site, appui.LoadStatus, 
 func main() {
 	shotSize := func(name string, view func(*ui.Context), width, height int) {
 		tester := ui.NewTester(view, width, height)
+		time.Sleep(100 * time.Millisecond)
+		tester.Frame()
 		img := tester.Image()
 		file, err := os.Create("/tmp/" + name + ".png")
 		if err != nil {
@@ -85,6 +144,8 @@ func main() {
 	}
 	shotDark := func(name string, view func(*ui.Context)) {
 		tester := ui.NewTesterWith(view, 1180, 760, ui.TesterOptions{Dark: true})
+		time.Sleep(100 * time.Millisecond)
+		tester.Frame()
 		img := tester.Image()
 		file, err := os.Create("/tmp/" + name + ".png")
 		if err != nil {
@@ -98,11 +159,14 @@ func main() {
 	}
 
 	dep := appui.Deps{
-		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{},
+		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{}, Overview: overviewFake{},
 	}
 	shell := appui.NewShell(dep)
 	_ = shell.LoadSites(context.Background())
 
+	shell.NavTo(appui.PanelOverview)
+	shot("preview-overview", shell.Render)
+	shotSize("preview-overview-tall", shell.Render, 1180, 2000)
 	shell.NavTo(appui.PanelSites)
 	shot("preview-sites", shell.Render)
 	shell.NavTo(appui.PanelReports)
@@ -115,9 +179,9 @@ func main() {
 	shell.NavTo(appui.PanelSettings)
 	shot("preview-settings", shell.Render)
 
-	broken := appui.NewShell(appui.Deps{Sites: failingSites{}, Skills: fakes{}, Settings: fakes{}})
+	broken := appui.NewShell(appui.Deps{Sites: failingSites{}, Skills: fakes{}, Settings: fakes{}, Overview: overviewFake{}})
 	shot("preview-error", broken.Render)
 
-	shell.NavTo(appui.PanelSettings)
-	shotDark("preview-settings-dark", shell.Render)
+	shell.NavTo(appui.PanelOverview)
+	shotDark("preview-overview-dark", shell.Render)
 }

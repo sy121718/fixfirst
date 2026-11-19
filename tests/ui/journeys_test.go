@@ -537,6 +537,7 @@ func TestSiteLoadErrorIsActionable(t *testing.T) {
 		status: ui.StatusError,
 		err:    errors.New(`provider_unavailable: GSC sites 网络请求失败: Get "https://www.googleapis.com/webmasters/v3/sites": EOF`),
 	}})
+	shell.NavTo(ui.PanelSites)
 	tt := mygoui.NewTester(shell.Render, 1180, 760)
 	texts := strings.Join(tt.Texts(), "\n")
 	for _, want := range []string{"无法连接 Google", "网络或代理不可用", "重试"} {
