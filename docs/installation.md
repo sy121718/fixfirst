@@ -1,0 +1,46 @@
+# 安装与首次运行
+
+## 依赖
+
+- Go 1.27.4（`go.mod` 锁定；记录实际 `go env GOVERSION` 与构建信息）
+- PostgreSQL 18；迁移角色需要 CREATEROLE 与建表权限
+- MyGo v0.10.0（桌面 UI，MIT）
+- 可选：Chromium/CDP（JS 渲染）、Lighthouse（`SEO_LIGHTHOUSE_BIN`）、CrUX API Key
+- Node 仅用于显式启用的独立 provider-sdk worker，不在默认运行链
+
+## 构建
+
+```bash
+go build ./cmd/desktop ./cmd/seoapp ./cmd/service ./cmd/migrate
+```
+
+## 数据库初始化
+
+```bash
+createdb mygo_seo
+MYGO_SEO_DSN="host=/tmp user=sky dbname=mygo_seo" go run ./cmd/migrate
+```
+
+迁移会创建 `mygo_seo_app` 与 `mygo_seo_bootstrap` 两个 NOLOGIN、NOBYPASSRLS 角色，并启用 FORCE RLS 与站点组合外键。生产环境应让应用通过可 `SET ROLE mygo_seo_app` 的受限连接运行；不要让应用使用超级用户或 BYPASSRLS 角色。
+
+## 运行
+
+```bash
+# 兼容 CLI（报告型命令）
+MYGO_SEO_DSN="host=/tmp user=sky dbname=mygo_seo" \
+MYGO_SEO_WORKSPACE_ID=1 MYGO_SEO_SITE_ID=2 \
+./seoapp reports list --json
+
+# 桌面（未设置 DSN 或 PG 不可达时显式 dependency_missing）
+MYGO_SEO_DSN="host=/tmp user=sky dbname=mygo_seo" ./desktop
+
+# 常驻服务
+MYGO_SEO_DSN="host=/tmp user=sky dbname=mygo_seo" \
+MYGO_SEO_SERVICE_SITES="1:2" MYGO_SEO_SERVICE_INTERVAL=5m ./service
+```
+
+DataForSEO/Ahrefs 凭据放在被 `.gitignore` 排除的 `config.local.json`；日志、测试夹具和发行包不得包含凭据。
+
+## 未验证项
+
+真实 Google/GSC/GA4/Bing/DataForSEO/Ahrefs 连接、付费提交、Webhook/邮件投递与 Debian/KDE/Wayland GUI 实机旅程均标 `live_pending`，需真实账号与显示服务器单独验收。JS 渲染与 Lighthouse 缺失时显示 `dependency_missing`，不伪造分数。

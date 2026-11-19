@@ -1,0 +1,2042 @@
+{
+  "schema": "mygo-seo/verification/v1",
+  "commit": "0c4d4fae5e0e6eb8e7dc6bd520bb9028f02ac8d4",
+  "generatedAt": "2026-11-19",
+  "summary": {
+    "implemented": 114,
+    "planned": 111
+  },
+  "notes": [
+    "implemented 表示代码与契约级测试存在；不代表上游逐字节 golden 或 live 通过。",
+    "contract_pass/live_pass 需要真实证据；当前没有 live_pass。",
+    "weekly-audit、未接入 MCP 工具、19 Skills 原生航班仍需完成。",
+    "严格全量模式：MYGO_SEO_REQUIRE_FULL_COVERAGE=1 go test ./tests/contract -run '^TestMatrixCoverage$'，存在 planned 时失败。"
+  ],
+  "records": [
+    {
+      "id": "cli.ai-referrals",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.clicky",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.clicky.connect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.clicky.disconnect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.clicky.report",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.clicky.status",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.google",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.google.properties",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.google.report",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.simple-analytics",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.simple-analytics.connect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.simple-analytics.disconnect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.simple-analytics.report",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.analytics.simple-analytics.status",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.audit-page",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.auth",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.auth.accounts",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.auth.login",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.auth.logout",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.auth.refresh",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.auth.setup-client",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.auth.status",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.auth.storage",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.auth.use",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.auth.whoami",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.cache",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.cache.clear",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.cache.stats",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.cannibal",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.compare",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.content",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.content.optimize",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.crawl",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.crawl-queue",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.ctr-underperformers",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.data",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.decaying",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.doctor",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.explain",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.export",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.export.refresh-priorities",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.export.update-postmortem",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.feedback",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.gsc-query",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.index",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.index-coverage",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.init",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.internal-links",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.link-recover",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.lint",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.login",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.logout",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.logs",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.logs.prune",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.mcp",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.mcp.install",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.mcp.serve",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.next",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.page",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.page-opportunities",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.perf",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.perf.audit",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.privacy",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.ahrefs",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.ahrefs.connect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.ahrefs.disconnect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.ahrefs.status",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.bing",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.bing.connect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.bing.disconnect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.bing.status",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.connect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.dataforseo",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.dataforseo.connect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.dataforseo.disconnect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.dataforseo.status",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.describe",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.disconnect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.doctor",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.indexmysite",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.indexmysite.connect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.indexmysite.disconnect",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.indexmysite.status",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.install",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.list",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.remove",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.run",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.providers.status",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.query-cluster",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.quick-wins",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.redirect-trace",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.refresh-priorities",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.report",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.reports",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.reports.describe",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.reports.list",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.reports.run",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.research",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.reset",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.rules",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.second-page",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.segment-impact",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.setup",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.site",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.site.check",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.site.guide",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.site.new",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.sites",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.skill",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.skill.eval",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.skill.install",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.skill.list",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.skill.path",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.start",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.status",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.striking-distance",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.submit",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.telemetry",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.telemetry.disable",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.telemetry.enable",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.telemetry.status",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.traffic-anomaly",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.update-correlate",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.update-postmortem",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.updates",
+      "surface": "cli",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "CLI 命令尚未接入统一服务",
+      "liveResult": ""
+    },
+    {
+      "id": "cli.url-inspect",
+      "surface": "cli",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestCLIJSON$'",
+      "evidence": "tests/contract/cli_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "report.ai-referrals",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.audit-page",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.audit-urls",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.cannibalisation",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.content-optimization",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.crawler-rules",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.ctr-underperformers",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.decaying-pages",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.explain-crawl-issue",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.index-coverage",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.internal-links",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.link-recovery",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.page-opportunities",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.performance-audit",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.query-clusters",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.quick-wins",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.redirect-trace",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.refresh-priorities",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.search-performance-overview",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.second-page",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.segment-impact",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.setup-check",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.site-crawl",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.striking-distance",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.top-fixes",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.traffic-anomaly",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.update-correlation",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "report.update-postmortem",
+      "surface": "report",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestReportParity$'",
+      "evidence": "tests/contract/report_parity_test.go",
+      "dependency": "上游逐字节 golden 夹具缺失；当前为合成契约夹具，live 未验收",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_sites",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_next",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_report",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_page",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_compare",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_index",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_submit",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_research",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_data",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_lint",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_crawl",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_internal_links",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_list_providers",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_describe_provider",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "mcp.seo_run_provider",
+      "surface": "mcp",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPAllToolsRegistered$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "生产数据/提供方适配器 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "section.overview",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.quick-wins",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.low-ctr",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.striking-distance",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.second-page",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.content-decay",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.cannibalization",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.traffic-drop",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.ai-queries",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.image-search",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.bing",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.issues",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.google-updates",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.progress",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.teardown",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMainReportSections$'",
+      "evidence": "tests/contract/parity_main_test.go",
+      "dependency": "",
+      "liveResult": ""
+    },
+    {
+      "id": "section.weekly-audit",
+      "surface": "section",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestWeeklyAuditSection$'",
+      "evidence": "tests/contract/mcp_all_test.go",
+      "dependency": "托管调度与真实账号 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.keyword_metrics",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.ranked_keywords",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.serp",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.competitors",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.backlinks",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.link_gap",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.ai_answers",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.top_pages",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.pages_by_backlinks",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.keyword_ideas",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.serp_overlap",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.index_check",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "research.mentions",
+      "surface": "research",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestResearchActions13$'",
+      "evidence": "tests/integration/research_test.go",
+      "dependency": "真实 DataForSEO/Ahrefs 端点 live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "submit.indexnow_key",
+      "surface": "submit",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestSubmitActions6$'",
+      "evidence": "tests/integration/actions_test.go",
+      "dependency": "真实 IndexNow/Index My Site live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "submit.indexnow",
+      "surface": "submit",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestSubmitActions6$'",
+      "evidence": "tests/integration/actions_test.go",
+      "dependency": "真实 IndexNow/Index My Site live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "submit.indexmysite",
+      "surface": "submit",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestSubmitActions6$'",
+      "evidence": "tests/integration/actions_test.go",
+      "dependency": "真实 IndexNow/Index My Site live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "submit.indexmysite_status",
+      "surface": "submit",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestSubmitActions6$'",
+      "evidence": "tests/integration/actions_test.go",
+      "dependency": "真实 IndexNow/Index My Site live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "submit.indexmysite_approve",
+      "surface": "submit",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestSubmitActions6$'",
+      "evidence": "tests/integration/actions_test.go",
+      "dependency": "真实 IndexNow/Index My Site live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "submit.indexmysite_connect",
+      "surface": "submit",
+      "status": "implemented",
+      "testCommand": "go test ./tests/integration -run '^TestSubmitActions6$'",
+      "evidence": "tests/integration/actions_test.go",
+      "dependency": "真实 IndexNow/Index My Site live_pending",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.seo",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.seo-daily-monitoring",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.seo-site-onboarding",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.wp-gsc-seo",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.content-writer",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.content-auditor",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.keyword-research",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.serp-analysis",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.competitor-analysis",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.content-gap-analysis",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.on-page-seo-checker",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.geo",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.geo-content-optimizer",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.semrush",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.pagespeed-audit",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.avoid-ai-writing",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.relay-image-generation",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.namecheap-dns",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    },
+    {
+      "id": "skill.alidns-dns",
+      "surface": "skill",
+      "status": "planned",
+      "testCommand": "",
+      "evidence": "",
+      "dependency": "旧脚本业务逻辑的原生替换与旅程验收未全部完成",
+      "liveResult": ""
+    }
+  ]
+}

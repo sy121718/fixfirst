@@ -55,12 +55,15 @@ func TestMCPReportDispatch(t *testing.T) {
 		t.Fatalf("seo_report 数据不是 JSON 对象: %v", err)
 	}
 
-	_, err = dispatcher.Execute(context.Background(), contracts.Request{
+	degraded, err := dispatcher.Execute(context.Background(), contracts.Request{
 		Scope:     scope,
 		Operation: "mcp.seo_data",
 		Params:    json.RawMessage(`{}`),
 	})
-	if err == nil {
-		t.Fatalf("未注册的 MCP 工具应显式失败")
+	if err != nil {
+		t.Fatalf("缺生产依赖的 MCP 工具应返回显式降级结果: %v", err)
+	}
+	if degraded.Status != contracts.StatusDependencyMissing {
+		t.Fatalf("seo_data 缺依赖时状态 = %s，期望 dependency_missing", degraded.Status)
 	}
 }
