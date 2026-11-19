@@ -43,6 +43,12 @@ func TestSiteScopePoolReuse(t *testing.T) {
 		if got := countJobs(t, single, deviceScope()); got != 0 {
 			t.Fatalf("device 作用域读到业务数据: %d", got)
 		}
+		if got := countWorkspaces(t, single, workspaceScope(ws1)); got != 1 {
+			t.Fatalf("workspace 一可见工作区数 = %d，期望 1", got)
+		}
+		if got := countWorkspaces(t, single, workspaceScope(ws2)); got != 1 {
+			t.Fatalf("workspace 二可见工作区数 = %d，期望 1", got)
+		}
 	}
 }
 

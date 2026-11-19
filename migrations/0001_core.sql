@@ -187,6 +187,17 @@ LANGUAGE sql STABLE AS $$
   SELECT nullif(current_setting('app.site_id', true), '')::BIGINT
 $$;
 
+ALTER TABLE workspaces ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workspaces FORCE ROW LEVEL SECURITY;
+CREATE POLICY workspaces_app ON workspaces
+  TO mygo_seo_app
+  USING (id = current_workspace_id())
+  WITH CHECK (false);
+CREATE POLICY workspaces_bootstrap ON workspaces
+  TO mygo_seo_bootstrap
+  USING (true)
+  WITH CHECK (true);
+
 ALTER TABLE sites ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sites FORCE ROW LEVEL SECURITY;
 CREATE POLICY sites_workspace ON sites

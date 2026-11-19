@@ -182,6 +182,18 @@ func countJobs(t *testing.T, st *store.Store, scope contracts.Scope) int {
 	return count
 }
 
+func countWorkspaces(t *testing.T, st *store.Store, scope contracts.Scope) int {
+	t.Helper()
+	var count int
+	err := st.WithScope(context.Background(), scope, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM workspaces`).Scan(&count)
+	})
+	if err != nil {
+		t.Fatalf("统计工作区失败: %v", err)
+	}
+	return count
+}
+
 func wantCode(t *testing.T, err error, code string) {
 	t.Helper()
 	if err == nil {
