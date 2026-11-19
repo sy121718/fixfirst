@@ -1,0 +1,2878 @@
+[
+  {
+    "id": "ai-referrals",
+    "category": "ai-search",
+    "name": "AI referral traffic",
+    "description": "Find visits from known AI products in Google Analytics and see a ranked, bounded set of landing pages that received them.",
+    "useWhen": [
+      "You want measured AI referral traffic from Google Analytics.",
+      "You need the landing pages and sources behind those visits."
+    ],
+    "avoidWhen": [
+      "Google Analytics is not connected or does not track the site.",
+      "You want to measure citations or unclicked mentions inside AI answers."
+    ],
+    "outcome": "A source and landing-page breakdown of identifiable AI referrals.",
+    "readOrder": [
+      "dataStatus, range, methodology, and dataSource partialReasons",
+      "possiblyTruncated and per-query statuses",
+      "selection.landingPages before treating landingPages as complete",
+      "sources observedSessionSources for attribution evidence"
+    ],
+    "doNotClaim": [
+      "An empty result is not proof that no AI system sent or cited the site.",
+      "Referral sessions did not necessarily cause conversions and are not all AI traffic.",
+      "totalUsers is not additive and must not be reconstructed by summing rows."
+    ],
+    "verify": "Compare complete like-for-like Google Analytics periods and check whether high-session landing pages answer the referring context.",
+    "related": [],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "ai-referrals",
+          "view": "actions"
+        },
+        "cli": "seo reports run ai-referrals --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "property": {
+          "type": "string",
+          "minLength": 1
+        },
+        "startDate": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:today|yesterday|\\d+daysAgo)$"
+            }
+          ],
+          "description": "Use YYYY-MM-DD or a Google Analytics relative date."
+        },
+        "endDate": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:today|yesterday|\\d+daysAgo)$"
+            }
+          ],
+          "description": "Use YYYY-MM-DD or a Google Analytics relative date."
+        },
+        "maxRows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "Maximum retained Google Analytics rows. If limit is also supplied, both values must match."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "Legacy alias for maxRows. If maxRows is also supplied, both values must match."
+        },
+        "resultLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Maximum ranked landing pages returned. Defaults to 25."
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "property"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "ed6cba5550e30054a6db3fb6e18d931a1b389cc92c18c45cc997c0acc0dfcfa4",
+    "sourceLocator": "docs/reference/report-ai-referrals.json"
+  },
+  {
+    "id": "audit-page",
+    "category": "reporting",
+    "name": "Single-page SEO audit",
+    "description": "Check one URL for response, indexability, metadata, headings, links, and page content evidence.",
+    "useWhen": [
+      "One page needs a technical review before you change it.",
+      "A broader report points to a specific URL."
+    ],
+    "avoidWhen": [
+      "You need to discover issues across a whole site.",
+      "The page requires a logged-in browser session."
+    ],
+    "outcome": "A page-level audit that separates observed evidence from review advice.",
+    "readOrder": [
+      "fetchDiagnostics, warnings, and the final fetched URL",
+      "observed page fields and structured-data findings",
+      "issues and recommendations"
+    ],
+    "doNotClaim": [
+      "One page cannot support a sitewide conclusion.",
+      "Title pixel width is a review estimator, not a Google limit.",
+      "The fetched version is not proof that Google indexed that version."
+    ],
+    "verify": "Re-fetch the URL after the edit and confirm the observed field changed.",
+    "related": [
+      {
+        "id": "redirect-trace",
+        "reason": "Debugs the redirect chain."
+      },
+      {
+        "id": "performance-audit",
+        "reason": "Adds page speed evidence."
+      },
+      {
+        "id": "content-optimization",
+        "reason": "Builds a query-led brief."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "audit-page",
+          "view": "actions"
+        },
+        "cli": "seo reports run audit-page --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "site": {
+          "type": "string"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "180cb440a1e515a27fa0ec3beff672e9f8be5635f86735e85654e355e7fb6ef6",
+    "sourceLocator": "docs/reference/report-audit-page.json"
+  },
+  {
+    "id": "audit-urls",
+    "category": "crawl",
+    "name": "Selected URL audit",
+    "description": "Audit a specific list of pages without crawling the rest of the site.",
+    "useWhen": [
+      "You already know which URLs need checking.",
+      "You want a repeatable pre-release or post-release check for key pages."
+    ],
+    "avoidWhen": [
+      "You need the crawler to discover pages for you.",
+      "You only need a deep review of one page."
+    ],
+    "outcome": "Consistent technical checks for each supplied URL.",
+    "readOrder": [
+      "requested versus attempted, fetched, failed, retained, and omitted counts",
+      "topFixes AND reviewObservations together; the two lists are the complete grouped issue inventory, so carry every group from both into findings",
+      "response evidence and issue summaries",
+      "requestEvidenceStatus, warnings, and caveats"
+    ],
+    "doNotClaim": [
+      "A successful sample does not prove the same template works everywhere.",
+      "A failed request may be transient network, not a persistent defect.",
+      "A bounded audit is never complete site coverage."
+    ],
+    "verify": "Re-run the identical URL list after deployment; a URL dropped from the request is not a verified fix.",
+    "related": [
+      {
+        "id": "audit-page",
+        "reason": "Inspects one page in depth."
+      },
+      {
+        "id": "site-crawl",
+        "reason": "Discovers pages instead."
+      },
+      {
+        "id": "redirect-trace",
+        "reason": "Traces a redirecting URL."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "audit-urls",
+          "view": "actions"
+        },
+        "cli": "seo reports run audit-urls --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "urls": {
+          "minItems": 1,
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "site": {
+          "type": "string"
+        },
+        "googleAnalyticsPropertyId": {
+          "type": "string"
+        },
+        "clickySiteId": {
+          "type": "string",
+          "pattern": "^\\d{1,30}$"
+        },
+        "maxPages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "fetchIntervalCap": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fetchIntervalMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "includePages": {
+          "type": "boolean"
+        },
+        "includeIssues": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "urls"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "a247d0f8a0871f398c995cf58ac41d6943072011781989479c8e739d852eef89",
+    "sourceLocator": "docs/reference/report-audit-urls.json"
+  },
+  {
+    "id": "cannibalisation",
+    "category": "opportunities",
+    "name": "Query and URL overlap",
+    "description": "Find search queries that appear across several URLs and decide whether the overlap needs attention.",
+    "useWhen": [
+      "Several pages may be competing for the same search intent.",
+      "You want query-level evidence before merging or redirecting pages."
+    ],
+    "avoidWhen": [
+      "You plan to treat every multi-URL query as a problem.",
+      "The site has too little Search Console data for meaningful overlap."
+    ],
+    "outcome": "A ranked review list of queries, URLs, and their share of search exposure.",
+    "readOrder": [
+      "dataStatus and both source.pageExposure and source.propertyDemand with validation counts and completeness",
+      "selection to see why groups were excluded or suppressed",
+      "per-page clicks, impressions, position, impression share, reviewContext, and HHI",
+      "priority.score and suggestedOwnerUrl",
+      "dataSource plus evidence.imports file dates, hashes, and row quality when the run used researchFiles"
+    ],
+    "doNotClaim": [
+      "URL overlap is a review candidate, not proven harmful cannibalisation.",
+      "suggestedOwnerUrl is a low-confidence mechanical pick that requires intent review.",
+      "priority.score is a heuristic, not estimated click lift, and a partial source cannot support an all-clear.",
+      "Research-import rows are provider estimates that support multiple-ranking-URL claims only, not traffic or Search Console-verified cannibalisation."
+    ],
+    "verify": "Compare intent and live SERPs for the overlapping URLs before consolidating anything.",
+    "related": [
+      {
+        "id": "query-clusters",
+        "reason": "Groups related query themes."
+      },
+      {
+        "id": "internal-links",
+        "reason": "Clarifies link ownership."
+      },
+      {
+        "id": "content-optimization",
+        "reason": "Differentiates page intent."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "cannibalisation",
+          "view": "actions"
+        },
+        "cli": "seo reports run cannibalisation --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "minImpressions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "researchFiles": {
+          "minItems": 1,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "dataset": {
+                "type": "string",
+                "const": "ranked-keywords"
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "dataforseo",
+                  "ahrefs"
+                ]
+              },
+              "exportedAt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "csv",
+                  "json",
+                  "jsonl"
+                ]
+              },
+              "rowLimit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              },
+              "columns": {
+                "type": "object",
+                "properties": {
+                  "keyword": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing the search query."
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing the ranking URL."
+                  },
+                  "position": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing grouped position."
+                  },
+                  "absolutePosition": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing absolute result position."
+                  },
+                  "searchVolume": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing monthly search volume."
+                  },
+                  "keywordDifficulty": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing keyword difficulty."
+                  },
+                  "cpc": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing cost per click."
+                  },
+                  "paidCompetition": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing paid competition."
+                  },
+                  "intent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing search intent."
+                  },
+                  "resultCount": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing estimated result count."
+                  },
+                  "estimatedTraffic": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing estimated monthly visits."
+                  },
+                  "resultType": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing result type."
+                  },
+                  "searchVolumeUpdatedAt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Source column containing the search volume update date."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Optional canonical field to source column mapping. Named fields override automatic header matching."
+              }
+            },
+            "required": [
+              "dataset",
+              "file",
+              "provider",
+              "exportedAt"
+            ],
+            "additionalProperties": false
+          },
+          "description": "One to four local ranked-keyword exports from the same provider and market."
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "58e33403ef7c2b654a5fa8d78cc376d82ccbe11c46d268e744f98bcaa4269331",
+    "sourceLocator": "docs/reference/report-cannibalisation.json"
+  },
+  {
+    "id": "content-optimization",
+    "category": "ai-search",
+    "name": "Search-led content brief",
+    "description": "Turn a page and its Search Console queries into a practical brief for improving relevance and coverage.",
+    "useWhen": [
+      "An existing page has search demand but needs a clearer improvement plan.",
+      "You want first-party query evidence beside the current page content."
+    ],
+    "avoidWhen": [
+      "The URL has no useful Search Console history.",
+      "You want generated copy or a traffic forecast."
+    ],
+    "outcome": "A page brief with query evidence, content checks, and specific review points.",
+    "readOrder": [
+      "sourceReport dataStatus, selection, benchmark.possiblyTruncated, and verification.status",
+      "summary.score and primaryIntent as heuristics",
+      "topActions separating technical-check and unverified from verified observations",
+      "intentMix and the source query metrics"
+    ],
+    "doNotClaim": [
+      "estimatedClickLift and score are prioritisation heuristics, not forecasts or quality grades.",
+      "Query wording is not a content mandate.",
+      "Adding suggested wording is not guaranteed traffic."
+    ],
+    "verify": "Fetch the page after the edit and confirm the missing answer block or clearer framing is present.",
+    "related": [
+      {
+        "id": "page-opportunities",
+        "reason": "Adds query-level opportunities."
+      },
+      {
+        "id": "internal-links",
+        "reason": "Finds contextual links."
+      },
+      {
+        "id": "quick-wins",
+        "reason": "Ranks CTR opportunities."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "content-optimization",
+          "view": "actions"
+        },
+        "cli": "seo reports run content-optimization --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "minImpressions": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "verifyContent": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": [
+        "site",
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "70b2750346e1e1a39eefc7891f1cfd8d27a4364338fa43c384a78c88b0623cc1",
+    "sourceLocator": "docs/reference/report-content-optimization.json"
+  },
+  {
+    "id": "crawler-rules",
+    "category": "crawl",
+    "name": "Crawler rule catalog",
+    "description": "Find the available technical check IDs and the evidence each crawler rule looks for.",
+    "useWhen": [
+      "You need a valid rule ID for another crawl report.",
+      "You want to see which technical checks are available by category."
+    ],
+    "avoidWhen": [
+      "You need affected pages or live crawl results."
+    ],
+    "outcome": "A searchable catalog of crawler rules, severity, and guidance.",
+    "readOrder": [
+      "each rule id, title, and category",
+      "default severity as triage metadata",
+      "guidance metadata"
+    ],
+    "doNotClaim": [
+      "Listing a rule does not mean the site triggered it or that the convention is a search-engine requirement.",
+      "Default severity is generic triage metadata, not actual priority.",
+      "Similarly named rules may not share source semantics."
+    ],
+    "verify": "Pass the exact rule id to explain-crawl-issue, then check the matching issues in a site crawl.",
+    "related": [
+      {
+        "id": "explain-crawl-issue",
+        "reason": "Returns the rule contract."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "crawler-rules",
+          "view": "actions"
+        },
+        "cli": "seo reports run crawler-rules --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "canonical",
+            "content",
+            "response",
+            "headings",
+            "images",
+            "indexability",
+            "international",
+            "links",
+            "metadata",
+            "mobile",
+            "performance",
+            "security",
+            "social",
+            "structured-data",
+            "agents"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "describeSha256": "a17f3754f3454d36623fdc5c539b2d7d2b0008ce98d3b6fb7609bbd6206931f8",
+    "sourceLocator": "docs/reference/report-crawler-rules.json"
+  },
+  {
+    "id": "ctr-underperformers",
+    "category": "opportunities",
+    "name": "CTR underperformers",
+    "description": "Find high-impression queries whose click-through rate trails comparable queries at similar positions.",
+    "useWhen": [
+      "You want title or snippet review candidates backed by Search Console data.",
+      "You need to compare CTR fairly across similar average positions."
+    ],
+    "avoidWhen": [
+      "You want a promised click uplift.",
+      "The comparison groups have too little data."
+    ],
+    "outcome": "A ranked list of query and page pairs with CTR comparison evidence.",
+    "readOrder": [
+      "dataStatus, range, source.completeness, possiblyTruncated, and validation counts",
+      "brand terms used, then selection before the queue; rows at average position 4 or worse belong to quick-wins",
+      "per-item query, URL, impressions, position, observed CTR, target CTR, benchmark source, and queryFlags",
+      "estimated shortfall"
+    ],
+    "doNotClaim": [
+      "The shortfall is directional prioritisation math, not a traffic forecast.",
+      "Page-one average position hides day, device, geography, and result-feature variation.",
+      "A partial empty result is not an all-clear."
+    ],
+    "verify": "Inspect the current SERP and displayed title link, then compare a complete later period after testing framing.",
+    "related": [
+      {
+        "id": "quick-wins",
+        "reason": "Ranks position 4-10 opportunities."
+      },
+      {
+        "id": "page-opportunities",
+        "reason": "Reviews one URL."
+      },
+      {
+        "id": "content-optimization",
+        "reason": "Builds a page brief."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "ctr-underperformers",
+          "view": "actions"
+        },
+        "cli": "seo reports run ctr-underperformers --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string",
+          "minLength": 1
+        },
+        "minImpressions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "0c0b6ed21969924756e4884e9fc8dc1807c2eeb2223595cbd850941e9a5cf19b",
+    "sourceLocator": "docs/reference/report-ctr-underperformers.json"
+  },
+  {
+    "id": "decaying-pages",
+    "category": "opportunities",
+    "name": "Pages losing search clicks",
+    "description": "Find pages and queries with meaningful click declines across comparable Search Console periods.",
+    "useWhen": [
+      "You want to investigate a sustained organic search decline.",
+      "You need the pages and queries behind lost clicks."
+    ],
+    "avoidWhen": [
+      "The newer period is incomplete or not comparable.",
+      "You want to assume every decline is caused by old content."
+    ],
+    "outcome": "A ranked investigation list with before-and-after search evidence.",
+    "readOrder": [
+      "dataStatus, ranges, and source.completeness",
+      "current and previous fetched rows, caps, truncation, and invalid rows in selection",
+      "summary.observedRetainedQueryClickLoss versus the returned subset",
+      "per-item clicks, impressions, CTR, position, and signals"
+    ],
+    "doNotClaim": [
+      "A diagnosis such as lost_position or lost_ctr labels correlated movement, not a cause.",
+      "Missing retained rows are not zero traffic.",
+      "Do not sum capped rows into a property-wide loss."
+    ],
+    "verify": "Check deployments, live indexability, and SERP composition for the affected URLs before editing.",
+    "related": [
+      {
+        "id": "refresh-priorities",
+        "reason": "Combines decline signals."
+      },
+      {
+        "id": "segment-impact",
+        "reason": "Shows where movement concentrates."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "decaying-pages",
+          "view": "actions"
+        },
+        "cli": "seo reports run decaying-pages --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "comparison": {
+          "type": "string",
+          "enum": [
+            "previous-period",
+            "year-over-year"
+          ]
+        },
+        "minDropPct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "minPreviousClicks": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "minClickLoss": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "7352e9972cf931a9720215a98d2caefed2fc9b56c9b231dbe5d7ba4ba2af7c2a",
+    "sourceLocator": "docs/reference/report-decaying-pages.json"
+  },
+  {
+    "id": "explain-crawl-issue",
+    "category": "crawl",
+    "name": "Explain a crawl issue",
+    "description": "Explain what one crawler rule means, why it may matter, and how to verify a fix.",
+    "useWhen": [
+      "A crawl returned a rule ID you do not recognize.",
+      "You need implementation and verification guidance before creating work."
+    ],
+    "avoidWhen": [
+      "You need the URLs affected by the rule.",
+      "You have not selected a valid crawler rule ID."
+    ],
+    "outcome": "A plain-English rule explanation with fix and verification steps.",
+    "readOrder": [
+      "category, default severity, and why it matters",
+      "fix steps and ignored impact",
+      "verification method and agent hints"
+    ],
+    "doNotClaim": [
+      "Guidance describes the checked condition, not a search-engine penalty or guaranteed ranking effect.",
+      "Default severity is generic prioritization metadata, not actual urgency.",
+      "The rule definition alone does not prove any page triggered it."
+    ],
+    "verify": "Pair the definition with the matching issues from a site crawl and confirm the per-URL evidence.",
+    "related": [
+      {
+        "id": "crawler-rules",
+        "reason": "Finds a rule id."
+      },
+      {
+        "id": "top-fixes",
+        "reason": "Ranks the fix queue."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "explain-crawl-issue",
+          "view": "actions"
+        },
+        "cli": "seo reports run explain-crawl-issue --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "ruleId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ruleId"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "520dfced9f2259596ff496a994833308204d5fabf745920384b7375f6e3b1730",
+    "sourceLocator": "docs/reference/report-explain-crawl-issue.json"
+  },
+  {
+    "id": "index-coverage",
+    "category": "monitoring",
+    "name": "Index coverage signals",
+    "description": "Compare the pages your site exposes with pages that had Google Search visibility, then choose representative URLs for URL Inspection.",
+    "useWhen": [
+      "You need to find crawlable pages that did not appear in the Search Console results returned for the selected period.",
+      "You want a focused review list before spending URL Inspection quota."
+    ],
+    "avoidWhen": [
+      "You need proof that a URL is indexed or excluded. Use URL Inspection for that URL.",
+      "The site blocks crawlers, so the crawl cannot list its pages."
+    ],
+    "outcome": "Cross-source URL groups with clear evidence limits and a representative review queue for URL Inspection.",
+    "readOrder": [
+      "sources completeness, rowLimit, rowLimitReached, date range, and invalid rows",
+      "retainedSearchVisibility and crawlableWithoutRetainedSearchVisibility",
+      "blockedOrNonIndexable, sitemapOnly, searchConsoleOnly, and templateReview",
+      "each group count, returned, and omitted"
+    ],
+    "doNotClaim": [
+      "A page is not indexed because it had Search Analytics visibility, nor unindexed because no row appeared.",
+      "A missing Search Analytics row is not proof a page is unindexed.",
+      "Do not turn a limited or incomplete source into a whole-site coverage percentage."
+    ],
+    "verify": "Run seo page --url on representative URLs to collect exact URL Inspection verdicts.",
+    "related": [
+      {
+        "id": "site-crawl",
+        "reason": "Provides the source crawl."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "index-coverage",
+          "view": "actions"
+        },
+        "cli": "seo reports run index-coverage --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "description": "Start URL to crawl. Defaults to the home page.",
+          "type": "string",
+          "format": "uri"
+        },
+        "sitemaps": {
+          "minItems": 1,
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "rowLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 250000
+        },
+        "maxSitemapUrls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 250000
+        },
+        "itemsPerSection": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "templateClusters": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "templateSamples": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "4f129fd699b8b013ac4a17f87c714bde3558547751f8517d62383c655d4db200",
+    "sourceLocator": "docs/reference/report-index-coverage.json"
+  },
+  {
+    "id": "internal-links",
+    "category": "opportunities",
+    "name": "Internal links",
+    "description": "Crawl a site and find the internal links it is missing, across the whole site or to one target URL, each placed in a real sentence with a real phrase as anchor text.",
+    "useWhen": [
+      "Pages that belong together do not link to each other.",
+      "A target page needs more contextual links from the rest of the site."
+    ],
+    "avoidWhen": [
+      "You want links added automatically.",
+      "The site cannot be crawled from this machine."
+    ],
+    "outcome": "Links to add with the source sentence and anchor, judged by Jev when a TypeSafe key is set, plus orphan and weakly linked pages.",
+    "readOrder": [
+      "dataStatus, target verification, aliases, canonical, and technical signals",
+      "source completeness and selection attempted, checked, failed, unchecked, and exclusions",
+      "per-item exact versus lexical matches and linkEvidence",
+      "per-item placement: the sentence where a link fits, its anchors, and contentSimilarity"
+    ],
+    "doNotClaim": [
+      "The live check stops at 40 source pages, so unchecked candidates can remain and absence is not proven.",
+      "Query overlap does not prove a link belongs or that adding one improves rankings.",
+      "Priority is a heuristic, not estimated impact.",
+      "Placement sentences, anchors and contentSimilarity are text heuristics; they do not prove the link helps a reader."
+    ],
+    "verify": "Read the source passage, add one contextual link if the target is genuinely useful, and re-crawl to confirm it.",
+    "related": [
+      {
+        "id": "cannibalisation",
+        "reason": "Checks URL overlap."
+      },
+      {
+        "id": "content-optimization",
+        "reason": "Builds a page brief."
+      },
+      {
+        "id": "page-opportunities",
+        "reason": "Reviews one URL."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "internal-links",
+          "view": "actions"
+        },
+        "cli": "seo reports run internal-links --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "targetUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "maxPages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        },
+        "startDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "endDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "0e5fe05d5c87ba9ade5c900927ea209c4afd8e5fb3239c01bac17edff2c8b42b",
+    "sourceLocator": "docs/reference/report-internal-links.json"
+  },
+  {
+    "id": "link-recovery",
+    "category": "monitoring",
+    "name": "Recover broken search-value URLs",
+    "description": "Find URLs that previously earned search clicks but now fail, redirect poorly, or block indexing.",
+    "useWhen": [
+      "You suspect valuable URLs broke during a migration or release.",
+      "You want to prioritize technical recovery using Search Console evidence."
+    ],
+    "avoidWhen": [
+      "You want a backlink report.",
+      "You have no Search Console page history for the site."
+    ],
+    "outcome": "A ranked recovery list with current URL checks and prior search value.",
+    "readOrder": [
+      "range and summary.checked with severity totals",
+      "per-item original and final URL, GSC metrics, issue lists, and redirect trace",
+      "chain status, final-page indexability, canonicals, and warnings"
+    ],
+    "doNotClaim": [
+      "clicksAtRisk and impressionsAtRisk describe the checked period, not a forecast of loss or recovery.",
+      "Prior visibility orders the queue but does not prove fixing a URL restores traffic.",
+      "Failed checks or selection limits constrain coverage."
+    ],
+    "verify": "Add one direct 301 to the closest equivalent destination only after confirming the page should still exist, then re-trace.",
+    "related": [
+      {
+        "id": "redirect-trace",
+        "reason": "Traces one URL chain."
+      },
+      {
+        "id": "decaying-pages",
+        "reason": "Shows click declines."
+      },
+      {
+        "id": "audit-urls",
+        "reason": "Runs bounded checks."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "link-recovery",
+          "view": "actions"
+        },
+        "cli": "seo reports run link-recovery --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "minImpressions": {
+          "type": "number"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "minClicks": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "b3b3164a18cfe480462176052fc903efd779cc02a3c4b835bb8724e1c223d692",
+    "sourceLocator": "docs/reference/report-link-recovery.json"
+  },
+  {
+    "id": "page-opportunities",
+    "category": "ai-search",
+    "name": "Opportunities for one page",
+    "description": "Find Search Console queries and page evidence that point to useful improvements for one URL.",
+    "useWhen": [
+      "You want to improve an existing page using its own search demand.",
+      "You need query themes and page checks in one result."
+    ],
+    "avoidWhen": [
+      "The page has no useful Search Console data.",
+      "You want a guaranteed traffic gain."
+    ],
+    "outcome": "A ranked page improvement list tied to real queries and current content.",
+    "readOrder": [
+      "dataStatus, range, source.targetRowsFetched, selection, and benchmark",
+      "benchmark.possiblyTruncated",
+      "verification.status and reason",
+      "per-item query metrics, opportunity type, and benchmark and verification evidence"
+    ],
+    "doNotClaim": [
+      "Only verified results support live-page coverage observations.",
+      "estimatedCtrClickShortfall is a directional calculation, not a click forecast.",
+      "summary.opportunities is a review queue, not a defect count, and partial data is not an all-clear."
+    ],
+    "verify": "Inspect the live SERP and resolve any status or indexability contradiction before editing.",
+    "related": [
+      {
+        "id": "content-optimization",
+        "reason": "Builds a page brief."
+      },
+      {
+        "id": "quick-wins",
+        "reason": "Ranks CTR opportunities."
+      },
+      {
+        "id": "internal-links",
+        "reason": "Finds contextual links."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "page-opportunities",
+          "view": "actions"
+        },
+        "cli": "seo reports run page-opportunities --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "minImpressions": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "verifyContent": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": [
+        "site",
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "c95bf9e3989efaa374705990ee826489dad16ff1f28432fbd44b78983580aa4e",
+    "sourceLocator": "docs/reference/report-page-opportunities.json"
+  },
+  {
+    "id": "performance-audit",
+    "category": "ai-search",
+    "name": "Page performance audit",
+    "description": "Run Lighthouse lab checks and add CrUX field Core Web Vitals when that data is available.",
+    "useWhen": [
+      "You need actionable performance diagnostics for a page.",
+      "You want lab findings kept separate from real-user field data."
+    ],
+    "avoidWhen": [
+      "You want Lighthouse scores presented as field Core Web Vitals.",
+      "The page cannot be fetched from the local machine."
+    ],
+    "outcome": "Lab diagnostics plus clearly labelled field metrics when available.",
+    "readOrder": [
+      "dataStatus, source, labDataStatus, and fieldDataStatus",
+      "Lighthouse score, lab metrics, and labInsights",
+      "CrUX fieldData.metrics with scope, formFactor, and collectionPeriod",
+      "fetch-fallback fields when source is fetch-fallback"
+    ],
+    "doNotClaim": [
+      "Origin-level CrUX data is not page-level evidence.",
+      "A fetch-fallback duration is the local fetch workflow, not TTFB, LCP, CLS, TBT, or INP, and never earns a score.",
+      "Do not combine lab and field values into a new score, compare mobile with desktop as equal populations, or claim a ranking outcome."
+    ],
+    "verify": "Reproduce the relevant lab issue and re-run the audit after the change.",
+    "related": [
+      {
+        "id": "audit-page",
+        "reason": "Runs an on-page audit."
+      },
+      {
+        "id": "site-crawl",
+        "reason": "Builds the site inventory."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "performance-audit",
+          "view": "actions"
+        },
+        "cli": "seo reports run performance-audit --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "mobile",
+            "desktop"
+          ]
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "cdb2c1886c35d5216c9a0a81cb35df249d9879e2f4b6327669ba1e07c955977e",
+    "sourceLocator": "docs/reference/report-performance-audit.json"
+  },
+  {
+    "id": "query-clusters",
+    "category": "opportunities",
+    "name": "Search query clusters",
+    "description": "Group related Search Console queries so repeated demand themes are easier to review.",
+    "useWhen": [
+      "A large query list needs a clearer topic structure.",
+      "You want to find repeated wording within a site section."
+    ],
+    "avoidWhen": [
+      "You need semantic or intent classification beyond shared query terms.",
+      "You want clusters turned into new pages automatically."
+    ],
+    "outcome": "Stable query groups with the search demand behind each theme.",
+    "readOrder": [
+      "summary cluster and query counts, clicks, impressions, threshold, limit, and brand filtering",
+      "per-cluster member queries, pages, demand, and performance",
+      "each cluster recommendation"
+    ],
+    "doNotClaim": [
+      "Token overlap does not prove shared intent, justify a new page, or establish that current URLs compete.",
+      "Page-two clusters do not claim a CTR-only click lift.",
+      "Queries below the threshold or outside the cap are outside the conclusion, not absent demand."
+    ],
+    "verify": "Check whether a cluster maps to one intent before changing section structure or navigation.",
+    "related": [
+      {
+        "id": "cannibalisation",
+        "reason": "Checks URL overlap."
+      },
+      {
+        "id": "content-optimization",
+        "reason": "Builds a page brief."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "query-clusters",
+          "view": "actions"
+        },
+        "cli": "seo reports run query-clusters --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string",
+          "minLength": 1
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "minImpressions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "6c3411e18a2c40ae4bfef8d186765c488b5d467620b3653c9551377d0d2bc67d",
+    "sourceLocator": "docs/reference/report-query-clusters.json"
+  },
+  {
+    "id": "quick-wins",
+    "category": "opportunities",
+    "name": "Page-one CTR opportunities",
+    "description": "Find page-one query and URL pairs whose CTR deserves a closer look.",
+    "useWhen": [
+      "You want high-impression title and snippet review candidates.",
+      "You need page-one opportunities ranked from Search Console data."
+    ],
+    "avoidWhen": [
+      "You want a promised click gain.",
+      "You plan to treat a CTR heuristic as a Google requirement."
+    ],
+    "outcome": "A ranked review queue with CTR, position, impressions, and comparison evidence.",
+    "readOrder": [
+      "dataStatus, date range, source row cap, possiblyTruncated, selection.invalidRows, and filters",
+      "methodology and each item benchmark confidence before using targetCtr",
+      "estimatedCtrClickShortfall and priority",
+      "verification requested, attempted, verified, failed, and technical counts"
+    ],
+    "doNotClaim": [
+      "estimatedCtrClickShortfall and priority score are heuristics, explicitly not estimated lift.",
+      "Average position is not a stable rank, and an unverified item cannot support a content-coverage conclusion.",
+      "Filtered or capped evidence is not an all-clear."
+    ],
+    "verify": "Inspect the live SERP, test clearer snippet framing, then compare a later complete window.",
+    "related": [
+      {
+        "id": "ctr-underperformers",
+        "reason": "Adds CTR peer evidence."
+      },
+      {
+        "id": "page-opportunities",
+        "reason": "Reviews one URL."
+      },
+      {
+        "id": "striking-distance",
+        "reason": "Finds rows near page one."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "quick-wins",
+          "view": "actions"
+        },
+        "cli": "seo reports run quick-wins --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "minImpressions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "verifyContent": {
+          "type": "boolean"
+        },
+        "verifyLimit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "fetchConcurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "fetchIntervalCap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "fetchIntervalMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "2cb3923e5fcf73b8fcaa2ea8b9c17f69288701f7f256666c33fa4288d86f15a2",
+    "sourceLocator": "docs/reference/report-quick-wins.json"
+  },
+  {
+    "id": "redirect-trace",
+    "category": "monitoring",
+    "name": "Redirect trace",
+    "description": "Follow every redirect hop and check the final page, indexability, and canonical signals.",
+    "useWhen": [
+      "A URL redirects unexpectedly or through several hops.",
+      "You need to verify the final destination after a migration."
+    ],
+    "avoidWhen": [
+      "You need to discover redirect issues across a whole site.",
+      "The URL requires a signed-in browser session."
+    ],
+    "outcome": "The complete redirect chain with final response and page checks.",
+    "readOrder": [
+      "chain in order with requested URL, status, Location, resolved next, and duration",
+      "finalUrl versus finalPage and summary.finalStatus",
+      "summary.issues",
+      "metaRobots, xRobotsTag, canonical, and warnings"
+    ],
+    "doNotClaim": [
+      "The trace is one observation from the machine and time that ran it, and CDNs, geography, cookies, or later deploys can differ.",
+      "A canonical elsewhere or a 302 can be intentional.",
+      "JavaScript rendering affects final-page extraction, not the HTTP chain."
+    ],
+    "verify": "Re-run the trace after deployment and confirm the intended destination and status.",
+    "related": [
+      {
+        "id": "link-recovery",
+        "reason": "Prioritises search-value URLs."
+      },
+      {
+        "id": "audit-page",
+        "reason": "Audits the final page."
+      },
+      {
+        "id": "audit-urls",
+        "reason": "Runs bounded checks."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "redirect-trace",
+          "view": "actions"
+        },
+        "cli": "seo reports run redirect-trace --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "maxHops": {
+          "type": "number"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "81bd0212a4fe56df4fc6c3075af9089ad3208240f059ef9366d2f60821b1ba7d",
+    "sourceLocator": "docs/reference/report-redirect-trace.json"
+  },
+  {
+    "id": "refresh-priorities",
+    "category": "workflows",
+    "name": "Content refresh priorities",
+    "description": "Combine search declines and near-term opportunities into a ranked content review queue.",
+    "useWhen": [
+      "You need to decide which existing pages to review first.",
+      "You want several Search Console signals ranked in one queue."
+    ],
+    "avoidWhen": [
+      "You need a technical crawl plan.",
+      "You want the ranking treated as a traffic forecast."
+    ],
+    "outcome": "A focused list of pages and queries to investigate next, with reasons.",
+    "readOrder": [
+      "workflow steps and skipped states",
+      "per-item source, impactKind, score breakdown, date window, completeness, verification status, and rationale",
+      "the top few URLs manually"
+    ],
+    "doNotClaim": [
+      "A click decline, low CTR, second-page position, and Google Analytics session signal have different semantics and are not interchangeable.",
+      "Missing Google Analytics or failed fetches stay unavailable, not zero-weight proof.",
+      "The score is not expected clicks, revenue, ranking lift, or causal confidence."
+    ],
+    "verify": "Confirm query intent, current content, and internal links for the top URLs before choosing a bounded edit.",
+    "related": [
+      {
+        "id": "decaying-pages",
+        "reason": "Shows click declines."
+      },
+      {
+        "id": "quick-wins",
+        "reason": "Ranks CTR opportunities."
+      },
+      {
+        "id": "second-page",
+        "reason": "Finds rows near page one."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "refresh-priorities",
+          "view": "actions"
+        },
+        "cli": "seo reports run refresh-priorities --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "recentDays": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "verifyContent": {
+          "type": "boolean"
+        },
+        "verifyLimit": {
+          "type": "number"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "googleAnalyticsPropertyId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "6c4b7469aec997dcfe27555b7c15e4d4fab11ca6f35a7f9b412479d8485a5aff",
+    "sourceLocator": "docs/reference/report-refresh-priorities.json"
+  },
+  {
+    "id": "search-performance-overview",
+    "category": "workflows",
+    "name": "Search performance overview",
+    "description": "Find where Google Search performance changed and choose the next focused report to inspect it.",
+    "useWhen": [
+      "You are starting an investigation and do not yet know which pages or queries moved.",
+      "You want one view of declines, gains, overlap, and near-term opportunities."
+    ],
+    "avoidWhen": [
+      "You already know the exact question and can run a focused report.",
+      "You need a technical crawl without Search Console analysis."
+    ],
+    "outcome": "A clear search performance summary with a short list of next reports.",
+    "readOrder": [
+      "workflow envelope with summary, steps, actions, and output",
+      "report dataStatus, skipped sections, and partial reasons",
+      "priorities",
+      "nested anomaly, update, segment, decay, cannibalisation, striking-distance, and quick-win results"
+    ],
+    "doNotClaim": [
+      "One complete section must not hide a failed or capped neighbour.",
+      "Sparse data may legitimately skip a section.",
+      "Update overlap, opportunity scores, average position, and timing are investigation signals, not causation or forecasts."
+    ],
+    "verify": "Run the focused report named in actions and confirm affected URLs and provider dates before editing.",
+    "related": [
+      {
+        "id": "segment-impact",
+        "reason": "Shows where movement sits."
+      },
+      {
+        "id": "quick-wins",
+        "reason": "Ranks CTR opportunities."
+      },
+      {
+        "id": "striking-distance",
+        "reason": "Finds rows near page one."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "search-performance-overview",
+          "view": "actions"
+        },
+        "cli": "seo reports run search-performance-overview --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "recentDays": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "fdf690a6e5248f4b7b7e7a2d07d45fc4b52bd1e6fae1824bebe4bedc91593f84",
+    "sourceLocator": "docs/reference/report-search-performance-overview.json"
+  },
+  {
+    "id": "second-page",
+    "category": "reporting",
+    "name": "Second-page opportunities",
+    "description": "Find URLs averaging positions 11 to 20 and see the queries behind each opportunity.",
+    "useWhen": [
+      "You want existing pages that may deserve closer review near page one.",
+      "You need page-level evidence across all matching queries."
+    ],
+    "avoidWhen": [
+      "You want average position treated as a fixed rank.",
+      "You need proof that a change will move the page to page one."
+    ],
+    "outcome": "A ranked URL list with query, click, impression, and position evidence.",
+    "readOrder": [
+      "source completeness, date range, selection, methodology, provenance, and brand filtering",
+      "per-item impressions, clicks, CTR, and average position",
+      "the priority value"
+    ],
+    "doNotClaim": [
+      "Average position is aggregated across searches, locations, devices, and time and is not an exact rank.",
+      "Retained limits mean the output is not a complete inventory.",
+      "Priority is a transparent heuristic, not expected click lift, and one row is not cannibalisation."
+    ],
+    "verify": "Inspect the live page and search intent and confirm the query suits the URL before one defensible change.",
+    "related": [
+      {
+        "id": "striking-distance",
+        "reason": "Covers positions 11-20."
+      },
+      {
+        "id": "quick-wins",
+        "reason": "Ranks CTR opportunities."
+      },
+      {
+        "id": "page-opportunities",
+        "reason": "Reviews one URL."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "second-page",
+          "view": "actions"
+        },
+        "cli": "seo reports run second-page --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "range": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "minImpressions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "verifyContent": {
+          "type": "boolean"
+        },
+        "verifyLimit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "fetchConcurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "fetchIntervalCap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "fetchIntervalMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "549f2d107202eb5dadd39f8bb0be42b61704000712b8a5c2c8ff197aa2adc6ec",
+    "sourceLocator": "docs/reference/report-second-page.json"
+  },
+  {
+    "id": "segment-impact",
+    "category": "diagnosis",
+    "name": "Search impact by segment",
+    "description": "Compare page or query groups across equal periods to find which parts of a site moved.",
+    "useWhen": [
+      "A traffic change may be concentrated in one directory, page type, or query group.",
+      "You need to separate broad movement from a local segment issue."
+    ],
+    "avoidWhen": [
+      "The periods are incomplete or not comparable.",
+      "Missing Search Console rows would be mistaken for zero activity."
+    ],
+    "outcome": "A segment comparison showing where clicks and impressions changed.",
+    "readOrder": [
+      "before, after, and rangeDays",
+      "dataStatus and source.before, source.after, and completeness for caps and truncation",
+      "selection invalid, duplicate, conflicting, matched, unmatched, returned, and limited rows",
+      "per-item clickDelta, impressionDelta, and positionDelta, then unmatchedSegments"
+    ],
+    "doNotClaim": [
+      "A positive positionDelta is worse because a larger average position is lower in results.",
+      "unmatchedSegments are retained in one window only and are not gains from or losses to zero.",
+      "A limited or truncated result cannot support an inventory-wide winner or loser."
+    ],
+    "verify": "Audit the top matched movers pages and query intent before drawing a segment conclusion.",
+    "related": [
+      {
+        "id": "traffic-anomaly",
+        "reason": "Confirms movement first."
+      },
+      {
+        "id": "decaying-pages",
+        "reason": "Shows click declines."
+      },
+      {
+        "id": "update-postmortem",
+        "reason": "Frames movement around an update."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "segment-impact",
+          "view": "actions"
+        },
+        "cli": "seo reports run segment-impact --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string",
+          "minLength": 1
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 240
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "dimension": {
+          "type": "string",
+          "enum": [
+            "page",
+            "query",
+            "country",
+            "device"
+          ]
+        },
+        "compareDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 240
+        },
+        "startDate": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "endDate": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "maxRows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 250000
+        },
+        "unmatchedLimit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "aee3cc4471e9da04b21b41e88746b1359cd07f4592a4598e0f6d23b7f32a63e2",
+    "sourceLocator": "docs/reference/report-segment-impact.json"
+  },
+  {
+    "id": "setup-check",
+    "category": "setup",
+    "name": "Check local setup",
+    "description": "Check Google login, scopes, local configuration, and saved defaults before running reports.",
+    "useWhen": [
+      "Authentication or site selection is failing.",
+      "You want to verify the local setup before investigating report errors."
+    ],
+    "avoidWhen": [
+      "You need SEO findings rather than a setup check."
+    ],
+    "outcome": "A local setup status with the exact problems that need fixing.",
+    "readOrder": [
+      "ok",
+      "each checks entry status, distinguishing fail from warn, with detail and fix",
+      "generatedAt"
+    ],
+    "doNotClaim": [
+      "A passing result means local prerequisites look present, not that a token is still accepted by Google or that the account can access a property.",
+      "Missing saved defaults are usually warnings because explicit parameters can replace them.",
+      "A setup pass is not evidence about rankings, indexing, or site health."
+    ],
+    "verify": "Apply the fix on a failed check, re-run setup-check, then run a small read-only report for the intended property.",
+    "related": [
+      {
+        "id": "search-performance-overview",
+        "reason": "First report once setup passes."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "setup-check",
+          "view": "actions"
+        },
+        "cli": "seo reports run setup-check --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "describeSha256": "e1df14d0d4982ab81f9a69c6d431b3320874abc63909a0e2b3f5b539b4b66cae",
+    "sourceLocator": "docs/reference/report-setup-check.json"
+  },
+  {
+    "id": "site-crawl",
+    "category": "crawl",
+    "name": "Sitemap health pass and technical site crawl",
+    "description": "Start with a lightweight sitemap health pass, then run a full technical crawl only when page bodies and content-level evidence are needed.",
+    "useWhen": [
+      "You need a fast first check of sitemap URLs, statuses, redirects, robots decisions, or access blocks.",
+      "You need to discover technical issues across linked pages.",
+      "You want a crawl snapshot for later filtering or comparison."
+    ],
+    "avoidWhen": [
+      "You only need to check one page or a known URL list.",
+      "Do not run a full crawl on a large or unknown site before health=true, or when important content requires browser rendering that is not enabled."
+    ],
+    "outcome": "A fast sitemap response gate or a full crawl summary with page evidence, technical findings, crawler identity and access guidance.",
+    "readOrder": [
+      "config.strategy first; use health before full on large or unknown sites",
+      "status, requestEvidenceStatus, attempted and fetched counts, failures, retained pages, and pageLimitReached",
+      "access crawler identity, blockedRequests, provider counts, and samples",
+      "data-source states",
+      "topFixes AND reviewObservations together; the two lists are the complete grouped issue inventory, so carry every group from both into findings",
+      "warnings and caveats, then opt-in pages, requests, and issues"
+    ],
+    "doNotClaim": [
+      "A partial or capped crawl cannot support an all-clear or a definitive zero.",
+      "A crawl is not an index, traffic source, or guarantee of complete site coverage.",
+      "A health pass checks response access, status, and redirects only. It does not download page bodies or evaluate content, metadata, canonicals, indexability directives, internal links, or rendered HTML. For full crawls, state when JavaScript rendering was disabled.",
+      "A User-Agent can be spoofed. Never ask the user for a broad firewall bypass based on crawler identity alone."
+    ],
+    "verify": "Re-run the same health configuration first. Use a full crawl only when the health evidence is clean and the question needs page-body analysis.",
+    "related": [
+      {
+        "id": "top-fixes",
+        "reason": "Ranks the fix queue."
+      },
+      {
+        "id": "index-coverage",
+        "reason": "Checks coverage signals."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "site-crawl",
+          "view": "actions"
+        },
+        "cli": "seo reports run site-crawl --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "description": "Site start URL. Optional when sitemapUrl supplies the health-pass scope.",
+          "type": "string",
+          "format": "uri"
+        },
+        "health": {
+          "description": "Run the fast sitemap health pass before a full crawl. Downloads no page bodies and writes no page cache entries.",
+          "type": "boolean"
+        },
+        "sitemapUrl": {
+          "description": "Explicit sitemap or sitemap index URL for the health pass.",
+          "type": "string",
+          "format": "uri"
+        },
+        "site": {
+          "type": "string"
+        },
+        "googleAnalyticsPropertyId": {
+          "type": "string"
+        },
+        "clickySiteId": {
+          "type": "string",
+          "pattern": "^\\d{1,30}$"
+        },
+        "maxPages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "maxDepth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "fetchIntervalCap": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fetchIntervalMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "useSitemap": {
+          "type": "boolean"
+        },
+        "respectRobots": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "includePages": {
+          "type": "boolean"
+        },
+        "includeIssues": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "describeSha256": "0915abb0ef275e946fe656793bf9c14644f80207bdb6a9c77cb2252079a128b8",
+    "sourceLocator": "docs/reference/report-site-crawl.json"
+  },
+  {
+    "id": "striking-distance",
+    "category": "diagnosis",
+    "name": "Queries near page one",
+    "description": "Find Search Console query and page pairs averaging positions 11 to 20.",
+    "useWhen": [
+      "You want existing search demand close to page one.",
+      "You need a compact list of queries and URLs for content review."
+    ],
+    "avoidWhen": [
+      "You want average position treated as an exact daily rank.",
+      "You need a promised ranking or click gain."
+    ],
+    "outcome": "A ranked list of near-page-one query and URL pairs with search evidence.",
+    "readOrder": [
+      "range, rangeDays, dataStatus, and source",
+      "source.possiblyTruncated and retained-row completeness",
+      "selection invalid, out-of-range, branded, below-threshold, eligible, returned, and limited",
+      "methodology, then per-item metrics and contentVerification"
+    ],
+    "doNotClaim": [
+      "The 11-20 band is a heuristic boundary and average position is not a literal second results page.",
+      "Unverified or failed pages keep lower confidence.",
+      "The priority score is not expected traffic or ranking lift."
+    ],
+    "verify": "Audit a small number of high-impression candidates and fix verified technical problems first.",
+    "related": [
+      {
+        "id": "second-page",
+        "reason": "Covers positions 10-20."
+      },
+      {
+        "id": "quick-wins",
+        "reason": "Ranks CTR opportunities."
+      },
+      {
+        "id": "page-opportunities",
+        "reason": "Reviews one URL."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "striking-distance",
+          "view": "actions"
+        },
+        "cli": "seo reports run striking-distance --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 548
+        },
+        "minImpressions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "verifyContent": {
+          "type": "boolean"
+        },
+        "verifyLimit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "js": {
+          "type": "boolean"
+        },
+        "fetchConcurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "fetchIntervalCap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "fetchIntervalMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "brandTerms": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "5e42afe4361a1b0a83bf82d62d4b82d6918aa949a60b9cc709b5eab5a879ab69",
+    "sourceLocator": "docs/reference/report-striking-distance.json"
+  },
+  {
+    "id": "top-fixes",
+    "category": "crawl",
+    "name": "Top technical SEO fixes",
+    "description": "Turn crawl findings into a short, ranked queue of technical issues to investigate first.",
+    "useWhen": [
+      "A crawl contains too many findings to review at once.",
+      "You need representative URLs and reasons for the highest priorities."
+    ],
+    "avoidWhen": [
+      "You need every affected URL for one rule.",
+      "You plan to treat rank as proof of business impact."
+    ],
+    "outcome": "A focused technical fix queue with issue evidence and example URLs.",
+    "readOrder": [
+      "dataSources, summary, warnings, and caveats",
+      "per-item rule id, affected count, sample URLs, scoreFactors, and whyThisRanks",
+      "effort, fix guidance, and verification"
+    ],
+    "doNotClaim": [
+      "Rank means highest among retained eligible findings, not globally highest, because the crawl or category may be capped.",
+      "Missing provider joins stay unavailable and a numeric zero is meaningful only when the source is complete.",
+      "This is not a forecast of rankings, traffic, or revenue."
+    ],
+    "verify": "Repeat the same crawl configuration after implementation and confirm the rule no longer triggers.",
+    "related": [
+      {
+        "id": "explain-crawl-issue",
+        "reason": "Explains the rule."
+      },
+      {
+        "id": "site-crawl",
+        "reason": "Provides the source crawl."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "top-fixes",
+          "view": "actions"
+        },
+        "cli": "seo reports run top-fixes --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "site": {
+          "type": "string"
+        },
+        "maxPages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "maxDepth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "fetchIntervalCap": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fetchIntervalMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "category": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "59ddc5ec72f4cbc24f53a5102663999a88d81977181110e3caf4658739d386ef",
+    "sourceLocator": "docs/reference/report-top-fixes.json"
+  },
+  {
+    "id": "traffic-anomaly",
+    "category": "diagnosis",
+    "name": "Unusual search traffic changes",
+    "description": "Find recent clicks or impressions that moved beyond the site's normal Search Console pattern.",
+    "useWhen": [
+      "You want an early signal of an unusual search change.",
+      "You need to know whether recent movement stands out from normal variation."
+    ],
+    "avoidWhen": [
+      "There is too little history for a useful baseline.",
+      "You want the report to identify the cause of the change."
+    ],
+    "outcome": "A statistical movement signal with the dates, baseline, and limits shown.",
+    "readOrder": [
+      "coverage with requested dates, expected versus observed days, missing days, invalid rows, and status",
+      "anomalies with metric, baseline and comparison dates, percentChange, zScore, and significanceMethod",
+      "direction and significant",
+      "detection, changeDate and the detection thresholds: a step change compares every day before its change date with every day from it"
+    ],
+    "doNotClaim": [
+      "Statistical unusualness does not identify a cause, diagnose a defect, or prove an external event affected the property.",
+      "A null percentage from a zero baseline differs from zero change.",
+      "Partial coverage can change the baseline."
+    ],
+    "verify": "If movement is significant and coverage is adequate, run segment-impact for pages and queries.",
+    "related": [
+      {
+        "id": "segment-impact",
+        "reason": "Shows where movement sits."
+      },
+      {
+        "id": "update-correlation",
+        "reason": "Adds update timing."
+      },
+      {
+        "id": "decaying-pages",
+        "reason": "Shows click declines."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "traffic-anomaly",
+          "view": "actions"
+        },
+        "cli": "seo reports run traffic-anomaly --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "recentDays": {
+          "type": "number"
+        },
+        "refresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "e1e85ad6f870e24c40020175123f66f2e9e4d50371440a8c1c18e7d4c709efd8",
+    "sourceLocator": "docs/reference/report-traffic-anomaly.json"
+  },
+  {
+    "id": "update-correlation",
+    "category": "diagnosis",
+    "name": "Google update correlation",
+    "description": "Compare search movement dates with official Google ranking update windows.",
+    "useWhen": [
+      "A traffic change overlaps a confirmed Google ranking update.",
+      "You need a timeline before investigating affected pages and queries."
+    ],
+    "avoidWhen": [
+      "You want overlap presented as proof of causation.",
+      "The traffic window does not cover the update dates."
+    ],
+    "outcome": "A traffic and update timeline with overlaps clearly labelled as correlation.",
+    "readOrder": [
+      "classification with attribution and confidence, returned as not-established and none",
+      "anomalies, overlappingUpdates, and confounders",
+      "evidence, caveats, and source"
+    ],
+    "doNotClaim": [
+      "Overlap cannot show the update caused a gain or loss even with large movement and no other recorded change.",
+      "update-overlap-without-significant-movement is not an impact result and no-update-overlap does not explain remaining movement.",
+      "Temporal overlap is not a penalty, reward, or confirmed effect."
+    ],
+    "verify": "Test saved deploys, redirects, and content changes that overlap the window before attributing movement.",
+    "related": [
+      {
+        "id": "update-postmortem",
+        "reason": "Maps winners and losers."
+      },
+      {
+        "id": "segment-impact",
+        "reason": "Shows where movement sits."
+      },
+      {
+        "id": "traffic-anomaly",
+        "reason": "Confirms movement first."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "update-correlation",
+          "view": "actions"
+        },
+        "cli": "seo reports run update-correlation --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "recentDays": {
+          "type": "number"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "paddingDays": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "a39923a5db46ed911cf65d29326eb99ea2f0ea6d4f942d3c3c59d1a7284026e1",
+    "sourceLocator": "docs/reference/report-update-correlation.json"
+  },
+  {
+    "id": "update-postmortem",
+    "category": "workflows",
+    "name": "Google update impact review",
+    "description": "Find the pages and queries that gained or lost around a confirmed Google ranking update.",
+    "useWhen": [
+      "You need winners and losers around a known update window.",
+      "You want to compare affected segments and known site changes."
+    ],
+    "avoidWhen": [
+      "You want the report to claim the update caused every change.",
+      "The comparison periods are incomplete or contain major unrecorded changes."
+    ],
+    "outcome": "A post-update review of winners, losers, confounders, and next checks.",
+    "readOrder": [
+      "workflow step statuses, finalized date windows, and source completeness",
+      "failed measurements, retained limits, and caveats",
+      "update, insights, templateMovement, and segments"
+    ],
+    "doNotClaim": [
+      "The cause remains not established even when dates overlap.",
+      "Retained winners and losers are not a complete inventory when sources are capped or filtered.",
+      "Do not claim update causation, recovery probability, or future traffic."
+    ],
+    "verify": "Inspect representative URLs from affected segments and reproduce technical changes before any rollback.",
+    "related": [
+      {
+        "id": "update-correlation",
+        "reason": "Adds update timing."
+      },
+      {
+        "id": "segment-impact",
+        "reason": "Shows where movement sits."
+      }
+    ],
+    "agentWorkflow": {
+      "actionView": {
+        "mcp": {
+          "id": "update-postmortem",
+          "view": "actions"
+        },
+        "cli": "seo reports run update-postmortem --params '<json>' --actions-only --json"
+      },
+      "readOrder": [
+        "findings.coverage and report-level caveats",
+        "findings.items in returned priority order",
+        "inventories row by row when present"
+      ],
+      "completion": "Use each finding type and its allowed outcomes. Fix items support fixed, deferred, or not-needed. Review items support changed, no-change, or deferred. Verify changed items and rerun this report before closing them."
+    },
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        },
+        "recentDays": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "includeBrand": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "knownConfounders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "additionalProperties": false
+    },
+    "describeSha256": "4399899b21c235d22fe62d10af74fc98932c66e8401ef2072cb33447063488d4",
+    "sourceLocator": "docs/reference/report-update-postmortem.json"
+  }
+]

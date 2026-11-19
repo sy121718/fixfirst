@@ -1,0 +1,78 @@
+// Package mcp 提供入站 MCP 工具表面；所有调用经统一 Dispatcher。
+package mcp
+
+import (
+	"context"
+
+	"mygo-seo/internal/contracts"
+)
+
+// Tool 是 MCP 对外暴露的工具。
+type Tool struct {
+	Name          string               `json:"name"`
+	Description   string               `json:"description"`
+	RequiredScope contracts.ScopeLevel `json:"requiredScope"`
+	Permissions   []string             `json:"permissions"`
+}
+
+var toolDescriptions = map[string]string{
+	"seo_sites":             "列出当前登录可用的 Search Console 属性（workspace 作用域）。",
+	"seo_next":              "按站点给出下一步重点任务与解释。",
+	"seo_report":            "运行主报告或指定 section，保留证据、限制与来源。",
+	"seo_page":              "读取单个 URL 的实时事实、索引状态与查询证据。",
+	"seo_compare":           "对比某一日期前后的搜索表现，输出变化片段。",
+	"seo_index":             "读取索引与点击损失相关证据。",
+	"seo_submit":            "提交 IndexNow 或 Index My Site；发送不等于已收录，写入需审批。",
+	"seo_research":          "调用研究提供方读取关键词、SERP、竞品、外链与 AI 回答数据，计费需预算。",
+	"seo_data":              "读取 GSC/GA4 原始行与维度数据。",
+	"seo_lint":              "对本地内容文件做可复现的规则检查。",
+	"seo_crawl":             "在本机抓取站点并返回技术证据。",
+	"seo_internal_links":    "分析站内链接缺口并给出放置证据。",
+	"seo_list_providers":    "列出已安装或已连接的提供方。",
+	"seo_describe_provider": "读取某个提供方的动作 schema 与权限。",
+	"seo_run_provider":      "运行已安装提供方的一个动作；付费动作需预算与审批。",
+}
+
+// Server 是 MCP 工具表面的只读目录与调用入口。
+type Server struct {
+	registry   *contracts.ManifestRegistry
+	dispatcher contracts.Dispatcher
+}
+
+// New 创建 MCP 服务器门面；dispatcher 可为 nil，仅用于列出工具。
+func New(registry *contracts.ManifestRegistry, dispatcher contracts.Dispatcher) *Server {
+	return &Server{registry: registry, dispatcher: dispatcher}
+}
+
+// ListTools 返回冻结的 15 个标准工具。
+func (s *Server) ListTools() []Tool {
+	specs := s.registry.Catalog()
+	tools := make([]Tool, 0, 15)
+	for _, spec := range specs {
+		if spec.Surface != contracts.SurfaceMCP {
+			continue
+		}
+		description := toolDescriptions[spec.Operation]
+		if description == "" {
+			description = spec.Operation
+		}
+		tools = append(tools, Tool{
+			Name:          spec.Operation,
+			Description:   description,
+			RequiredScope: spec.RequiredScope,
+			Permissions:   spec.Permissions,
+		})
+	}
+	return tools
+}
+
+// Call 通过统一 Dispatcher 执行 MCP 工具。
+func (s *Server) Call(ctx context.Context, request contracts.Request) (contracts.Result, error) {
+	if s.dispatcher == nil {
+		return contracts.Result{Status: contracts.StatusFailed}, &contracts.Error{
+			Code:    contracts.CodeNotImplemented,
+			Message: "MCP Dispatcher 尚未接入",
+		}
+	}
+	return s.dispatcher.Execute(ctx, request)
+}
