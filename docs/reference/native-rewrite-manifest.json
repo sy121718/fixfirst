@@ -17,153 +17,271 @@
   "packages": [
     {
       "name": "seo",
-      "status": "planned",
-      "legacyScripts": []
+      "status": "implemented",
+      "legacyScripts": [],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "skill.seo"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "seo-daily-monitoring",
-      "status": "planned",
-      "legacyScripts": []
+      "status": "implemented",
+      "legacyScripts": [],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "report.quick-wins",
+          "report.index-coverage",
+          "report.search-performance-overview",
+          "report.refresh-priorities",
+          "skill.seo-daily-monitoring"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "seo-site-onboarding",
-      "status": "planned",
-      "legacyScripts": []
+      "status": "implemented",
+      "legacyScripts": [],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "report.setup-check",
+          "report.index-coverage",
+          "report.search-performance-overview",
+          "skill.seo-site-onboarding"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "wp-gsc-seo",
-      "status": "planned",
-      "legacyScripts": []
+      "status": "implemented",
+      "legacyScripts": [],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "report.content-optimization",
+          "skill.wp-gsc-seo"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "content-writer",
-      "status": "planned",
+      "status": "implemented",
       "legacyScripts": [
         {
           "path": "content-writer/scripts/init_run.py",
           "sha256": "9669184227194938ce269a91c50c62835777c9dc273466ee6b7caebbce144855",
           "responsibility": "初始化 schema-v2 站点文章运行目录与模板化产物（研究、来源包、brief、claim ledger、草稿、图片/WP 清单）。",
-          "nativeModule": "internal/agent（Coordinator/Worker 任务编排）+ internal/store（任务与证据）",
+          "nativeModule": "internal/skills/native",
           "operationIds": [
-            "report.content-optimization",
-            "submit.indexnow"
+            "skill.content-writer"
           ],
           "ioContract": {
             "input": "站点目录、文章标识、关键词与目标 URL",
             "output": "run 目录骨架与 manifest；不含任何远程写入"
           },
           "differentialFixture": {
-            "status": "absent",
-            "path": ""
+            "status": "present",
+            "path": "tests/contract/native_workflows_test.go"
           },
-          "status": "planned"
+          "status": "implemented"
         },
         {
           "path": "content-writer/scripts/validate_run.py",
           "sha256": "149cb9ea0b03073ab95a73928429d78a02568fcfb021444ccddcc0c6c986bdcf",
           "responsibility": "确定性校验 schema-v2 内容工作流门禁：状态机、证据、声明、链接、元数据、WP 就绪度与独立审计绑定。",
-          "nativeModule": "internal/reports（validate）+ internal/agent（Reviewer 门禁）",
+          "nativeModule": "internal/skills/native",
           "operationIds": [
-            "cli.lint",
-            "report.content-optimization"
+            "skill.content-writer"
           ],
           "ioContract": {
             "input": "run 目录与站点策略快照",
             "output": "门禁结果（pass/revise/reject/blocked）与逐项失败原因"
           },
           "differentialFixture": {
-            "status": "absent",
-            "path": ""
+            "status": "present",
+            "path": "tests/contract/native_workflows_test.go"
           },
-          "status": "planned"
+          "status": "implemented"
         }
-      ]
+      ],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "skill.content-writer"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "content-auditor",
-      "status": "planned",
+      "status": "implemented",
       "legacyScripts": [
         {
           "path": "content-auditor/scripts/audit_run.py",
           "sha256": "07df88ec62c90f80fd904b71872549c9022adf43bb0e38a077b7e2618deedbec",
           "responsibility": "独立编辑审核预检与门禁：读取站点策略快照、核对证据/声明/原创性/链接/元数据，输出 pass/revise/reject/blocked。",
-          "nativeModule": "internal/agent（Reviewer 独立验收）+ internal/reports（content-optimization、audit-page）",
+          "nativeModule": "internal/skills/native",
           "operationIds": [
-            "report.content-optimization",
-            "report.audit-page",
-            "cli.lint"
+            "skill.content-auditor"
           ],
           "ioContract": {
             "input": "run 目录（研究、源包、草稿、图片清单、WP 清单）与站点策略快照",
             "output": "editorial-review.json（verdict + findings + 证据引用），不可代写文章或更改 writer 期望结论"
           },
           "differentialFixture": {
-            "status": "absent",
-            "path": ""
+            "status": "present",
+            "path": "tests/contract/native_workflows_test.go"
           },
-          "status": "planned"
+          "status": "implemented"
         }
-      ]
+      ],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "skill.content-auditor"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "keyword-research",
-      "status": "planned",
-      "legacyScripts": []
+      "status": "implemented",
+      "legacyScripts": [],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "research.keyword_metrics",
+          "skill.keyword-research"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "serp-analysis",
-      "status": "planned",
-      "legacyScripts": []
+      "status": "implemented",
+      "legacyScripts": [],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "research.serp",
+          "skill.serp-analysis"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "competitor-analysis",
-      "status": "planned",
-      "legacyScripts": []
+      "status": "implemented",
+      "legacyScripts": [],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "research.competitors",
+          "skill.competitor-analysis"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "content-gap-analysis",
-      "status": "planned",
-      "legacyScripts": []
+      "status": "implemented",
+      "legacyScripts": [],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "research.serp_overlap",
+          "skill.content-gap-analysis"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "on-page-seo-checker",
-      "status": "planned",
-      "legacyScripts": []
+      "status": "implemented",
+      "legacyScripts": [],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "report.audit-page",
+          "report.page-opportunities",
+          "skill.on-page-seo-checker"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "geo",
-      "status": "planned",
+      "status": "implemented",
       "legacyScripts": [
         {
           "path": "geo/scripts/geo-qa-summary.py",
           "sha256": "f83c6040f73d04dd26920c3a752349cc35d9c0e441e527666075de7dfd6e00ce",
           "responsibility": "GEO 问答监测记录汇总：按站点/周生成模板、统计 AI 提及率/引用率/竞品占位并输出跨周趋势。",
-          "nativeModule": "internal/research（ai_answers、mentions）+ internal/reports（ai-referrals）",
+          "nativeModule": "internal/skills/native",
           "operationIds": [
             "research.ai_answers",
             "research.mentions",
-            "report.ai-referrals"
+            "skill.geo"
           ],
           "ioContract": {
             "input": "domain、week 与 research/geo-monitoring/<week>.json 记录",
             "output": "当周汇总与跨周趋势（提及/引用/竞品占位分列）"
           },
           "differentialFixture": {
-            "status": "absent",
-            "path": ""
+            "status": "present",
+            "path": "tests/contract/native_workflows_test.go"
           },
-          "status": "planned"
+          "status": "implemented"
         }
-      ]
+      ],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "research.ai_answers",
+          "research.mentions",
+          "skill.geo"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "geo-content-optimizer",
-      "status": "planned",
-      "legacyScripts": []
+      "status": "implemented",
+      "legacyScripts": [],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "report.content-optimization",
+          "research.ai_answers",
+          "skill.geo-content-optimizer"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "semrush",
-      "status": "planned",
+      "status": "dependency_missing",
       "legacyScripts": [
         {
           "path": "semrush/scripts/extract-csv-keywords.py",
@@ -182,7 +300,8 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         },
         {
           "path": "semrush/scripts/kw_filter.py",
@@ -200,7 +319,8 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         },
         {
           "path": "semrush/scripts/merge-keywords.py",
@@ -219,7 +339,8 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         },
         {
           "path": "semrush/scripts/validate-keywords.mjs",
@@ -237,7 +358,8 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         },
         {
           "path": "semrush/scripts/waimao518-guard.mjs",
@@ -255,7 +377,8 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         },
         {
           "path": "semrush/scripts/waimao518-login.mjs",
@@ -273,7 +396,8 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         },
         {
           "path": "semrush/scripts/waimao518-node.mjs",
@@ -291,7 +415,8 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         },
         {
           "path": "semrush/scripts/waimao518-keyword-research.mjs",
@@ -311,7 +436,8 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         },
         {
           "path": "semrush/scripts/waimao518-semrush-export.mjs",
@@ -332,7 +458,8 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         },
         {
           "path": "semrush/scripts/waimao518-siteaudit-add.mjs",
@@ -351,7 +478,8 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         },
         {
           "path": "semrush/scripts/waimao518-throttle.mjs",
@@ -369,7 +497,8 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         },
         {
           "path": "semrush/scripts/sync-from-root.sh",
@@ -385,60 +514,83 @@
             "status": "absent",
             "path": ""
           },
-          "status": "retired"
+          "status": "retired",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         }
-      ]
+      ],
+      "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。",
+      "nativeWorkflow": {
+        "status": "dependency_missing",
+        "reason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
+      }
     },
     {
       "name": "pagespeed-audit",
-      "status": "planned",
-      "legacyScripts": []
+      "status": "implemented",
+      "legacyScripts": [],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "report.performance-audit",
+          "skill.pagespeed-audit"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "avoid-ai-writing",
-      "status": "planned",
+      "status": "implemented",
       "legacyScripts": [
         {
           "path": "avoid-ai-writing/detector/patterns.js",
           "sha256": "00618b876e04db5edee33afde16088c07711df7190ff24baa3fbca45572bea59",
           "responsibility": "AI 写作模式检测引擎：正则/结构/文体特征检测、去重与加权评分。",
-          "nativeModule": "internal/reports（lint）+ 待建原生文本检测规则集",
+          "nativeModule": "internal/skills/native",
           "operationIds": [
-            "cli.lint"
+            "skill.avoid-ai-writing"
           ],
           "ioContract": {
             "input": "待检测文本与模式规则",
             "output": "按类别聚合的问题列表与评分"
           },
           "differentialFixture": {
-            "status": "absent",
-            "path": ""
+            "status": "present",
+            "path": "tests/contract/native_workflows_test.go"
           },
-          "status": "planned"
+          "status": "implemented"
         },
         {
           "path": "avoid-ai-writing/detector/patterns.test.js",
           "sha256": "681e804b091504e2665c003d2d93f0293c0d1643a508a67e618dee559ef066ad",
           "responsibility": "AI 写作检测引擎的回归测试（模式识别的期望样例）。",
-          "nativeModule": "internal/reports（lint）原生规则集的差分夹具来源",
+          "nativeModule": "internal/skills/native",
           "operationIds": [
-            "cli.lint"
+            "skill.avoid-ai-writing"
           ],
           "ioContract": {
             "input": "测试用例与期望命中",
             "output": "检测结果断言；作为原生规则差分基线"
           },
           "differentialFixture": {
-            "status": "absent",
-            "path": ""
+            "status": "present",
+            "path": "tests/contract/native_workflows_test.go"
           },
-          "status": "planned"
+          "status": "implemented"
         }
-      ]
+      ],
+      "nativeWorkflow": {
+        "status": "implemented",
+        "module": "internal/skills/native",
+        "steps": [
+          "skill.avoid-ai-writing"
+        ],
+        "test": "tests/contract/native_workflows_test.go"
+      }
     },
     {
       "name": "relay-image-generation",
-      "status": "planned",
+      "status": "dependency_missing",
       "legacyScripts": [
         {
           "path": "relay-image-generation/scripts/relay-image-tool.py",
@@ -456,13 +608,19 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         }
-      ]
+      ],
+      "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。",
+      "nativeWorkflow": {
+        "status": "dependency_missing",
+        "reason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
+      }
     },
     {
       "name": "namecheap-dns",
-      "status": "planned",
+      "status": "dependency_missing",
       "legacyScripts": [
         {
           "path": "namecheap-dns/nc_dns.py",
@@ -480,13 +638,19 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         }
-      ]
+      ],
+      "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。",
+      "nativeWorkflow": {
+        "status": "dependency_missing",
+        "reason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
+      }
     },
     {
       "name": "alidns-dns",
-      "status": "planned",
+      "status": "dependency_missing",
       "legacyScripts": [
         {
           "path": "alidns-dns/alidns.py",
@@ -504,7 +668,8 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         },
         {
           "path": "alidns-dns/_verify_sdk.py",
@@ -522,9 +687,15 @@
             "status": "absent",
             "path": ""
           },
-          "status": "planned"
+          "status": "planned",
+          "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
         }
-      ]
+      ],
+      "deferredReason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。",
+      "nativeWorkflow": {
+        "status": "dependency_missing",
+        "reason": "按用户范围排除：SEMrush 浏览器自动化、DNS 写入与图片中继不属于本轮 SEO 流程/验收/解析重点。"
+      }
     }
   ]
 }

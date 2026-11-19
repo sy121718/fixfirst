@@ -34,10 +34,16 @@ type Browser interface {
 	Evaluate(ctx context.Context, script string) (json.RawMessage, error)
 }
 
+// ResearchRunner 是研究服务的最小接口；*research.Service 实现该接口。
+type ResearchRunner interface {
+	Execute(context.Context, research.Request) (research.Result, error)
+	Poll(context.Context, contracts.Scope, string) (research.Result, error)
+}
+
 // Deps 是原生工作流的全部外部依赖；nil 依赖必须显式降级。
 type Deps struct {
 	Reports     *reports.Service
-	Research    *research.Service
+	Research    ResearchRunner
 	Crawl       func(context.Context, contracts.Scope, crawl.CrawlOptions) (crawl.CrawlResult, error)
 	FetchPage   func(context.Context, string, crawl.CrawlOptions) (crawl.PageEvidence, error)
 	Performance func(context.Context, string) (performance.PerformanceResult, error)
