@@ -5,15 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/ai"
 	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/automation"
+	"mygo-seo/internal/dashboard"
 )
 
 // Settings 是设置面板的只读快照。
@@ -318,7 +317,7 @@ func settingsTabIcon(id string) *ui.SVG {
 // renderSettingsGeneral 绘制外观与默认行为。
 func renderSettingsGeneral(c *ui.Context, s *Shell, t *ui.Theme) {
 	uiCard(c, t, func() {
-		sectionHeading(c, t, "主题", "四套 curated 配色，不开放任意颜色")
+		sectionHeading(c, t, "主题", "预览当前明暗模式下的列表与按钮")
 		choice := 0
 		switch s.themeMode {
 		case "light":
@@ -339,45 +338,7 @@ func renderSettingsGeneral(c *ui.Context, s *Shell, t *ui.Theme) {
 				}
 			}
 		})
-		ui.Grid(c).Columns(gridColumns(c, 2)).Gap(10).Children(func() {
-			for _, option := range ThemeOptions() {
-				option := option
-				canvas, cardColorValue := option.Canvas, option.Card
-				accent, textColor := option.Accent, option.Text
-				if t.Dark {
-					canvas, cardColorValue = option.DarkCanvas, option.DarkCard
-					accent, textColor = option.DarkAccent, option.DarkText
-				}
-				selected := s.themeID == option.ID
-				card := ui.Column(c).FillWidth().Gap(8).Padding(12).Radius(10).
-					Background(canvas).Border(1, hairlineColor(t).Alpha(0.6))
-				if selected {
-					card.BorderColor(accent).Border(2, accent)
-				}
-				card.Children(func() {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, option.Name).FontSize(14).FontWeight(600).TextColor(textColor).Grow(1)
-						if selected {
-							tintedBadge(c, "当前", accent)
-						}
-					})
-					ui.Row(c).Gap(5).Children(func() {
-						for _, color := range []ui.Color{canvas, cardColorValue, accent, textColor} {
-							ui.Box(c).Size(22, 14).Radius(4).Background(color).
-								Border(1, textColor.Alpha(0.10))
-						}
-					})
-					ui.Text(c, option.Description).FontSize(11).TextColor(textColor.Alpha(0.65)).MaxLines(2)
-					if !selected {
-						if ui.Button(c, "使用此主题").Padding(3, 10).Radius(7).
-							TextColor(accent).Background(accent.Alpha(0.14)).
-							Clicked() {
-							s.setThemeID(option.ID)
-						}
-					}
-				})
-			}
-		})
+		renderThemeGallery(c, s, t.Dark)
 	})
 	uiCard(c, t, func() {
 		sectionHeading(c, t, "启动默认值", "下次打开工作台时生效")
@@ -463,28 +424,50 @@ func renderSettingsAccount(c *ui.Context, s *Shell, t *ui.Theme, settings Settin
 		}
 	})
 	uiCard(c, t, func() {
-		sectionHeading(c, t, "GA4 属性绑定", fmt.Sprintf("%d 个", len(settings.GA4Bindings)))
-		if len(settings.GA4Bindings) == 0 {
-			ui.Text(c, "还没有手动绑定。首页会先按域名自动匹配；匹配不唯一时可在概览页选择。").
-				FontSize(12).TextColor(t.TextMuted)
-		} else {
-			for key, property := range settings.GA4Bindings {
-				label := key
-				for _, site := range s.sites {
-					if site.Key == key {
-						label = site.Label
-						break
-					}
-				}
-				metaRow(c, t, label, property, ui.Color{})
+		var bound []string
+		for key, property := range settings.GA4Bindings {
+			if property != "" && property != dashboard.BindingNone {
+				bound = append(bound, key)
 			}
 		}
-		ui.Row(c).Gap(8).Children(func() {
+		sort.Strings(bound)
+		sectionHeading(c, t, "GA4 属性绑定", fmt.Sprintf("%d 个", len(bound)))
+		if len(bound) == 0 {
+			settingsNote(c, "尚无已绑定的属性。可为当前站点手动选择，或前往概览查看匹配结果。", t.TextMuted)
+		}
+		for _, key := range bound {
+			label := key
+			for _, site := range s.sites {
+				if site.Key == key {
+					label = site.Label
+					break
+				}
+			}
+			metaRow(c, t, label, settings.GA4Bindings[key], ui.Color{})
+		}
+		ui.Row(c).Wrap().Gap(8).Children(func() {
+			renderSettingsGA4Binding(c, s, t, settings)
 			if ui.Button(c, "打开概览").Clicked() {
 				s.NavTo(PanelOverview)
 			}
 		})
 	})
+}
+
+// renderSettingsGA4Binding 使用当前站点和已经持久化的绑定，即使候选尚未加载也能解绑。
+func renderSettingsGA4Binding(c *ui.Context, s *Shell, t *ui.Theme, settings Settings) {
+	if s.currentSite == nil {
+		settingsNote(c, "请先选择要绑定的站点。", t.TextMuted)
+		return
+	}
+	site := *s.currentSite
+	if property, ok := settings.GA4Bindings[site.Key]; ok {
+		site.GA4Property = property
+		if property == dashboard.BindingNone {
+			site.GA4Property = ""
+		}
+	}
+	s.renderGA4Binding(c, t, site, nil)
 }
 
 // renderSettingsSources 绘制数据源与运行环境。
@@ -512,6 +495,7 @@ func renderSettingsSources(c *ui.Context, s *Shell, t *ui.Theme, settings Settin
 		} else {
 			renderStatus(c, t, StatusDependencyMissing, "进入概览后读取，或尚未绑定")
 		}
+		renderSettingsGA4Binding(c, s, t, settings)
 	})
 	uiCard(c, t, func() {
 		sectionHeading(c, t, "运行环境", "本机配置")
@@ -527,175 +511,6 @@ func renderSettingsSources(c *ui.Context, s *Shell, t *ui.Theme, settings Settin
 	})
 }
 
-// renderSettingsAI 绘制知识库使用的 embedding、rerank 与对话提供方配置。
-func renderSettingsAI(c *ui.Context, s *Shell, t *ui.Theme) {
-	if !s.aiLoaded {
-		cfg, err := aicfg.Load()
-		if err != nil {
-			s.aiNotice = "读取 AI 配置失败：" + err.Error()
-		} else {
-			s.aiConfig = cfg
-			if cfg.Backend == string(ai.BackendOllama) {
-				s.aiBackend = 1
-			}
-			s.aiTimeout = fmt.Sprint(cfg.TimeoutSeconds)
-		}
-		s.aiLoaded = true
-	}
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "AI 提供方", "用于文档向量、rerank 与知识库问答")
-		ui.Segmented(c, &s.aiBackend, "OpenAI 兼容", "本地 Ollama").Label("AI 后端")
-		ui.Text(c, "OpenAI 兼容后端支持 OpenAI、Azure 兼容网关与其他兼容 /v1 接口；Ollama 只访问本机服务。").
-			FontSize(11).TextColor(t.TextMuted)
-	})
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "连接", "")
-		placeholder := "https://api.openai.com/v1"
-		if s.aiBackend == 1 {
-			placeholder = "http://127.0.0.1:11434"
-		}
-		ui.TextInput(c, &s.aiConfig.BaseURL).Placeholder(placeholder).Label("API Base URL")
-		ui.TextInput(c, &s.aiConfig.APIKey).Placeholder("sk-…").Label("API Key").Password()
-	})
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "模型", "留空表示不启用对应能力")
-		ui.Grid(c).Columns(gridColumns(c, 2)).GapX(24).GapY(10).Children(func() {
-			ui.TextInput(c, &s.aiConfig.EmbeddingModel).Placeholder("text-embedding-3-small").
-				Label("Embedding 模型")
-			ui.TextInput(c, &s.aiConfig.ChatModel).Placeholder("gpt-4o-mini").
-				Label("对话模型")
-			ui.TextInput(c, &s.aiTimeout).Placeholder("30").Label("请求超时（秒）")
-		})
-	})
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "Rerank（可选）", "召回后二次排序，失败时回退本地打分")
-		ui.TextInput(c, &s.aiConfig.RerankURL).Placeholder("https://api.example.com/v1/rerank").
-			Label("Rerank URL")
-		ui.TextInput(c, &s.aiConfig.RerankModel).Placeholder("bge-reranker-v2-m3").
-			Label("Rerank 模型")
-	})
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "当前能力", "")
-		cfg := s.aiConfig.Normalized()
-		if cfg.EmbeddingReady() {
-			metaRow(c, t, "向量", cfg.Backend+" · "+cfg.EmbeddingModel, t.Success)
-		} else {
-			metaRow(c, t, "向量", "未配置，知识库回退到本地特征向量", t.Warning)
-		}
-		if cfg.ChatReady() {
-			metaRow(c, t, "问答", cfg.Backend+" · "+cfg.ChatModel, t.Success)
-		} else {
-			metaRow(c, t, "问答", "未配置，只提供检索与引用", t.TextMuted)
-		}
-		if cfg.RerankReady() {
-			metaRow(c, t, "Rerank", cfg.RerankURL, t.Success)
-		} else {
-			metaRow(c, t, "Rerank", "未配置，使用本地混合打分", t.TextMuted)
-		}
-		ui.Text(c, "AI 配置只保存在本机 ai-config.json（0600）；API Key 不写入日志、任务证据或对话。").
-			FontSize(11).TextColor(t.TextMuted)
-		ui.Text(c, "启用后，文档分块（embedding）、问题与引用资料（问答）会发送到所配置的服务；Ollama 默认只访问本机。").
-			FontSize(11).TextColor(t.Warning)
-		ui.Text(c, "切换 embedding 模型后需重建文档向量，否则旧向量按空间隔离、不参与语义召回。").
-			FontSize(11).TextColor(t.TextMuted)
-	})
-	testing, testNotice := s.aiTestSnapshot()
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-		if ui.PrimaryButton(c, "保存 AI 配置").Clicked() {
-			cfg, err := s.saveAIConfig()
-			if err != nil {
-				s.aiNotice = "保存失败：" + err.Error()
-			} else {
-				s.aiConfig = cfg
-				if err := s.applyAIConfig(); err != nil {
-					s.aiNotice = "配置已保存，但应用到知识库失败：" + err.Error()
-				} else {
-					s.aiNotice = "AI 配置已保存（0600）"
-				}
-			}
-		}
-		if ui.Button(c, "测试连接").Disabled(testing).Clicked() {
-			cfg, err := s.saveAIConfig()
-			if err != nil {
-				s.aiNotice = "配置不正确：" + err.Error()
-			} else {
-				s.aiConfig = cfg
-				if err := s.applyAIConfig(); err != nil {
-					s.aiNotice = "配置已保存，但应用到知识库失败：" + err.Error()
-				} else {
-					s.startAITest(c, cfg)
-				}
-			}
-		}
-		if testing {
-			ui.Text(c, "正在测试…").FontSize(11).TextColor(t.TextMuted)
-		}
-	})
-	if s.aiNotice != "" {
-		ui.Text(c, s.aiNotice).FontSize(11).TextColor(t.TextMuted)
-	}
-	if testNotice != "" {
-		ui.Text(c, testNotice).FontSize(11).TextColor(t.TextMuted)
-	}
-}
-
-// aiTestSnapshot 读取 AI 连接测试状态。
-func (s *Shell) aiTestSnapshot() (bool, string) {
-	s.aiTestMu.Lock()
-	defer s.aiTestMu.Unlock()
-	return s.aiTesting, s.aiTestNotice
-}
-
-// startAITest 在后台测试 AI 连接，避免网络请求阻塞界面。
-func (s *Shell) startAITest(c *ui.Context, cfg aicfg.Config) {
-	s.aiTestMu.Lock()
-	if s.aiTesting {
-		s.aiTestMu.Unlock()
-		return
-	}
-	s.aiTestToken++
-	token := s.aiTestToken
-	s.aiTesting = true
-	s.aiTestNotice = ""
-	s.aiTestMu.Unlock()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-		defer cancel()
-		notice := testAIConfig(ctx, cfg)
-		s.aiTestMu.Lock()
-		if token == s.aiTestToken {
-			s.aiTesting = false
-			s.aiTestNotice = notice
-		}
-		s.aiTestMu.Unlock()
-		c.Invalidate()
-	}()
-}
-
-// saveAIConfig 规范化并保存 AI 配置。
-func (s *Shell) saveAIConfig() (aicfg.Config, error) {
-	cfg := s.aiConfig
-	if s.aiBackend == 1 {
-		cfg.Backend = string(ai.BackendOllama)
-	} else {
-		cfg.Backend = string(ai.BackendOpenAI)
-	}
-	seconds, err := strconv.Atoi(strings.TrimSpace(s.aiTimeout))
-	if err != nil || seconds <= 0 {
-		seconds = int(ai.DefaultTimeout / time.Second)
-	}
-	cfg.TimeoutSeconds = seconds
-	cfg = cfg.Normalized()
-	if _, err := ai.New(cfg.ClientConfig()); err != nil {
-		return cfg, err
-	}
-	if err := aicfg.Save(cfg); err != nil {
-		return cfg, err
-	}
-	s.aiTimeout = fmt.Sprint(cfg.TimeoutSeconds)
-	return cfg, nil
-}
-
 // applyAIConfig 把已保存的配置应用到打开中的知识库。
 func (s *Shell) applyAIConfig() error {
 	if s.dep.Documents == nil {
@@ -708,36 +523,39 @@ func (s *Shell) applyAIConfig() error {
 func testAIConfig(ctx context.Context, cfg aicfg.Config) string {
 	client, err := ai.New(cfg.ClientConfig())
 	if err != nil {
-		return "测试失败：" + err.Error()
+		return "测试失败：无法创建 AI 客户端，请检查后端配置。"
 	}
 	if !cfg.EmbeddingReady() && !cfg.ChatReady() && !cfg.RerankReady() {
 		return "请先填写 embedding 模型、对话模型或 rerank URL"
 	}
 	var notes []string
 	if cfg.EmbeddingReady() {
-		vectors, space, err := client.Embed(ctx, []string{"连接测试"})
+		vectors, _, err := client.Embed(ctx, []string{"连接测试"})
 		if err != nil {
-			notes = append(notes, "向量失败："+err.Error())
+			// 上游错误可能含完整地址、查询参数或任意响应正文，摘要只报告实际测试结果。
+			notes = append(notes, "向量测试失败，请检查连接、模型与凭据")
+		} else if len(vectors) != 1 || len(vectors[0]) == 0 {
+			notes = append(notes, "向量测试失败：未返回测试向量")
 		} else {
-			dim := 0
-			if len(vectors) > 0 {
-				dim = len(vectors[0])
-			}
-			notes = append(notes, fmt.Sprintf("向量可用（%s，%d 维）", space, dim))
+			notes = append(notes, fmt.Sprintf("向量可用（%d 维）", len(vectors[0])))
 		}
 	}
 	if cfg.ChatReady() {
-		_, err := client.Chat(ctx, "你是连接测试助手，只回复 OK。", "连接测试")
+		reply, err := client.Chat(ctx, "你是连接测试助手，只回复 OK。", "连接测试")
 		if err != nil {
-			notes = append(notes, "对话失败："+err.Error())
+			notes = append(notes, "对话测试失败，请检查连接、模型与凭据")
+		} else if strings.TrimSpace(reply) == "" {
+			notes = append(notes, "对话测试失败：未返回回复")
 		} else {
 			notes = append(notes, "对话可用")
 		}
 	}
 	if cfg.RerankReady() {
-		_, err := client.Rerank(ctx, "连接测试", []string{"测试文档"})
+		order, err := client.Rerank(ctx, "连接测试", []string{"测试文档"})
 		if err != nil {
-			notes = append(notes, "Rerank 失败："+err.Error())
+			notes = append(notes, "Rerank 测试失败，请检查连接、模型与凭据")
+		} else if len(order) == 0 {
+			notes = append(notes, "Rerank 测试失败：未返回排序结果")
 		} else {
 			notes = append(notes, "Rerank 可用")
 		}
@@ -881,106 +699,4 @@ func renderSettingsAdvanced(c *ui.Context, s *Shell, t *ui.Theme, settings Setti
 				FontSize(12).TextColor(t.TextMuted)
 		}
 	})
-}
-
-// renderSettingsNotify 绘制 Webhook、Telegram 与 SMTP 通知配置。
-func renderSettingsNotify(c *ui.Context, s *Shell, t *ui.Theme) {
-	if s.dep.Notifications == nil {
-		emptyState(c, t, StatusDependencyMissing, "通知来源未接入",
-			"无法读写本机通知配置。", nil)
-		return
-	}
-	if !s.notifyLoaded {
-		cfg, err := s.dep.Notifications.Load()
-		if err != nil {
-			s.notifyNotice = "读取通知配置失败：" + err.Error()
-		} else {
-			s.notifyConfig = cfg
-			if cfg.Email.Port <= 0 {
-				s.notifyConfig.Email.Port = 587
-			}
-			s.notifyEmailPort = fmt.Sprint(s.notifyConfig.Email.Port)
-		}
-		s.notifyLoaded = true
-	}
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "通知", "任务完成/失败时推送到外部渠道")
-		ui.Checkbox(c, &s.notifyConfig.Enabled, "启用外部通知")
-		ui.Text(c, "Webhook 支持 HMAC 签名；Telegram 使用 Bot API；邮件使用 SMTP STARTTLS（推荐 587 端口）。").
-			FontSize(11).TextColor(t.TextMuted)
-	})
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "Webhook", "")
-		ui.TextInput(c, &s.notifyConfig.WebhookURL).Placeholder("https://example.com/hooks/seo").
-			Label("Webhook URL")
-		ui.TextInput(c, &s.notifyConfig.WebhookSecret).Placeholder("可选签名密钥").
-			Label("Webhook 签名密钥").Password()
-	})
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "Telegram", "")
-		ui.TextInput(c, &s.notifyConfig.TelegramToken).Placeholder("Bot token").
-			Label("Telegram Bot Token").Password()
-		ui.TextInput(c, &s.notifyConfig.TelegramChatID).Placeholder("chat id").
-			Label("Telegram Chat ID")
-	})
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "邮件", "SMTP")
-		ui.Checkbox(c, &s.notifyConfig.Email.Enabled, "启用邮件通知")
-		ui.Grid(c).Columns(gridColumns(c, 2)).GapX(24).GapY(8).Children(func() {
-			ui.TextInput(c, &s.notifyConfig.Email.Host).Placeholder("smtp.example.com").
-				Label("SMTP Host")
-			ui.TextInput(c, &s.notifyEmailPort).Placeholder("587").Label("SMTP 端口")
-			ui.TextInput(c, &s.notifyConfig.Email.Username).Placeholder("SMTP 用户名（可选）").
-				Label("SMTP 用户名")
-			ui.TextInput(c, &s.notifyConfig.Email.Password).Placeholder("SMTP 密码（可选）").
-				Label("SMTP 密码").Password()
-			ui.TextInput(c, &s.notifyConfig.Email.From).Placeholder("发件人邮箱").
-				Label("发件人")
-			ui.TextInput(c, &s.notifyConfig.Email.To).Placeholder("收件人邮箱").
-				Label("收件人")
-		})
-	})
-	ui.Row(c).Gap(8).Children(func() {
-		if ui.PrimaryButton(c, "保存通知设置").Clicked() {
-			if err := s.saveNotifyConfig(); err != nil {
-				s.notifyNotice = "保存失败：" + err.Error()
-			} else {
-				s.notifyNotice = "通知设置已保存（0600）"
-			}
-		}
-		if ui.Button(c, "发送测试通知").Clicked() {
-			if err := s.saveNotifyConfig(); err != nil {
-				s.notifyNotice = "配置不正确：" + err.Error()
-			} else {
-				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-				err := s.dep.Notifications.SendTest(ctx, s.notifyConfig)
-				cancel()
-				if err != nil {
-					s.notifyNotice = "测试失败：" + err.Error()
-				} else {
-					s.notifyNotice = "测试通知已发送"
-				}
-			}
-		}
-	})
-	if s.notifyNotice != "" {
-		ui.Text(c, s.notifyNotice).FontSize(11).TextColor(t.TextMuted)
-	}
-	if at, errText := s.dep.Notifications.LastStatus(); !at.IsZero() {
-		status := "最近发送成功 · " + at.Local().Format("01-02 15:04")
-		if errText != "" {
-			status = "最近发送失败 · " + errText
-		}
-		ui.Text(c, status).FontSize(10).TextColor(t.TextMuted)
-	}
-}
-
-// saveNotifyConfig 校验并保存通知配置。
-func (s *Shell) saveNotifyConfig() error {
-	port, err := strconv.Atoi(strings.TrimSpace(s.notifyEmailPort))
-	if err != nil || port <= 0 {
-		port = 587
-	}
-	s.notifyConfig.Email.Port = port
-	return s.dep.Notifications.Save(s.notifyConfig)
 }

@@ -1,21 +1,21 @@
-// uipreview 在内存中渲染桌面操作面并输出 PNG，用于检查布局。
-// 仅作为本地调试工具，不参与发行构建。
+// uipreview 用隔离的演示数据走原生桌面操作流程并输出 PNG，不参与发行构建。
+// MYGO_SEO_PREVIEW_DIR 可指定输出目录；默认每次新建临时目录。
 package main
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"image/png"
 	"os"
+	"path/filepath"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
+	"mygo-seo/cmd/uipreview/previewenv"
+	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/dashboard"
-	"mygo-seo/internal/docbase"
+	"mygo-seo/internal/localdb"
 	"mygo-seo/internal/memory"
 	"mygo-seo/internal/notify"
 	"mygo-seo/internal/providers"
@@ -24,6 +24,14 @@ import (
 )
 
 type fakes struct{}
+
+// 预览不持久化站点或概览；界面仍按正常的首次加载、后台完成流程更新。
+func (fakes) LoadSites() ([]appui.Site, time.Time, bool, error) { return nil, time.Time{}, false, nil }
+func (fakes) SaveSites([]appui.Site) error                      { return nil }
+func (fakes) LoadOverview(string, int) (dashboard.Overview, time.Time, bool, error) {
+	return dashboard.Overview{}, time.Time{}, false, nil
+}
+func (fakes) SaveOverview(string, int, dashboard.Overview) error { return nil }
 
 func (fakes) ListSites(context.Context) ([]appui.Site, appui.LoadStatus, error) {
 	return []appui.Site{
@@ -49,11 +57,11 @@ func (fakes) ListSkills(context.Context) ([]appui.Skill, appui.LoadStatus, error
 
 func (fakes) LoadSettings(context.Context) (appui.Settings, appui.LoadStatus, error) {
 	return appui.Settings{
-		Database: "未配置", Model: "未配置", Provider: "未连接",
+		Database: "SQLite · 临时演示库", Model: "preview-chat", Provider: "离线演示",
 		OAuth: "已登录 · demo@example.com", Browser: "HTTP 抓取（JS 渲染未启用）",
 		Budget: "未配置", Schedules: "无常驻服务", Notifications: "未配置",
 		Backup: "见运维文档", DataDeletion: "见运维文档",
-		ConfigRoot:  "~/.config/mygo-seo",
+		ConfigRoot:  os.Getenv("MYGO_SEO_HOME"),
 		GA4Bindings: map[string]string{"https://demo-a.example/": "properties/123"},
 	}, appui.StatusReady, nil
 }
@@ -78,7 +86,7 @@ func (memoryFake) Search(query string, limit int) []memory.Hit {
 type notificationFake struct{}
 
 func (notificationFake) Load() (notify.Config, error) {
-	return notify.Config{Enabled: true, WebhookURL: "https://example.com/hook", TelegramChatID: "42"}, nil
+	return notify.Config{Enabled: true, WebhookURL: "https://preview.invalid/hook", TelegramChatID: "42"}, nil
 }
 func (notificationFake) Save(notify.Config) error                      { return nil }
 func (notificationFake) SendTest(context.Context, notify.Config) error { return nil }
@@ -88,91 +96,8 @@ func (notificationFake) SendMessage(context.Context, notify.Message) error {
 func (notificationFake) NotifyTask(automation.Task)      {}
 func (notificationFake) LastStatus() (time.Time, string) { return time.Now(), "" }
 
-type themePrefs struct {
-	themeID string
-	mode    string
-}
-
-func (p themePrefs) Load() (appui.Preferences, error) {
-	return appui.Preferences{ThemeID: p.themeID, Theme: p.mode, OverviewDays: 28}, nil
-}
-func (themePrefs) Save(appui.Preferences) error { return nil }
-
 func (memoryFake) Add(entry memory.Entry) (memory.Entry, bool, error) { return entry, true, nil }
 func (memoryFake) SyncTasks([]automation.Task) (int, error)           { return 0, nil }
-
-type docFake struct{}
-
-func (docFake) DefaultDirectory() string { return "~/.config/mygo-seo/knowledge" }
-func (docFake) ListKnowledgeBases(context.Context, string) ([]docbase.KnowledgeBase, error) {
-	return []docbase.KnowledgeBase{
-		{ID: "kb-default-demo", Name: "默认知识库"},
-		{ID: "kb-brand-demo", Name: "品牌资料", Description: "品牌术语与规范"},
-	}, nil
-}
-func (docFake) CreateKnowledgeBase(_ context.Context, siteKey, name, description string) (docbase.KnowledgeBase, error) {
-	return docbase.KnowledgeBase{ID: "kb-new-demo", SiteKey: siteKey, Name: name, Description: description}, nil
-}
-func (docFake) DeleteKnowledgeBase(context.Context, string, string) error { return nil }
-func (docFake) List(_ context.Context, _, _, _ string) ([]docbase.Document, error) {
-	now := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
-	return []docbase.Document{
-		{ID: "doc-1", Title: "品牌词规范", Source: "knowledge/brand.md", Category: "brand", Tags: []string{"品牌", "术语"}, VersionNo: 2, Chunks: 3, UpdatedAt: now, CreatedAt: now.Add(-24 * time.Hour)},
-		{ID: "doc-2", Title: "演示站点内容规范", Source: "knowledge/content.md", Category: "content", Tags: []string{"内链", "标题"}, VersionNo: 1, Chunks: 5, UpdatedAt: now.Add(-2 * time.Hour), CreatedAt: now.Add(-48 * time.Hour)},
-	}, nil
-}
-func (docFake) CountByCategory(context.Context, string, string) ([]docbase.CategoryCount, error) {
-	var out []docbase.CategoryCount
-	for _, category := range docbase.Categories() {
-		count := 0
-		if category.ID == "brand" || category.ID == "content" {
-			count = 1
-		}
-		out = append(out, docbase.CategoryCount{Category: category, Count: count})
-	}
-	return out, nil
-}
-func (docFake) Search(_ context.Context, _, _, _, _ string, _ int) ([]docbase.Hit, error) {
-	return []docbase.Hit{{
-		DocumentID: "doc-1", Title: "品牌词规范", Source: "knowledge/brand.md", Category: "brand",
-		Citation: docbase.Citation{DocumentID: "doc-1", VersionID: "ver-1", VersionNo: 2, ChunkID: "chunk-1", ChunkNo: 1, Start: 120, End: 460},
-		Snippet:  "品牌词必须使用统一写法，标题中优先出现完整品牌名，避免拆分为多个近似词。",
-		Score:    8,
-	}}, nil
-}
-func (docFake) ImportDirectory(context.Context, string, string, string, string) (docbase.ImportResult, error) {
-	return docbase.ImportResult{Imported: 1}, nil
-}
-func (docFake) Add(context.Context, string, docbase.DocumentInput) (docbase.Document, error) {
-	return docbase.Document{ID: "doc-new", Title: "新文档", VersionNo: 1, Chunks: 1}, nil
-}
-func (docFake) Delete(context.Context, string) error { return nil }
-func (docFake) Ask(_ context.Context, _, _, _ string, _ int) (docbase.Answer, error) {
-	return docbase.Answer{
-		Text: "根据《品牌词规范》，品牌词应使用统一写法，并在标题中优先出现完整品牌名 [1]。",
-		Hits: []docbase.Hit{{
-			DocumentID: "doc-1", Title: "品牌词规范", Source: "knowledge/brand.md",
-			Citation:  docbase.Citation{DocumentID: "doc-1", VersionNo: 2, ChunkNo: 1, Start: 120, End: 300},
-			ChunkText: "品牌词必须使用统一写法，标题中优先出现完整品牌名。",
-		}},
-	}, nil
-}
-func (docFake) RebuildVectors(context.Context, string, string) (docbase.RebuildResult, error) {
-	return docbase.RebuildResult{Documents: 2, Chunks: 8, Space: "demo:test"}, nil
-}
-func (docFake) Wiki(context.Context, string, string) (docbase.WikiGraph, error) {
-	return docbase.WikiGraph{Nodes: []docbase.WikiNode{
-		{DocumentID: "doc-1", Title: "品牌词规范", Source: "knowledge/brand.md", Category: "brand",
-			Tags: []string{"品牌", "术语"}, Summary: "品牌词必须使用统一写法，标题中优先出现完整品牌名。",
-			Terms:   []string{"品牌", "标题"},
-			Related: []docbase.WikiLink{{DocumentID: "doc-2", Title: "演示站点内容规范", Shared: []string{"标题", "品牌"}, Score: 0.42}}},
-		{DocumentID: "doc-2", Title: "演示站点内容规范", Source: "knowledge/content.md", Category: "content",
-			Tags: []string{"内链", "标题"}, Summary: "内容规范覆盖标题、内链与页面结构。",
-			Terms:   []string{"标题", "内链"},
-			Related: []docbase.WikiLink{{DocumentID: "doc-1", Title: "品牌词规范", Shared: []string{"标题", "品牌"}, Score: 0.42}}},
-	}}, nil
-}
-func (docFake) ReloadAI() error { return nil }
 
 type rankFake struct{}
 
@@ -295,7 +220,7 @@ func (overviewFake) Load(_ context.Context, site dashboard.Site, days int) (dash
 			Sessions: sessions, Users: sessions * 0.76, KeyEvents: 5 + float64(i%4),
 		})
 	}
-	return dashboard.Overview{
+	result := dashboard.Overview{
 		Site: site, Days: days,
 		Range:     providersRange("2026-10-23", "2026-11-19"),
 		PrevRange: providersRange("2026-09-25", "2026-10-22"),
@@ -331,7 +256,17 @@ func (overviewFake) Load(_ context.Context, site dashboard.Site, days int) (dash
 			Factors: []string{"当前周期没有明显异常信号"},
 		},
 		Status: contracts.StatusComplete,
-	}, nil
+	}
+	// 站点 B 的搜索曲线及 GA4 连接情况独立，不将两条完全重合的线当作对比图。
+	if site.Key == "https://demo-b.example/" {
+		result.GA4 = dashboard.GA4Overview{}
+		result.Search = dashboard.SearchTotals{Clicks: 1490, Impressions: 35200, CTR: 0.0423, Position: 14.7}
+		for i := range result.Daily {
+			result.Daily[i].Clicks = float64(40 + i*7%29)
+			result.Daily[i].Impressions = float64(1120 + i*19%380)
+		}
+	}
+	return result, nil
 }
 
 func providersRange(start, end string) providers.DateRange {
@@ -390,130 +325,53 @@ func (failingSites) ListSites(context.Context) ([]appui.Site, appui.LoadStatus, 
 }
 
 func main() {
-	shotSize := func(name string, view func(*ui.Context), width, height int) {
-		tester := ui.NewTester(view, width, height)
-		time.Sleep(100 * time.Millisecond)
-		tester.Frame()
-		img := tester.Image()
-		file, err := os.Create("/tmp/" + name + ".png")
-		if err != nil {
-			panic(err)
-		}
-		defer file.Close()
-		if err := png.Encode(file, img); err != nil {
-			panic(err)
-		}
-		fmt.Println("/tmp/" + name + ".png")
+	err := runPreview()
+	if cleanup := os.RemoveAll(previewenv.Home); err == nil {
+		err = cleanup
 	}
-	shot := func(name string, view func(*ui.Context)) {
-		shotSize(name, view, 1180, 760)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "预览失败：", err)
+		os.Exit(1)
 	}
-	shotClick := func(name string, view func(*ui.Context), text string) {
-		tester := ui.NewTester(view, 1180, 900)
-		time.Sleep(100 * time.Millisecond)
-		tester.Frame()
-		if err := tester.Click(text); err != nil {
-			fmt.Println("click", text, ":", err)
-		}
-		tester.Frame()
-		img := tester.Image()
-		file, err := os.Create("/tmp/" + name + ".png")
-		if err != nil {
-			panic(err)
-		}
-		defer file.Close()
-		if err := png.Encode(file, img); err != nil {
-			panic(err)
-		}
-		fmt.Println("/tmp/" + name + ".png")
-	}
+}
 
+func runPreview() error {
+	// 必须先覆盖调用者的配置目录；部分生产页面在绘制摘要时也会读取配置。
+	home, err := os.MkdirTemp(previewenv.Home, "data-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(home)
+	if err := os.Setenv("MYGO_SEO_HOME", home); err != nil {
+		return err
+	}
+	dir, err := previewDirectory(os.Getenv("MYGO_SEO_PREVIEW_DIR"))
+	if err != nil {
+		return err
+	}
+	db, err := localdb.Open(filepath.Join(home, "preview.db"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	docs, err := newPreviewDocuments(db, home)
+	if err != nil {
+		return err
+	}
+	// 让问答页显示真实提问入口；文档库只使用本地检索，不创建模型客户端。
+	if err := aicfg.Save(aicfg.Config{Backend: "ollama", BaseURL: "https://preview.invalid", ChatModel: "preview-chat"}); err != nil {
+		return err
+	}
+	return renderPreviews(dir, previewDeps(docs))
+}
+
+func previewDeps(docs appui.DocumentSource) appui.Deps {
 	auto := automationFake{}
-	dep := appui.Deps{
+	return appui.Deps{
 		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{}, Overview: overviewFake{},
-		Automation:    auto,
-		Tasks:         appui.LocalTaskCenter{Automation: auto},
-		Events:        appui.LocalTaskCenter{Automation: auto},
-		Audit:         appui.LocalAuditSource{Automation: auto},
-		Approvals:     appui.LocalApprovals{},
-		Memory:        memoryFake{},
-		Rankings:      rankFake{},
-		Notifications: notificationFake{},
-		Documents:     docFake{},
-		Sitemap:       sitemapFake{},
-	}
-	shell := appui.NewShell(dep)
-	_ = shell.LoadSites(context.Background())
-
-	shell.NavTo(appui.PanelOverview)
-	shot("preview-overview", shell.Render)
-	picker := appui.NewShell(dep)
-	_ = picker.LoadSites(context.Background())
-	picker.NavTo(appui.PanelOverview)
-	picker.OpenSitePicker()
-	shot("preview-site-picker", picker.Render)
-	shotClick("preview-site-picker-done", picker.Render, "完成")
-	picker.SetCompareSites("https://demo-a.example/", "https://demo-b.example/")
-	time.Sleep(300 * time.Millisecond)
-	shotSize("preview-overview-compare", picker.Render, 1180, 1500)
-	shell.NavTo(appui.PanelRankings)
-	shot("preview-rankings", shell.Render)
-	shotSize("preview-overview-tall", shell.Render, 1180, 2000)
-	shotSize("preview-overview-compact", shell.Render, 760, 1000)
-	shell.NavTo(appui.PanelAlerts)
-	shot("preview-alerts", shell.Render)
-	shell.NavTo(appui.PanelTasks)
-	shot("preview-tasks", shell.Render)
-	shotClick("preview-task-detail", shell.Render, "打开")
-	shell.NavTo(appui.PanelAutomation)
-	shot("preview-automation", shell.Render)
-	shotSize("preview-automation-tall", shell.Render, 1180, 1600)
-	shotSize("preview-automation-compact", shell.Render, 760, 1200)
-	shell.NavTo(appui.PanelSites)
-	shot("preview-sites", shell.Render)
-	shell.NavTo(appui.PanelReports)
-	shot("preview-reports-catalog", shell.Render)
-	shotSize("preview-reports-catalog-tall", shell.Render, 1180, 1500)
-	_ = shell.RunReportForCurrentSite(context.Background(), "quick-wins")
-	shot("preview-reports-result", shell.Render)
-	shell.NavTo(appui.PanelTools)
-	shot("preview-tools", shell.Render)
-	shell.NavTo(appui.PanelKnowledge)
-	shot("preview-knowledge", shell.Render)
-	shotClick("preview-knowledge-qa", shell.Render, "知识问答")
-	shotClick("preview-knowledge-wiki", shell.Render, "知识 Wiki")
-	shell.NavTo(appui.PanelSkills)
-	shot("preview-skills", shell.Render)
-	shotSize("preview-skills-wide", shell.Render, 1800, 1200)
-	shell.NavTo(appui.PanelCapabilities)
-	shot("preview-capabilities", shell.Render)
-	shotSize("preview-capabilities-tall", shell.Render, 1180, 1400)
-	shell.NavTo(appui.PanelSettings)
-	shot("preview-settings", shell.Render)
-	shotClick("preview-settings-account", shell.Render, "账号与授权")
-	shotClick("preview-settings-sources", shell.Render, "数据源")
-	shotClick("preview-settings-ai", shell.Render, "AI 与向量")
-	shotClick("preview-settings-data", shell.Render, "数据与存储")
-	shotClick("preview-settings-notify", shell.Render, "通知")
-	shotSize("preview-settings-compact", shell.Render, 760, 1000)
-
-	broken := appui.NewShell(appui.Deps{Sites: failingSites{}, Skills: fakes{}, Settings: fakes{}, Overview: overviewFake{}})
-	shot("preview-error", broken.Render)
-
-	for _, theme := range []struct {
-		name, id, mode string
-	}{
-		{"preview-theme-celadon", "celadon", "light"},
-		{"preview-theme-vermilion", "vermilion", "light"},
-		{"preview-theme-ink-dark", "ink-gold", "dark"},
-	} {
-		themeShell := appui.NewShell(appui.Deps{
-			Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{},
-			Overview: overviewFake{}, Automation: automationFake{}, Memory: memoryFake{},
-			Preferences: themePrefs{themeID: theme.id, mode: theme.mode},
-		})
-		_ = themeShell.LoadSites(context.Background())
-		themeShell.NavTo(appui.PanelOverview)
-		shot(theme.name, themeShell.Render)
+		Automation: auto, Tasks: appui.LocalTaskCenter{Automation: auto}, Events: appui.LocalTaskCenter{Automation: auto},
+		Audit: appui.LocalAuditSource{Automation: auto}, Approvals: appui.LocalApprovals{},
+		Memory: memoryFake{}, Rankings: rankFake{}, Notifications: notificationFake{}, Documents: docs, Sitemap: sitemapFake{},
+		Cache: fakes{}, Preferences: appui.LivePreferences{},
 	}
 }

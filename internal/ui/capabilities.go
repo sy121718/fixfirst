@@ -40,60 +40,70 @@ func renderCapabilities(c *ui.Context, s *Shell) {
 		counts["cliHelpEntries"], counts["reports"], counts["mcpTools"],
 		counts["skillPackages"], counts["researchActions"], counts["submitActions"]).
 		FontSize(12).TextColor(t.TextMuted)
-	ui.Text(c, "目录来自冻结契约；已接入专用页面或任务入口的能力可直接使用。其余 CLI 能力可在下方命令台运行。").
+	ui.Text(c, "目录来自冻结契约；已接入专用页面或任务入口的能力可直接使用。其余 CLI 能力可在命令台运行。").
 		FontSize(11).TextColor(t.TextMuted)
 
-	renderCommandConsole(c, s, t)
-
-	ui.Row(c).AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
-		ui.TextInput(c, &s.capabilityQuery).Placeholder("搜索操作、命令…").Label("搜索能力").Width(300)
+	output, running := s.commandSnapshot()
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
+		ui.Text(c, "搜索能力").FontSize(12).TextColor(t.TextMuted)
+		ui.TextInput(c, &s.capabilityQuery).Placeholder("搜索操作、命令…").Label("搜索能力").Width(200)
+		ui.Text(c, "能力类型").FontSize(12).TextColor(t.TextMuted)
 		labels := make([]string, 0, len(capabilitySurfaces))
 		for _, item := range capabilitySurfaces {
 			labels = append(labels, item.Label)
 		}
 		selected := labels[s.capabilitySurface]
-		if ui.Select(c, &selected, labels).Width(120).Label("能力类型").Changed() {
+		if ui.Select(c, &selected, labels).Width(140).Label("筛选能力类型").Changed() {
 			for i, item := range capabilitySurfaces {
 				if item.Label == selected {
 					s.capabilitySurface = i
+					break
 				}
 			}
 		}
+		ui.Spacer(c)
+		if running {
+			tintedBadge(c, "命令运行中", t.Accent)
+		}
+		if ui.Button(c, "打开命令台").Clicked() {
+			s.commandDraft = s.commandInput
+			s.openAction(commandConsoleAction)
+		}
 	})
 	renderCapabilityTable(c, s, t, registry)
+	renderCommandConsole(c, s, t, output, running)
 }
 
-// renderCommandConsole 绘制兼容 CLI 的异步命令台。
-func renderCommandConsole(c *ui.Context, s *Shell, t *ui.Theme) {
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "兼容命令台", "与 CLI 参数完全一致，异步执行")
-		output, running := s.commandSnapshot()
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.TextInput(c, &s.commandInput).Placeholder("例如：status --json 或 reports list --json").
-				Label("CLI 命令").Grow(1)
-			run := ui.PrimaryButton(c, "运行命令").Disabled(running)
-			if run.Clicked() {
-				s.runCommand(c)
-			}
-			if running {
-				tintedBadge(c, "运行中", t.Accent)
-			}
+const commandConsoleAction = "capabilities-command-console"
+
+// renderCommandConsole 只关闭抽屉，不取消执行；重新打开时读取已有输出。
+func renderCommandConsole(c *ui.Context, s *Shell, t *ui.Theme, output string, running bool) {
+	s.renderAction(c, actionSpec{ID: commandConsoleAction, Title: "兼容命令台", Drawer: true,
+		Dirty: s.commandDraft != s.commandInput, CloseLabel: "关闭"}, func() {
+		ui.Text(c, "与 CLI 参数完全一致；写操作仍遵循 CLI 的确认与审批规则。").TextColor(t.TextMuted)
+		formField(c, t, "CLI 命令", func() {
+			ui.TextInput(c, &s.commandDraft).FillWidth().Disabled(running).
+				Placeholder("例如：status --json 或 reports list --json").Label("CLI 命令")
 		})
-		if output != "" {
-			ui.Column(c).FillWidth().Gap(4).Padding(10, 12).Radius(8).
-				Background(subtleColor(t)).Children(func() {
-				ui.Text(c, output).FontSize(11).TextColor(t.TextMuted)
-			})
-		} else if !running {
-			ui.Text(c, "命令输出会显示在这里；写操作仍遵循 CLI 的确认与审批规则。").
-				FontSize(11).TextColor(t.TextMuted)
+		sectionHeading(c, t, "运行输出", "")
+		switch {
+		case running:
+			ui.Text(c, "命令运行中；关闭抽屉不会取消执行，可稍后回来查看输出。").TextColor(t.TextMuted)
+		case output != "":
+			ui.Text(c, output).FontSize(12)
+		default:
+			ui.Text(c, "执行后会在这里显示退出码与输出。").TextColor(t.TextMuted)
+		}
+	}, func() {
+		if ui.PrimaryButton(c, "运行命令").Disabled(running || strings.TrimSpace(s.commandDraft) == "").Clicked() {
+			s.runCommand(c)
 		}
 	})
 }
 
 // runCommand 在后台调用现有 CLI 引擎，不复制任何命令逻辑。
 func (s *Shell) runCommand(c *ui.Context) {
-	input := strings.TrimSpace(s.commandInput)
+	input := strings.TrimSpace(s.commandDraft)
 	if input == "" {
 		return
 	}
@@ -107,11 +117,15 @@ func (s *Shell) runCommand(c *ui.Context) {
 	s.commandRunning = true
 	s.commandOutput = ""
 	s.commandMu.Unlock()
-
+	s.commandInput = s.commandDraft
+	run := s.commandRunner
+	if run == nil {
+		run = cli.Run
+	}
 	go func() {
 		var stdout, stderr bytes.Buffer
 		args := splitCommandArgs(input)
-		code := cli.Run(args, &stdout, &stderr)
+		code := run(args, &stdout, &stderr)
 		output := stdout.String()
 		if stderr.Len() > 0 {
 			if output != "" {

@@ -399,8 +399,9 @@ func (s *Store) Ingest(ctx context.Context, siteKey string, input DocumentInput)
 
 	var id, versionID, currentHash string
 	var versionNo int
+	// 只有非空来源标识同一文档；多篇手写文档都可以没有来源。
 	err = s.db.QueryRowContext(ctx, `SELECT id, current_version_id, version_no, sha256 FROM knowledge_documents
-		WHERE site_key=? AND kb_id=? AND source=? AND deleted_at=0`, siteKey, kbID, input.Source).Scan(&id, &versionID, &versionNo, &currentHash)
+		WHERE site_key=? AND kb_id=? AND source<>'' AND source=? AND deleted_at=0`, siteKey, kbID, input.Source).Scan(&id, &versionID, &versionNo, &currentHash)
 	switch {
 	case err == sql.ErrNoRows:
 		chunks, prepErr := s.prepareChunks(ctx, input.Content)

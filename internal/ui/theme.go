@@ -72,59 +72,49 @@ func init() {
 
 // registerThemePacks 构建内置主题；只提供 curated 主题，不开放任意颜色输入。
 func registerThemePacks() {
-	lightInk := Palette{
-		Canvas: ui.Hex("#F6F3EE"), Card: ui.Hex("#FFFDFA"), Sidebar: ui.Hex("#EEEAE2"),
-		SidebarDeep: ui.Hex("#E9E4DA"), Subtle: ui.Hex("#F2EEE7"), Hairline: ui.Hex("#E1DBD0"),
-		Shadow: ui.RGBA(36, 28, 18, 0.07), Text: ui.Hex("#1D1B18"), Muted: ui.Hex("#746D62"),
-		Accent: ui.Hex("#8A6A2F"), AccentText: ui.Hex("#FFFDF8"), Secondary: ui.Hex("#6F7F6A"),
-		Success: ui.Hex("#3F7A5C"), Warning: ui.Hex("#B07622"), Danger: ui.Hex("#AA473C"),
-		Control: ui.Hex("#E9E3D8"), ControlHover: ui.Hex("#DFD8CA"), ControlPressed: ui.Hex("#D3CAB9"),
-		Border: ui.Hex("#D9D1C3"),
+	// 三套浅色共用纸白背景和中性控件，主题色留给主动作、选中态与图表。
+	lightGraphite := Palette{
+		Canvas: ui.Hex("#FAFBFC"), Card: ui.Hex("#FFFFFF"), Sidebar: ui.Hex("#EFF1F3"),
+		SidebarDeep: ui.Hex("#E5E8EB"), Subtle: ui.Hex("#F3F4F5"), Hairline: ui.Hex("#CFD5DA"),
+		Text: ui.Hex("#23272C"), Muted: ui.Hex("#59636D"),
+		Accent: ui.Hex("#333B46"), AccentText: ui.Hex("#FFFFFF"), Secondary: ui.Hex("#455E82"),
+		Success: ui.Hex("#1B5942"), Warning: ui.Hex("#764B12"), Danger: ui.Hex("#883638"),
+		Control: ui.Hex("#F4F5F6"), ControlHover: ui.Hex("#EAEDF0"), ControlPressed: ui.Hex("#E0E4E8"),
+		Border: ui.Hex("#757E87"),
 	}
-	darkInk := Palette{
-		Dark: true, Canvas: ui.Hex("#161513"), Card: ui.Hex("#201E1B"), Sidebar: ui.Hex("#1A1815"),
-		SidebarDeep: ui.Hex("#171512"), Subtle: ui.Hex("#26231F"), Hairline: ui.Hex("#332F29"),
-		Shadow: ui.RGBA(0, 0, 0, 0.5), Text: ui.Hex("#F0EBE2"), Muted: ui.Hex("#A39B8D"),
-		Accent: ui.Hex("#D2AE6A"), AccentText: ui.Hex("#1B1710"), Secondary: ui.Hex("#9AA88F"),
-		Success: ui.Hex("#71B08F"), Warning: ui.Hex("#D7A157"), Danger: ui.Hex("#DE8074"),
-		Control: ui.Hex("#2A2722"), ControlHover: ui.Hex("#35312B"), ControlPressed: ui.Hex("#403B33"),
-		Border: ui.Hex("#3A352D"),
+	lightFir := lightGraphite
+	lightFir.Accent, lightFir.Secondary = ui.Hex("#17604E"), ui.Hex("#585279")
+	lightFir.Sidebar, lightFir.SidebarDeep = ui.Hex("#F2F4F1"), ui.Hex("#E9ECE9")
+	lightUltramarine := lightGraphite
+	lightUltramarine.Accent, lightUltramarine.Secondary = ui.Hex("#254C8A"), ui.Hex("#695778")
+	lightUltramarine.Sidebar, lightUltramarine.SidebarDeep = ui.Hex("#EEF1F5"), ui.Hex("#E6EAF0")
+
+	darkGraphite := Palette{
+		Dark: true, Canvas: ui.Hex("#181A1E"), Card: ui.Hex("#202328"), Sidebar: ui.Hex("#17191C"),
+		SidebarDeep: ui.Hex("#131519"), Subtle: ui.Hex("#282C31"), Hairline: ui.Hex("#394048"),
+		Text: ui.Hex("#F3F5F7"), Muted: ui.Hex("#B6C0CA"),
+		Accent: ui.Hex("#CFD7E1"), AccentText: ui.Hex("#171B21"), Secondary: ui.Hex("#AFCAEA"),
+		Success: ui.Hex("#99D8B3"), Warning: ui.Hex("#F0C789"), Danger: ui.Hex("#F2AAA6"),
+		Control: ui.Hex("#24272C"), ControlHover: ui.Hex("#2B2F34"), ControlPressed: ui.Hex("#343940"),
+		Border: ui.Hex("#929EAA"),
 	}
-	lightCeladon := Palette{
-		Canvas: ui.Hex("#F2F6F3"), Card: ui.Hex("#FCFFFD"), Sidebar: ui.Hex("#E7EFEA"),
-		SidebarDeep: ui.Hex("#E0EAE4"), Subtle: ui.Hex("#EDF3EF"), Hairline: ui.Hex("#D9E5DE"),
-		Shadow: ui.RGBA(20, 50, 36, 0.07), Text: ui.Hex("#16241D"), Muted: ui.Hex("#63736B"),
-		Accent: ui.Hex("#2F7D6A"), AccentText: ui.Hex("#F7FFFC"), Secondary: ui.Hex("#6B8F7E"),
-		Success: ui.Hex("#3D8A62"), Warning: ui.Hex("#AC7A2B"), Danger: ui.Hex("#AE4A40"),
-		Control: ui.Hex("#E2EAE5"), ControlHover: ui.Hex("#D5E1DA"), ControlPressed: ui.Hex("#C7D6CE"),
-		Border: ui.Hex("#D2DFD8"),
+	darkFir := Palette{
+		Dark: true, Canvas: ui.Hex("#171C19"), Card: ui.Hex("#1E2420"), Sidebar: ui.Hex("#181D1A"),
+		SidebarDeep: ui.Hex("#131814"), Subtle: ui.Hex("#262D29"), Hairline: ui.Hex("#38423C"),
+		Text: ui.Hex("#F2F6F3"), Muted: ui.Hex("#B5C2BA"),
+		Accent: ui.Hex("#8ED4B8"), AccentText: ui.Hex("#10251D"), Secondary: ui.Hex("#C5B8E6"),
+		Success: ui.Hex("#A5D7AE"), Warning: ui.Hex("#EAC58C"), Danger: ui.Hex("#EEADA3"),
+		Control: ui.Hex("#212723"), ControlHover: ui.Hex("#2A312D"), ControlPressed: ui.Hex("#333A36"),
+		Border: ui.Hex("#909F97"),
 	}
-	darkCeladon := Palette{
-		Dark: true, Canvas: ui.Hex("#101715"), Card: ui.Hex("#18221E"), Sidebar: ui.Hex("#131C18"),
-		SidebarDeep: ui.Hex("#101815"), Subtle: ui.Hex("#1E2A24"), Hairline: ui.Hex("#293832"),
-		Shadow: ui.RGBA(0, 0, 0, 0.5), Text: ui.Hex("#E6F0EA"), Muted: ui.Hex("#94A69C"),
-		Accent: ui.Hex("#78C6AE"), AccentText: ui.Hex("#0E1B16"), Secondary: ui.Hex("#9AC0AE"),
-		Success: ui.Hex("#73BE8F"), Warning: ui.Hex("#D4A55E"), Danger: ui.Hex("#DF8176"),
-		Control: ui.Hex("#22302A"), ControlHover: ui.Hex("#2B3B34"), ControlPressed: ui.Hex("#34463E"),
-		Border: ui.Hex("#2C3A33"),
-	}
-	lightSea := Palette{
-		Canvas: ui.Hex("#F2F4F7"), Card: ui.Hex("#FFFFFF"), Sidebar: ui.Hex("#E7EBF1"),
-		SidebarDeep: ui.Hex("#E0E5ED"), Subtle: ui.Hex("#EEF1F6"), Hairline: ui.Hex("#DBE1EA"),
-		Shadow: ui.RGBA(20, 30, 60, 0.08), Text: ui.Hex("#171C26"), Muted: ui.Hex("#667085"),
-		Accent: ui.Hex("#3B5BDB"), AccentText: ui.Hex("#FFFFFF"), Secondary: ui.Hex("#7A6AD1"),
-		Success: ui.Hex("#2F8A67"), Warning: ui.Hex("#B7791F"), Danger: ui.Hex("#B5443C"),
-		Control: ui.Hex("#E5E8EF"), ControlHover: ui.Hex("#DADEE8"), ControlPressed: ui.Hex("#CCD3E0"),
-		Border: ui.Hex("#D6DDE8"),
-	}
-	darkSea := Palette{
-		Dark: true, Canvas: ui.Hex("#0F1219"), Card: ui.Hex("#171C25"), Sidebar: ui.Hex("#12161E"),
-		SidebarDeep: ui.Hex("#0F131A"), Subtle: ui.Hex("#1D2430"), Hairline: ui.Hex("#29313F"),
-		Shadow: ui.RGBA(0, 0, 0, 0.5), Text: ui.Hex("#E9EDF5"), Muted: ui.Hex("#98A2B3"),
-		Accent: ui.Hex("#8FA4FF"), AccentText: ui.Hex("#10162A"), Secondary: ui.Hex("#B1A7FF"),
-		Success: ui.Hex("#6DBB98"), Warning: ui.Hex("#D9A95F"), Danger: ui.Hex("#E5867A"),
-		Control: ui.Hex("#202733"), ControlHover: ui.Hex("#2A3241"), ControlPressed: ui.Hex("#343D4E"),
-		Border: ui.Hex("#2B3341"),
+	darkUltramarine := Palette{
+		Dark: true, Canvas: ui.Hex("#171B22"), Card: ui.Hex("#1D222A"), Sidebar: ui.Hex("#161A20"),
+		SidebarDeep: ui.Hex("#12161C"), Subtle: ui.Hex("#272C35"), Hairline: ui.Hex("#3A424F"),
+		Text: ui.Hex("#F2F5FA"), Muted: ui.Hex("#B6C1D0"),
+		Accent: ui.Hex("#A7C8FB"), AccentText: ui.Hex("#132135"), Secondary: ui.Hex("#D5B8DF"),
+		Success: ui.Hex("#98D6B8"), Warning: ui.Hex("#F0C889"), Danger: ui.Hex("#F4AEAC"),
+		Control: ui.Hex("#222731"), ControlHover: ui.Hex("#2B303A"), ControlPressed: ui.Hex("#343B46"),
+		Border: ui.Hex("#939FAF"),
 	}
 	lightPaper := Palette{
 		Canvas: ui.Hex("#FAF7F1"), Card: ui.Hex("#FFFDF9"), Sidebar: ui.Hex("#F1ECE2"),
@@ -148,14 +138,14 @@ func registerThemePacks() {
 		ID, Name, Description string
 		Light, Dark           Palette
 	}{
-		{"ink-gold", "墨金", "暖纸、墨色与哑光金，克制而贵气。", lightInk, darkInk},
-		{"celadon", "青瓷", "青灰与玉色，安静、干净、耐看。", lightCeladon, darkCeladon},
-		{"deep-sea", "深海", "深蓝与靛青，偏工具与数据感。", lightSea, darkSea},
+		{"ink-gold", "石墨", "银灰分区与石墨强调，便于扫读密集表格。", lightGraphite, darkGraphite},
+		{"celadon", "冷杉", "瓷白纸面与森林绿，适合长时间阅读文档。", lightFir, darkFir},
+		{"deep-sea", "群青", "冷灰底色与群青线条，让图表与趋势更清晰。", lightUltramarine, darkUltramarine},
 		{"vermilion", "朱砂", "宣纸底色与朱砂强调，东方但不复古。", lightPaper, darkPaper},
 	}
 	for _, item := range packs {
-		light := buildPackTheme(item.Light)
-		dark := buildPackTheme(item.Dark)
+		light := buildPackTheme(item.ID, item.Light)
+		dark := buildPackTheme(item.ID, item.Dark)
 		pack := ThemePack{
 			ID: item.ID, Name: item.Name, Description: item.Description,
 			Light: light, Dark: dark, LightColor: item.Light, DarkColor: item.Dark,
@@ -169,7 +159,7 @@ func registerThemePacks() {
 }
 
 // buildPackTheme 把调色板套到系统主题的控件语义上。
-func buildPackTheme(p Palette) *ui.Theme {
+func buildPackTheme(id string, p Palette) *ui.Theme {
 	var t *ui.Theme
 	if p.Dark {
 		t = ui.DarkTheme()
@@ -197,6 +187,15 @@ func buildPackTheme(p Palette) *ui.Theme {
 	t.ScrollbarWidth = 8
 	t.FocusRingWidth = 3
 	t.FocusRingOffset = 2
+	if id != "vermilion" {
+		t.Radius, t.FontSize = 6, 15
+		t.Focus, t.Scrollbar = p.Accent, p.Border
+		// 输入选区既要与中性输入底区分，也不能遮掉选区里的正文。
+		t.Selection = ui.Hex("#898E94")
+		if p.Dark {
+			t.Selection = ui.Hex("#69717A")
+		}
+	}
 	return t
 }
 
@@ -288,9 +287,16 @@ func cardShadow(t *ui.Theme) ui.Color { return PaletteFor(t).Shadow }
 
 // tintedBadge 是状态胶囊：淡色底、同色文字。
 func tintedBadge(c *ui.Context, text string, color ui.Color) ui.Element {
+	t := c.Theme()
+	fill, size := color.Alpha(0.13), float32(11)
+	legacy := themePackByID["vermilion"]
+	if p, ok := paletteByTheme[t]; ok && t != legacy.Light && t != legacy.Dark {
+		// 先在内容底上调色；标签落在选中行时，不让两层染色削弱文字对比。
+		fill, size = fill.Over(p.Card), t.FontSize-2
+	}
 	return ui.Row(c).Padding(2, 8).Radius(999).Shrink(0).
-		Background(color.Alpha(0.13)).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, text).FontSize(11).FontWeight(600).TextColor(color)
+		Background(fill).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, text).FontSize(size).FontWeight(600).TextColor(color)
 	})
 }
 

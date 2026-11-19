@@ -2,9 +2,9 @@ package ui
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,98 +33,95 @@ type SitemapSource interface {
 	Discover(ctx context.Context, startURL, sitemapURL string, limit int) (SitemapDiscovery, error)
 }
 
-// auditViewState 是分析中心体检卡片的只读状态。
-type auditViewState struct {
-	Busy        bool
-	BusyNote    string
-	URLs        []string
-	SitemapNote string
+const (
+	fullAuditAction = "report-site-audit"
+	urlAuditAction  = "report-check-url"
+)
+
+// auditForms 只在 UI 线程更换表单与读取任务；报告快照由 reportMu 保护。
+type auditForms struct {
+	auditDraft   *auditDraft
+	sitemapRead  *auditRead
+	indexRead    *auditRead
+	lastReport   auditReportRequest
+	reportInList bool
 }
 
-// renderSiteAuditTools 绘制分析中心的站点体检与 URL 检索入口。
-func renderSiteAuditTools(c *ui.Context, s *Shell, t *ui.Theme) {
+// auditDraft 绑定打开时的站点；重新打开，即使是同站同种操作，也是新草稿。
+type auditDraft struct {
+	id                      string
+	site                    Site
+	target, limit           string
+	cleanTarget, cleanLimit string
+	err                     string
+	showDiscoveryErrors     bool
+}
+
+// auditRead 的结果仅对发起读取的草稿及 URL 可见；关闭 done 后才可读结果。
+type auditRead struct {
+	owner      *auditDraft
+	target     string
+	done       chan struct{}
+	discovery  SitemapDiscovery
+	inspection dashboard.URLInspection
+	err        error
+}
+
+func (r *auditRead) busy() bool {
+	if r == nil {
+		return false
+	}
+	select {
+	case <-r.done:
+		return false
+	default:
+		return true
+	}
+}
+
+func sameAuditSite(site Site, current *Site) bool {
+	return current != nil && site.Key == current.Key && site.Domain == current.Domain &&
+		site.ID == current.ID && site.WorkspaceID == current.WorkspaceID
+}
+
+// resetAuditForms 解除界面绑定；离页再回来仍能看见同站请求在忙，但不会收取旧草稿的回包。
+func (s *Shell) resetAuditForms() {
+	if f := s.auditDraft; f != nil && s.actionOpen(f.id) {
+		s.closeAction()
+	}
+	s.auditDraft = nil
+	if !s.sitemapRead.busy() || !sameAuditSite(s.sitemapRead.owner.site, s.currentSite) {
+		s.sitemapRead = nil
+	}
+	if !s.indexRead.busy() || !sameAuditSite(s.indexRead.owner.site, s.currentSite) {
+		s.indexRead = nil
+	}
+	s.reportMu.Lock()
+	s.reportInList = s.reportID != ""
+	s.reportMu.Unlock()
+}
+
+func (s *Shell) openAudit(id string) {
 	if s.currentSite == nil {
 		return
 	}
-	s.prepareAuditDefaults()
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "全站体检", "从 sitemap 发现全部页面，逐页检查标题、描述、canonical、H1、noindex 等")
-		ui.Text(c, "URL 清单只从 sitemap 读取；页面体检是抓取证据，不等于 Google 索引状态。").
-			FontSize(11).TextColor(t.TextMuted)
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-			ui.TextInput(c, &s.auditSitemapURL).Placeholder("https://example.com/sitemap_index.xml").
-				Label("Sitemap URL").Grow(1)
-			ui.TextInput(c, &s.auditMaxPages).Placeholder("2000").Label("最多页面（上限 10000）").Width(160)
-		})
-		state := s.auditView()
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-			if ui.Button(c, "发现页面").Disabled(state.Busy).Clicked() {
-				s.startSitemapDiscovery(c)
-			}
-			if ui.PrimaryButton(c, "全站体检").Disabled(state.Busy).Clicked() {
-				s.startFullSiteAudit(c)
-			}
-			if state.Busy {
-				ui.Text(c, state.BusyNote).FontSize(11).TextColor(t.TextMuted)
-			}
-		})
-		if state.SitemapNote != "" {
-			ui.Text(c, state.SitemapNote).FontSize(11).TextColor(t.TextMuted)
-		}
-		if len(state.URLs) > 0 {
-			metaRow(c, t, "已发现", fmt.Sprintf("%d 个页面 URL", len(state.URLs)), ui.Color{})
-			metaRow(c, t, "示例", strings.Join(sampleStrings(state.URLs, 3), " · "), t.TextMuted)
-		}
-	})
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "URL 检索体检", "单页抓取体检与 Search Console 索引状态")
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-			ui.TextInput(c, &s.inspectURL).Placeholder("https://example.com/page").
-				Label("页面 URL").Grow(1)
-			if ui.Button(c, "页面体检").Clicked() {
-				target := strings.TrimSpace(s.inspectURL)
-				if !validHTTPURL(target) {
-					s.setInspectError("请输入 http(s) 开头的页面 URL")
-				} else {
-					params, _ := json.Marshal(map[string]any{"url": target})
-					if !s.startReportWithParams(c, "audit-page", "单页体检", params, 2*time.Minute) {
-						s.setInspectError("已有报告正在执行，请先返回报告列表")
-					}
-				}
-			}
-			if ui.PrimaryButton(c, "Google 索引状态").Clicked() {
-				s.startURLInspection(c)
-			}
-		})
-		s.renderInspection(c, t)
-	})
-}
-
-// prepareAuditDefaults 在切换站点时重置体检输入。
-func (s *Shell) prepareAuditDefaults() {
-	if s.currentSite == nil {
-		return
+	site := *s.currentSite
+	f := &auditDraft{id: id, site: site, target: siteBaseURL(&site) + "/"}
+	if id == fullAuditAction {
+		f.target += "sitemap_index.xml"
+		f.limit = "2000"
 	}
-	if s.auditSiteKey == s.currentSite.Key {
-		return
-	}
-	s.auditSiteKey = s.currentSite.Key
-	s.auditSitemapURL = siteBaseURL(s.currentSite) + "/sitemap_index.xml"
-	s.auditMaxPages = "2000"
-	s.auditMu.Lock()
-	s.auditSitemapURLs = nil
-	s.auditSitemapNote = ""
-	s.auditToken++
-	s.inspectLoading = false
-	s.inspectResult = nil
-	s.inspectErr = ""
-	s.auditMu.Unlock()
-	s.inspectURL = siteBaseURL(s.currentSite) + "/"
+	f.cleanTarget, f.cleanLimit = f.target, f.limit
+	s.auditDraft = f
+	s.openAction(id)
 }
 
 // siteBaseURL 把 GSC 属性转换为可请求的站点根 URL。
 func siteBaseURL(site *Site) string {
 	value := strings.TrimSpace(site.Domain)
+	if value == "" {
+		value = site.Key
+	}
 	if strings.HasPrefix(value, "sc-domain:") {
 		return "https://" + strings.TrimPrefix(value, "sc-domain:")
 	}
@@ -138,176 +135,68 @@ func siteBaseURL(site *Site) string {
 // validHTTPURL 校验用户输入是无凭据的 http(s) URL。
 func validHTTPURL(value string) bool {
 	parsed, err := url.Parse(strings.TrimSpace(value))
-	if err != nil || parsed.Host == "" || parsed.User != nil {
+	if err != nil || parsed.Hostname() == "" || parsed.User != nil {
 		return false
 	}
 	return parsed.Scheme == "http" || parsed.Scheme == "https"
 }
 
-// auditSnapshot 返回体检任务状态。
-func (s *Shell) auditSnapshot() (bool, string) {
-	s.auditMu.Lock()
-	defer s.auditMu.Unlock()
-	return s.auditBusy, s.auditBusyNote
+func (f *auditDraft) effectiveURL() string {
+	target := strings.TrimSpace(f.target)
+	if f.id == fullAuditAction && target == "" {
+		return siteBaseURL(&f.site) + "/sitemap_index.xml"
+	}
+	return target
 }
 
-// auditView 返回体检卡片使用的只读副本。
-func (s *Shell) auditView() auditViewState {
-	s.auditMu.Lock()
-	defer s.auditMu.Unlock()
-	return auditViewState{
-		Busy: s.auditBusy, BusyNote: s.auditBusyNote,
-		URLs: append([]string(nil), s.auditSitemapURLs...), SitemapNote: s.auditSitemapNote,
+func (f *auditDraft) validateURL() bool {
+	f.err = ""
+	if !validHTTPURL(f.effectiveURL()) {
+		f.err = "请输入不含凭据的 http(s) URL"
 	}
+	return f.err == ""
 }
 
-// setAuditBusy 设置体检任务状态。
-func (s *Shell) setAuditBusy(busy bool, note string) {
-	s.auditMu.Lock()
-	s.auditBusy = busy
-	s.auditBusyNote = note
-	s.auditMu.Unlock()
-}
-
-// startSitemapDiscovery 在后台读取 sitemap 页面清单。
-func (s *Shell) startSitemapDiscovery(c *ui.Context) {
-	if s.currentSite == nil || s.dep.Sitemap == nil {
-		s.setAuditBusy(false, "sitemap 数据源未接入")
+// startAuditRead 在用户明确提交后才发现页面或查询 Google，不自动重试。
+func (s *Shell) startAuditRead(c *ui.Context, f *auditDraft) {
+	if !sameAuditSite(f.site, s.currentSite) || !s.actionOpen(f.id) || !f.validateURL() {
 		return
 	}
-	site := *s.currentSite
-	sitemapURL := strings.TrimSpace(s.auditSitemapURL)
-	if sitemapURL == "" {
-		sitemapURL = siteBaseURL(&site) + "/sitemap_index.xml"
-	}
-	s.auditMu.Lock()
-	if s.auditBusy {
-		s.auditMu.Unlock()
-		return
-	}
-	s.auditToken++
-	token := s.auditToken
-	s.auditBusy = true
-	s.auditBusyNote = "正在读取 sitemap…"
-	s.auditSitemapNote = ""
-	s.auditMu.Unlock()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		defer cancel()
-		result, err := s.discoverSitemap(ctx, site, sitemapURL)
-		s.auditMu.Lock()
-		if token == s.auditToken {
-			s.auditBusy = false
-			if err != nil {
-				s.auditBusyNote = "Sitemap 读取失败：" + err.Error()
-			} else {
-				s.auditBusyNote = ""
-				s.auditSitemapURLs = result.URLs
-				s.auditSitemapNote = sitemapNote(result)
-			}
-		}
-		s.auditMu.Unlock()
-		c.Invalidate()
-	}()
-}
-
-// startFullSiteAudit 发现 sitemap 全部页面并执行逐页体检。
-func (s *Shell) startFullSiteAudit(c *ui.Context) {
-	if s.currentSite == nil || s.dep.Reports == nil || s.dep.Sitemap == nil {
-		s.setAuditBusy(false, "全站体检依赖未接入")
-		return
-	}
-	site := *s.currentSite
-	sitemapURL := strings.TrimSpace(s.auditSitemapURL)
-	if sitemapURL == "" {
-		sitemapURL = siteBaseURL(&site) + "/sitemap_index.xml"
-	}
-	limit := auditPageLimit(s.auditMaxPages)
-	s.auditMu.Lock()
-	if s.auditBusy {
-		s.auditMu.Unlock()
-		return
-	}
-	urls := append([]string(nil), s.auditSitemapURLs...)
-	s.auditToken++
-	token := s.auditToken
-	s.auditBusy = true
-	s.auditBusyNote = "正在准备全站体检…"
-	s.auditMu.Unlock()
-
-	s.reportMu.Lock()
-	if s.reportRunning {
-		s.reportMu.Unlock()
-		s.setAuditBusy(false, "已有报告正在执行")
-		return
-	}
-	s.reportToken++
-	reportToken := s.reportToken
-	s.reportRunning = true
-	s.reportView = nil
-	s.reportErr = ""
-	s.reportID = "audit-urls"
-	s.reportTitle = "全站体检"
-	s.reportMu.Unlock()
-
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-		defer cancel()
-		if len(urls) == 0 {
-			s.setAuditBusy(true, "正在读取 sitemap…")
-			result, err := s.discoverSitemap(ctx, site, sitemapURL)
-			if err != nil {
-				s.failReport(reportToken, "Sitemap 读取失败："+err.Error())
-				s.setAuditBusy(false, "")
-				c.Invalidate()
-				return
-			}
-			urls = result.URLs
-			s.auditMu.Lock()
-			if token == s.auditToken {
-				s.auditSitemapURLs = append([]string(nil), urls...)
-				s.auditSitemapNote = sitemapNote(result)
-			}
-			s.auditMu.Unlock()
-		}
-		if len(urls) == 0 {
-			s.failReport(reportToken, "Sitemap 未发现可体检的页面 URL")
-			s.setAuditBusy(false, "")
-			c.Invalidate()
+	job := &auditRead{owner: f, target: f.effectiveURL(), done: make(chan struct{})}
+	var read func()
+	if f.id == fullAuditAction {
+		if s.dep.Sitemap == nil || s.sitemapRead.busy() {
 			return
 		}
-		omitted := 0
-		if len(urls) > limit {
-			omitted = len(urls) - limit
-			urls = urls[:limit]
+		s.sitemapRead = job
+		read = func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			job.discovery, job.err = s.discoverSitemap(ctx, f.site, job.target)
 		}
-		s.setAuditBusy(true, fmt.Sprintf("正在体检 %d 个页面…", len(urls)))
-		params, err := json.Marshal(map[string]any{
-			"urls": urls, "maxPages": len(urls), "concurrency": 4,
-			"includePages": true, "includeIssues": true,
-		})
-		if err != nil {
-			s.failReport(reportToken, err.Error())
-		} else {
-			_ = s.runReportForSiteWithParams(ctx, site, "audit-urls", params, reportToken)
-			if omitted > 0 {
-				s.auditMu.Lock()
-				if token == s.auditToken {
-					s.auditSitemapNote += fmt.Sprintf("；本次按上限只体检前 %d 页，另有 %d 页未检查", limit, omitted)
-				}
-				s.auditMu.Unlock()
-			}
+	} else {
+		inspector, ok := s.dep.Overview.(urlInspector)
+		if !ok || s.indexRead.busy() {
+			return
 		}
-		s.setAuditBusy(false, "")
+		s.indexRead = job
+		site := dashboard.Site{Key: f.site.Key, Domain: f.site.Domain, Label: f.site.Label}
+		read = func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			job.inspection, job.err = inspector.InspectURL(ctx, site, job.target)
+		}
+	}
+	f.cleanTarget, f.cleanLimit = f.target, f.limit
+	go func() {
+		read()
+		close(job.done)
 		c.Invalidate()
 	}()
 }
 
-// discoverSitemap 调用 sitemap 数据源并限制页面数量。
+// discoverSitemap 调用 sitemap 数据源；发现上限与实际体检的页数上限相互独立。
 func (s *Shell) discoverSitemap(ctx context.Context, site Site, sitemapURL string) (SitemapDiscovery, error) {
-	if s.dep.Sitemap == nil {
-		return SitemapDiscovery{}, fmt.Errorf("sitemap 数据源未接入")
-	}
 	result, err := s.dep.Sitemap.Discover(ctx, siteBaseURL(&site), sitemapURL, 20000)
 	if err != nil {
 		return result, err
@@ -347,11 +236,11 @@ func filterAuditURLs(urls []string) ([]string, int) {
 	return out, excluded
 }
 
-// sitemapNote 生成 sitemap 发现摘要。
+// sitemapNote 生成 sitemap 发现摘要，不把有错误或达到上限的清单称为完整。
 func sitemapNote(result SitemapDiscovery) string {
 	note := fmt.Sprintf("Sitemap 发现 %d 个页面 URL", len(result.URLs))
 	if result.Sitemaps > 0 {
-		note += fmt.Sprintf("（%d 个子图）", result.Sitemaps)
+		note += fmt.Sprintf("（%d 个已读取的站点地图）", result.Sitemaps)
 	}
 	if result.Excluded > 0 {
 		note += fmt.Sprintf("；已排除 %d 个参数/Feed URL", result.Excluded)
@@ -360,25 +249,12 @@ func sitemapNote(result SitemapDiscovery) string {
 		note += "；已达到发现上限，清单不完整"
 	}
 	if len(result.Errors) > 0 {
-		note += "；" + result.Errors[0]
-		if len(result.Errors) > 1 {
-			note += fmt.Sprintf("（另有 %d 条错误）", len(result.Errors)-1)
-		}
+		note += fmt.Sprintf("；发现有 %d 条错误：%s", len(result.Errors), result.Errors[0])
 	}
 	return note
 }
 
-// failReport 写入报告失败状态；迟到的响应不会覆盖新报告。
-func (s *Shell) failReport(token int, message string) {
-	s.reportMu.Lock()
-	if token == s.reportToken {
-		s.reportRunning = false
-		s.reportErr = message
-	}
-	s.reportMu.Unlock()
-}
-
-// auditPageLimit 解析全站体检页数上限。
+// auditPageLimit 给出默认和硬上限。表单提交还需校验输入，避免静默扩大抓取范围。
 func auditPageLimit(value string) int {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -400,105 +276,12 @@ func auditPageLimit(value string) int {
 	return limit
 }
 
-// startURLInspection 在后台读取 GSC URL Inspection。
-func (s *Shell) startURLInspection(c *ui.Context) {
-	if s.currentSite == nil {
-		return
+func (f *auditDraft) checkedLimit() (int, bool) {
+	value := strings.TrimSpace(f.limit)
+	limit := auditPageLimit(value)
+	if value == "" {
+		return limit, true
 	}
-	target := strings.TrimSpace(s.inspectURL)
-	if !validHTTPURL(target) {
-		s.setInspectError("请输入 http(s) 开头的页面 URL")
-		return
-	}
-	inspector, ok := s.dep.Overview.(urlInspector)
-	if !ok {
-		s.setInspectError("GSC URL Inspection 未接入")
-		return
-	}
-	s.auditMu.Lock()
-	if s.inspectLoading {
-		s.auditMu.Unlock()
-		return
-	}
-	s.auditToken++
-	token := s.auditToken
-	s.inspectLoading = true
-	s.inspectErr = ""
-	s.inspectResult = nil
-	s.auditMu.Unlock()
-	site := dashboard.Site{Key: s.currentSite.Key, Domain: s.currentSite.Domain, Label: s.currentSite.Label}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-		defer cancel()
-		result, err := inspector.InspectURL(ctx, site, target)
-		s.auditMu.Lock()
-		if token == s.auditToken {
-			s.inspectLoading = false
-			if err != nil {
-				s.inspectErr = err.Error()
-			} else {
-				s.inspectResult = &result
-			}
-		}
-		s.auditMu.Unlock()
-		c.Invalidate()
-	}()
-}
-
-// setInspectError 线程安全地写入 URL Inspection 错误。
-func (s *Shell) setInspectError(message string) {
-	s.auditMu.Lock()
-	s.inspectLoading = false
-	s.inspectErr = message
-	s.inspectResult = nil
-	s.auditMu.Unlock()
-}
-
-// renderInspection 绘制 URL Inspection 结果。
-func (s *Shell) renderInspection(c *ui.Context, t *ui.Theme) {
-	s.auditMu.Lock()
-	loading, errText, result := s.inspectLoading, s.inspectErr, s.inspectResult
-	s.auditMu.Unlock()
-	if loading {
-		renderStatus(c, t, StatusLoading, "正在读取 Google 索引状态…")
-		return
-	}
-	if errText != "" {
-		renderStatus(c, t, StatusError, "URL 检索失败："+errText)
-	}
-	if result == nil {
-		ui.Text(c, "URL Inspection 是只读状态，不代表请求 Google 收录，也不能替代全站收录率。").
-			FontSize(11).TextColor(t.TextMuted)
-		return
-	}
-	ui.Divider(c)
-	verdictColor := t.Warning
-	if strings.EqualFold(result.Verdict, "PASS") {
-		verdictColor = t.Success
-	} else if strings.EqualFold(result.Verdict, "FAIL") {
-		verdictColor = t.Danger
-	}
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-		tintedBadge(c, "Verdict "+orUnknown(result.Verdict), verdictColor)
-		tintedBadge(c, orUnknown(result.CoverageState), t.TextMuted)
-	})
-	ui.Grid(c).Columns(gridColumns(c, 2)).GapX(24).GapY(8).Children(func() {
-		metaRow(c, t, "robots.txt", orUnknown(result.RobotsTxtState), ui.Color{})
-		metaRow(c, t, "索引许可", orUnknown(result.IndexingState), ui.Color{})
-		metaRow(c, t, "抓取状态", orUnknown(result.PageFetchState), ui.Color{})
-		metaRow(c, t, "最近抓取", orUnknown(result.LastCrawlTime), ui.Color{})
-		metaRow(c, t, "Google canonical", orUnknown(result.GoogleCanonical), ui.Color{})
-		metaRow(c, t, "用户 canonical", orUnknown(result.UserCanonical), ui.Color{})
-	})
-	for _, warning := range result.Warnings {
-		ui.Text(c, "说明："+warning).FontSize(11).TextColor(t.TextMuted)
-	}
-}
-
-// sampleStrings 返回最多 n 个示例值。
-func sampleStrings(values []string, n int) []string {
-	if len(values) < n {
-		n = len(values)
-	}
-	return values[:n]
+	n, err := strconv.Atoi(value)
+	return limit, err == nil && n == limit && n > 0 && n <= 10000
 }

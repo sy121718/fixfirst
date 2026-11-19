@@ -10,7 +10,6 @@ import (
 
 	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/docbase"
-	"mygo-seo/internal/docparse"
 )
 
 // KnowledgeEntry 是资料知识库中的一条可检索记录。
@@ -44,7 +43,7 @@ func renderKnowledgeCenter(c *ui.Context, s *Shell) {
 			s.knowledgeTab = 0
 		}
 		if ui.Segmented(c, &s.knowledgeTab, tabs...).Label("知识库类型").Changed() {
-			// 选择即时写入 s.knowledgeTab。
+			s.leaveKnowledgePage()
 		}
 		switch s.knowledgeTab {
 		case 1:
@@ -137,7 +136,9 @@ func resolveDocumentKB(s *Shell) (docbase.KnowledgeBase, []docbase.KnowledgeBase
 				break
 			}
 		}
-		s.docKB = current.ID
+	}
+	if s.docKB != current.ID {
+		s.resetDocumentScope(current.ID)
 	}
 	return current, bases, nil
 }
@@ -164,7 +165,10 @@ func renderKnowledgeQA(c *ui.Context, s *Shell) {
 			"先在文档资料页导入文档。", nil)
 		return
 	}
-	renderDocKnowledgeBase(c, s, t, bases, current)
+	renderKnowledgeSelector(c, s, bases, current)
+	if s.docKB != current.ID {
+		return
+	}
 
 	cfg, cfgErr := aicfg.Load()
 	canChat := cfgErr == nil && cfg.ChatReady()
@@ -251,14 +255,32 @@ func (s *Shell) docAnswerSnapshot() (*docbase.Answer, string, bool) {
 	return s.docAnswer, s.docAnswerErr, s.docAsking
 }
 
-// clearDocAnswer 清除问答结果，并让仍在执行的回答作废。
-func (s *Shell) clearDocAnswer() {
+// leaveKnowledgePage 丢弃操作草稿及未完成的回报；保留同库的列表搜索位置。
+func (s *Shell) leaveKnowledgePage() {
+	s.invalidateDocumentSearch()
+	s.knowledgeDraft, s.docWrite = knowledgeDraft{}, nil
 	s.docJobMu.Lock()
 	s.docAnswerToken++
-	s.docAnswer = nil
-	s.docAnswerErr = ""
-	s.docAsking = false
+	s.docRebuildToken++
+	s.docAsking, s.docRebuilding = false, false
 	s.docJobMu.Unlock()
+}
+
+// resetDocumentScope 按新库重新开始浏览，迟到的回答或重建结果不属于新库。
+func (s *Shell) resetDocumentScope(kbID string) {
+	s.leaveKnowledgePage()
+	s.docKB, s.docWikiID, s.docQuery, s.docCategory = kbID, "", "", ""
+	s.docQuestion, s.docNotice = "", ""
+	// 同库切页可以返回已完成的回答和引用；换库才清除它们。
+	s.docJobMu.Lock()
+	s.docAnswer, s.docAnswerErr, s.docRebuildNote = nil, "", ""
+	s.docJobMu.Unlock()
+}
+
+// resetKnowledgeSite 在站点实际切换或被移除时调用，包括还没选中文档库的情况。
+func (s *Shell) resetKnowledgeSite() {
+	s.resetDocumentScope("")
+	s.memoryQuery, s.memoryNotice = "", ""
 }
 
 // setDocAnswerError 设置问答错误并清除旧回答。
@@ -282,11 +304,11 @@ func (s *Shell) startDocAsk(c *ui.Context, kbID, question string) {
 	s.docAnswer = nil
 	s.docAnswerErr = ""
 	s.docJobMu.Unlock()
-	siteKey := s.currentSite.Key
+	siteKey, docs := s.currentSite.Key, s.dep.Documents
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		answer, err := s.dep.Documents.Ask(ctx, siteKey, kbID, question, 8)
+		answer, err := docs.Ask(ctx, siteKey, kbID, question, 8)
 		s.docJobMu.Lock()
 		if token == s.docAnswerToken {
 			s.docAsking = false
@@ -320,11 +342,11 @@ func (s *Shell) startDocRebuild(c *ui.Context, kbID string) {
 	s.docRebuilding = true
 	s.docRebuildNote = ""
 	s.docJobMu.Unlock()
-	siteKey := s.currentSite.Key
+	siteKey, docs := s.currentSite.Key, s.dep.Documents
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		result, err := s.dep.Documents.RebuildVectors(ctx, siteKey, kbID)
+		result, err := docs.RebuildVectors(ctx, siteKey, kbID)
 		s.docJobMu.Lock()
 		if token == s.docRebuildToken {
 			s.docRebuilding = false
@@ -362,7 +384,10 @@ func renderKnowledgeWiki(c *ui.Context, s *Shell) {
 			"先在文档资料页导入文档。", nil)
 		return
 	}
-	renderDocKnowledgeBase(c, s, t, bases, current)
+	renderKnowledgeSelector(c, s, bases, current)
+	if s.docKB != current.ID {
+		return
+	}
 	graph, err := s.dep.Documents.Wiki(context.Background(), s.currentSite.Key, current.ID)
 	if err != nil {
 		renderStatus(c, t, StatusError, "关系索引加载失败："+err.Error())
@@ -496,12 +521,6 @@ func renderDocumentCenter(c *ui.Context, s *Shell) {
 			})
 		return
 	}
-	if s.docDir == "" {
-		s.docDir = s.dep.Documents.DefaultDirectory()
-	}
-	if s.docNewCategory == "" {
-		s.docNewCategory = "reference"
-	}
 	currentKB, bases, err := resolveDocumentKB(s)
 	if err != nil {
 		renderStatus(c, t, StatusError, "知识库列表加载失败："+err.Error())
@@ -512,118 +531,75 @@ func renderDocumentCenter(c *ui.Context, s *Shell) {
 			"默认知识库尚未创建。请检查本地 SQLite 数据库权限。", nil)
 		return
 	}
-	renderDocKnowledgeBase(c, s, t, bases, currentKB)
-	renderDocCategories(c, s, t)
-	aiCfg, aiCfgErr := aicfg.Load()
-	semantic := aiCfgErr == nil && aiCfg.EmbeddingReady()
-	searchBadge := "SQLite · 关键词 + 特征向量"
-	searchNote := "文档、版本、分块与引用均保存在本机 SQLite；检索为关键词 + 本地特征向量。"
-	if semantic {
-		searchBadge = "SQLite · " + aiCfg.EmbeddingModel
-		searchNote = "文档、版本、分块与引用均保存在本机 SQLite；检索为关键词 + 模型语义向量 + 本地特征向量" +
-			"，配置 rerank 时再做一次排序。"
+	s.finishDocumentWrite()
+	counts, countErr := s.dep.Documents.CountByCategory(context.Background(), s.currentSite.Key, currentKB.ID)
+	total := 0
+	for _, item := range counts {
+		total += item.Count
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.TextInput(c, &s.docQuery).Placeholder("搜索文档内容…").Label("搜索文档").Grow(1)
-		tintedBadge(c, searchBadge, t.Accent)
-	})
-	ui.Text(c, searchNote).FontSize(11).TextColor(t.TextMuted)
-	ui.Collapsible(c, "导入目录 / 添加文档", &s.docComposerOpen, func() {
-		uiCard(c, t, func() {
-			sectionHeading(c, t, "导入目录", "支持 "+strings.Join(docparse.SupportedExtensions(), " / "))
-			ui.Text(c, "DOCX/PPTX 在本地解析；PDF 需要系统 pdftotext，缺失时逐文件返回 dependency_missing。").
-				FontSize(11).TextColor(t.TextMuted)
-			labels := make([]string, 0, len(docbase.Categories()))
-			for _, category := range docbase.Categories() {
-				labels = append(labels, category.Name)
+	busy := s.writingCurrentKB()
+	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+		renderKnowledgeSelector(c, s, bases, currentKB)
+		ui.Spacer(c)
+		if ui.Button(c, "新建知识库").Disabled(busy).Clicked() {
+			s.openKnowledgeForm(actionNewKB)
+		}
+		if currentKB.Name != docbase.DefaultKnowledgeBaseName {
+			if ui.Button(c, "删除空库").Disabled(busy || countErr != nil || total != 0).
+				Tooltip("只有空的非默认知识库可删除").Clicked() {
+				s.openKnowledgeForm(actionDeleteKB)
 			}
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
-				ui.Text(c, "导入分类").FontSize(12).TextColor(t.TextMuted)
-				selected := docbase.CategoryName(s.docNewCategory)
-				if ui.Select(c, &selected, labels).Width(140).Label("导入分类").Changed() {
-					for _, category := range docbase.Categories() {
-						if category.Name == selected {
-							s.docNewCategory = category.ID
-						}
-					}
-				}
-			})
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.TextInput(c, &s.docDir).Label("知识库目录").Grow(1)
-				if ui.Button(c, "导入目录").Clicked() {
-					ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-					result, err := s.dep.Documents.ImportDirectory(ctx, s.currentSite.Key, s.docKB, s.docDir, s.docNewCategory)
-					cancel()
-					if err != nil {
-						s.docNotice = "导入失败：" + err.Error()
-					} else {
-						s.docNotice = fmt.Sprintf("导入完成：新增 %d，更新 %d，跳过 %d", result.Imported, result.Updated, result.Skipped)
-						if len(result.Errors) > 0 {
-							s.docNotice += "；" + result.Errors[0]
-						}
-					}
-				}
-			})
-			ui.Divider(c)
-			sectionHeading(c, t, "添加文档", "直接保存为知识库文档")
-			ui.TextInput(c, &s.docTitle).Placeholder("文档标题").Label("文档标题")
-			ui.TextInput(c, &s.docSourceURL).Placeholder("来源 URL（可选）").Label("来源 URL")
-			ui.Row(c).AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
-				ui.Text(c, "分类").FontSize(12).TextColor(t.TextMuted)
-				labels := make([]string, 0, len(docbase.Categories()))
-				for _, category := range docbase.Categories() {
-					labels = append(labels, category.Name)
-				}
-				selected := docbase.CategoryName(s.docNewCategory)
-				if ui.Select(c, &selected, labels).Width(140).Label("文档分类").Changed() {
-					for _, category := range docbase.Categories() {
-						if category.Name == selected {
-							s.docNewCategory = category.ID
-						}
-					}
-				}
-				ui.TextInput(c, &s.docTags).Placeholder("标签，用逗号分隔").Label("文档标签").Width(220)
-			})
-			ui.TextArea(c, &s.docBody).Placeholder("粘贴正文、规范或研究资料…").Label("文档内容").Height(100)
-			if ui.PrimaryButton(c, "保存文档").Clicked() {
-				body := strings.TrimSpace(s.docBody)
-				if body == "" {
-					s.docNotice = "文档内容不能为空"
-				} else {
-					title := strings.TrimSpace(s.docTitle)
-					if title == "" {
-						title = "文档 " + time.Now().Format("01-02 15:04")
-					}
-					document, err := s.dep.Documents.Add(context.Background(), s.currentSite.Key, docbase.DocumentInput{
-						KBID: s.docKB, Title: title, SourceURL: strings.TrimSpace(s.docSourceURL), Kind: "doc",
-						Category: s.docNewCategory, Tags: splitTags(s.docTags), Content: body,
-					})
-					if err != nil {
-						s.docNotice = "保存失败：" + err.Error()
-					} else {
-						s.docNotice = fmt.Sprintf("已保存：%s（v%d，%d 个分块）", document.Title, document.VersionNo, document.Chunks)
-						s.docTitle, s.docSourceURL, s.docBody = "", "", ""
-					}
-				}
-			}
-		})
+		}
+		renderDocumentEntries(c, s, "导入目录", "添加文档")
 	})
-	if s.docNotice != "" {
-		ui.Text(c, s.docNotice).FontSize(11).TextColor(t.TextMuted)
+	if s.docKB != currentKB.ID {
+		return
 	}
+	if busy {
+		ui.Text(c, "正在写入当前知识库…").FontSize(13).TextColor(t.TextMuted)
+	} else if s.docNotice != "" {
+		ui.Text(c, s.docNotice).FontSize(13).TextColor(t.TextMuted)
+	}
+	if countErr != nil {
+		renderStatus(c, t, StatusError, "分类计数加载失败："+countErr.Error())
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+		ui.TextInput(c, &s.docQuery).Placeholder("搜索文档内容…").Label("搜索文档").Grow(1).MinWidth(120).
+			Tooltip("从本机 SQLite 检索关键词和特征向量；启用模型向量或重排后也会调用对应模型。结果附版本与分块引用。")
+		renderDocFilter(c, s, counts)
+	})
+	renderDocumentList(c, s)
+	s.renderDocumentActions(c, currentKB, bases[0].ID)
+}
 
-	if strings.TrimSpace(s.docQuery) != "" {
-		hits, err := s.dep.Documents.Search(context.Background(), s.currentSite.Key, s.docKB, s.docQuery, s.docCategory, 20)
-		if err != nil {
-			renderStatus(c, t, StatusError, "检索失败："+err.Error())
+// renderDocumentList 先呈现文档或带引用的检索结果，不把写入字段放进列表。
+func renderDocumentList(c *ui.Context, s *Shell) {
+	t := c.Theme()
+
+	if query := strings.TrimSpace(s.docQuery); query != "" {
+		result, loading := s.documentSearchResult(c, documentSearchKey{site: s.currentSite.Key, kb: s.docKB, category: s.docCategory, query: query})
+		if loading {
+			renderStatus(c, t, StatusLoading, "正在检索当前知识库…")
+			return
+		}
+		if result.err != nil {
+			renderStatus(c, t, StatusError, "检索失败："+result.err.Error())
+			if ui.Button(c, "重试检索").Clicked() {
+				s.invalidateDocumentSearch()
+				c.Invalidate()
+			}
+			return
+		}
+		hits := result.hits
+		if len(hits) == 0 {
+			emptyState(c, t, StatusEmpty, "没有匹配的文档分块", "更换关键词、分类，或清除筛选查看全部文档。", func() {
+				if ui.Button(c, "清除筛选").Clicked() {
+					s.docQuery, s.docCategory = "", ""
+				}
+			})
 			return
 		}
 		sectionHeading(c, t, "检索结果", fmt.Sprintf("%d 条", len(hits)))
-		if len(hits) == 0 {
-			emptyState(c, t, StatusEmpty, "没有匹配的文档分块",
-				"导入文档或更换关键词后再试。", nil)
-			return
-		}
 		ui.Column(c).Gap(8).Children(func() {
 			for _, hit := range hits {
 				renderDocumentHit(c, t, hit)
@@ -632,6 +608,7 @@ func renderDocumentCenter(c *ui.Context, s *Shell) {
 		return
 	}
 
+	s.invalidateDocumentSearch()
 	documents, err := s.dep.Documents.List(context.Background(), s.currentSite.Key, s.docKB, s.docCategory)
 	if err != nil {
 		renderStatus(c, t, StatusError, "文档加载失败："+err.Error())
@@ -641,45 +618,96 @@ func renderDocumentCenter(c *ui.Context, s *Shell) {
 	if s.docCategory != "" {
 		heading = docbase.CategoryName(s.docCategory)
 	}
-	sectionHeading(c, t, heading, fmt.Sprintf("%d 篇", len(documents)))
 	if len(documents) == 0 {
-		emptyState(c, t, StatusEmpty, "文档知识库为空",
-			"把 Markdown/文本文件放进知识库目录并导入，或直接添加文档。", nil)
+		if s.docCategory != "" {
+			emptyState(c, t, StatusEmpty, "该分类下暂无文档", "可以切换分类或查看全部文档。", func() {
+				if ui.Button(c, "清除筛选").Clicked() {
+					s.docCategory = ""
+				}
+			})
+		} else {
+			emptyState(c, t, StatusEmpty, "文档知识库为空", "添加第一篇文档，或从本机目录导入已有资料。", func() {
+				renderDocumentEntries(c, s, "从目录导入", "添加第一篇文档")
+			})
+		}
 		return
 	}
-	ui.Column(c).Gap(8).Children(func() {
+	busy := s.writingCurrentKB()
+	uiCard(c, t, func() {
+		sectionHeading(c, t, heading, fmt.Sprintf("%d 篇", len(documents)))
 		for _, document := range documents {
-			document := document
-			uiCard(c, t, func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, document.Title).FontSize(14).FontWeight(600).SingleLine()
-						ui.Text(c, document.Source).FontSize(10).TextColor(t.TextMuted).SingleLine()
-						if len(document.Tags) > 0 {
-							ui.Text(c, "标签："+strings.Join(document.Tags, " · ")).FontSize(10).TextColor(t.TextMuted)
-						}
-					})
-					tintedBadge(c, docbase.CategoryName(document.Category), t.Accent)
-					tintedBadge(c, fmt.Sprintf("v%d", document.VersionNo), t.TextMuted)
-					ui.Text(c, fmt.Sprintf("%d 个分块", document.Chunks)).
-						FontSize(11).TextColor(t.TextMuted)
-				})
-				ui.Row(c).Gap(8).Children(func() {
-					if document.SourceURL != "" {
-						ui.Text(c, document.SourceURL).FontSize(10).TextColor(t.TextMuted)
+			ui.Divider(c)
+			ui.Row(c.Key(document.ID)).AlignItems(ui.Center).Gap(12).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+					ui.Text(c, document.Title).FontSize(16).FontWeight(600).SingleLine().Tooltip(document.Title)
+					meta := fmt.Sprintf("%s · v%d · %d 个分块", docbase.CategoryName(document.Category), document.VersionNo, document.Chunks)
+					if len(document.Tags) > 0 {
+						meta += " · " + strings.Join(document.Tags, " / ")
 					}
-					ui.Spacer(c)
-					if ui.Button(c, "删除").Padding(2, 8).Radius(6).Clicked() {
-						if err := s.dep.Documents.Delete(context.Background(), document.ID); err != nil {
-							s.docNotice = "删除失败：" + err.Error()
-						} else {
-							s.docNotice = "文档已删除（检索立即不可见）"
+					ui.Text(c, meta).FontSize(12).TextColor(t.TextMuted).MaxLines(2)
+					for _, source := range []string{document.Source, document.SourceURL} {
+						if source != "" {
+							ui.Text(c, source).FontSize(12).TextColor(t.TextMuted).SingleLine().Tooltip(source)
 						}
 					}
 				})
+				if ui.Button(c, "删除").Label("删除文档：" + document.Title).Disabled(busy).Clicked() {
+					s.openKnowledgeForm(actionDeleteDoc)
+					s.docToDelete = document
+				}
 			})
 		}
 	})
+}
+
+type documentSearchKey struct{ site, kb, category, query string }
+
+type documentSearchReply struct {
+	hits []docbase.Hit
+	err  error
+}
+
+type documentSearch struct {
+	key    documentSearchKey
+	cancel context.CancelFunc
+	done   <-chan documentSearchReply
+	reply  documentSearchReply
+}
+
+// invalidateDocumentSearch 取消旧范围的读取并丢弃接收端，服务迟到的回包不会覆盖新结果。
+func (s *Shell) invalidateDocumentSearch() {
+	if s.docSearch != nil {
+		s.docSearch.cancel()
+		s.docSearch = nil
+	}
+}
+
+// documentSearchResult 只缓存当前查询的成功或失败；重绘、编辑草稿都不重新调用模型。
+func (s *Shell) documentSearchResult(c *ui.Context, key documentSearchKey) (documentSearchReply, bool) {
+	search := s.docSearch
+	if search == nil || search.key != key {
+		s.invalidateDocumentSearch()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		done := make(chan documentSearchReply, 1)
+		search = &documentSearch{key: key, cancel: cancel, done: done}
+		s.docSearch = search
+		docs := s.dep.Documents
+		go func() {
+			defer cancel()
+			hits, err := docs.Search(ctx, key.site, key.kb, key.query, key.category, 20)
+			done <- documentSearchReply{hits: hits, err: err}
+			c.Invalidate()
+		}()
+	}
+	if search.done != nil {
+		select {
+		case search.reply = <-search.done:
+			search.done = nil
+		default:
+			return documentSearchReply{}, true
+		}
+	}
+	return search.reply, false
 }
 
 // renderDocumentHit 绘制一条带版本与分块引用的召回结果。
@@ -693,123 +721,60 @@ func renderDocumentHit(c *ui.Context, t *ui.Theme, hit docbase.Hit) {
 			}
 			tintedBadge(c, fmt.Sprintf("v%d · 分块 %d", hit.Citation.VersionNo, hit.Citation.ChunkNo), t.Accent)
 		})
-		ui.Text(c, hit.Snippet).FontSize(12).TextColor(t.TextMuted).MaxLines(5)
-		citation := fmt.Sprintf("引用：%s · 字符 %d-%d", hit.Source, hit.Citation.Start, hit.Citation.End)
-		ui.Text(c, citation).FontSize(10).TextColor(t.TextMuted)
+		ui.Text(c, hit.Snippet).FontSize(15).MaxLines(5)
+		source := hit.Source
+		if source == "" {
+			source = hit.DocumentID
+		}
+		citation := fmt.Sprintf("引用：%s · 字符 %d-%d", source, hit.Citation.Start, hit.Citation.End)
+		ui.Text(c, citation).FontSize(12).TextColor(t.TextMuted)
 		if hit.SourceURL != "" {
-			ui.Text(c, hit.SourceURL).FontSize(10).TextColor(t.TextMuted)
+			ui.Text(c, hit.SourceURL).FontSize(12).TextColor(t.TextMuted)
 		}
 	})
 }
 
-// renderDocKnowledgeBase 绘制知识库容器选择与创建/删除入口。
-func renderDocKnowledgeBase(c *ui.Context, s *Shell, t *ui.Theme, bases []docbase.KnowledgeBase, current docbase.KnowledgeBase) {
-	uiCard(c, t, func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
-			tintedBadge(c, "知识库", t.Accent)
-			labels := make([]string, 0, len(bases))
+// renderKnowledgeSelector 只切换资料范围，问答和 Wiki 不提供写入入口。
+func renderKnowledgeSelector(c *ui.Context, s *Shell, bases []docbase.KnowledgeBase, current docbase.KnowledgeBase) {
+	labels := make([]string, 0, len(bases))
+	for _, base := range bases {
+		labels = append(labels, base.Name)
+	}
+	selected := current.Name
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Text(c, "知识库").FontSize(13)
+		if ui.Select(c, &selected, labels).Width(164).Label("当前知识库").Tooltip(current.Description).Changed() {
 			for _, base := range bases {
-				labels = append(labels, base.Name)
-			}
-			selected := current.Name
-			if ui.Select(c, &selected, labels).Width(200).Label("当前知识库").Changed() {
-				for _, base := range bases {
-					if base.Name == selected {
-						s.docKB = base.ID
-						s.clearDocAnswer()
-						break
-					}
+				if base.Name == selected && base.ID != current.ID {
+					s.resetDocumentScope(base.ID)
+					break
 				}
 			}
-			ui.Spacer(c)
-			if current.Name != docbase.DefaultKnowledgeBaseName {
-				if ui.Button(c, "删除当前知识库").Padding(2, 8).Radius(6).
-					Tooltip("仅空知识库可删除；默认知识库不可删除").Clicked() {
-					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-					err := s.dep.Documents.DeleteKnowledgeBase(ctx, s.currentSite.Key, current.ID)
-					cancel()
-					if err != nil {
-						s.docKBNotice = "删除失败：" + err.Error()
-					} else {
-						s.docKBNotice = "知识库已删除"
-						s.docKB = bases[0].ID
-						s.clearDocAnswer()
-					}
-				}
-			}
-		})
-		if current.Description != "" {
-			ui.Text(c, current.Description).FontSize(11).TextColor(t.TextMuted)
 		}
-		if s.docKBNotice != "" {
-			ui.Text(c, s.docKBNotice).FontSize(11).TextColor(t.TextMuted)
-		}
-	})
-	ui.Collapsible(c, "新建知识库", &s.docKBCreateOpen, func() {
-		uiCard(c, t, func() {
-			sectionHeading(c, t, "新建知识库", "按品牌、产品线或项目拆分资料")
-			ui.TextInput(c, &s.docKBName).Placeholder("例如：品牌规范、2026 产品资料").
-				Label("知识库名称")
-			ui.TextInput(c, &s.docKBDescription).Placeholder("用途说明（可选）").
-				Label("知识库说明")
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.PrimaryButton(c, "创建").Clicked() {
-					name := strings.TrimSpace(s.docKBName)
-					if name == "" {
-						s.docKBNotice = "知识库名称不能为空"
-						return
-					}
-					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-					base, err := s.dep.Documents.CreateKnowledgeBase(ctx, s.currentSite.Key, name, s.docKBDescription)
-					cancel()
-					if err != nil {
-						s.docKBNotice = "创建失败：" + err.Error()
-						return
-					}
-					s.docKB = base.ID
-					s.clearDocAnswer()
-					s.docKBName, s.docKBDescription = "", ""
-					s.docKBCreateOpen = false
-					s.docKBNotice = "已创建知识库：" + base.Name
-				}
-				if ui.Button(c, "取消").Clicked() {
-					s.docKBNotice = ""
-					s.docKBCreateOpen = false
-				}
-			})
-		})
 	})
 }
 
-// renderDocCategories 绘制知识分类筛选与计数。
-func renderDocCategories(c *ui.Context, s *Shell, t *ui.Theme) {
-	counts, err := s.dep.Documents.CountByCategory(context.Background(), s.currentSite.Key, s.docKB)
-	if err != nil {
-		return
-	}
-	total := 0
+// renderDocFilter 只列出有文档的分类；删除最后一篇后仍能清除当前筛选。
+func renderDocFilter(c *ui.Context, s *Shell, counts []docbase.CategoryCount) {
+	labels, ids := []string{"全部分类"}, []string{""}
+	selected := labels[0]
 	for _, item := range counts {
-		total += item.Count
+		if item.Count == 0 && item.Category.ID != s.docCategory {
+			continue
+		}
+		label := fmt.Sprintf("%s (%d)", item.Category.Name, item.Count)
+		labels, ids = append(labels, label), append(ids, item.Category.ID)
+		if item.Category.ID == s.docCategory {
+			selected = label
+		}
 	}
-	ui.ScrollHorizontal(c).FillWidth().Children(func() {
-		ui.Row(c).Gap(6).Children(func() {
-			renderDocCategoryButton(c, s, t, "", "全部", total)
-			for _, item := range counts {
-				renderDocCategoryButton(c, s, t, item.Category.ID, item.Category.Name, item.Count)
+	if ui.Select(c, &selected, labels).Width(144).Label("筛选文档分类").Changed() {
+		for index, label := range labels {
+			if label == selected {
+				s.docCategory = ids[index]
+				break
 			}
-		})
-	})
-}
-
-func renderDocCategoryButton(c *ui.Context, s *Shell, t *ui.Theme, id, label string, count int) {
-	button := ui.Button(c, fmt.Sprintf("%s %d", label, count)).Padding(3, 9).Radius(7)
-	if s.docCategory == id {
-		button.Background(t.Accent.Alpha(0.14)).TextColor(t.Accent)
-	} else {
-		button.Background(ui.Transparent).TextColor(t.TextMuted)
-	}
-	if button.Clicked() {
-		s.docCategory = id
+		}
 	}
 }
 

@@ -13,9 +13,8 @@ import (
 // LiveOverviewRunner 用本机 Google 授权读取首页的 GSC 与 GA4 数据。
 // 服务只在首次使用时创建，以便缓存 GA4 属性与站点绑定。
 type LiveOverviewRunner struct {
-	mu         sync.Mutex
-	service    *dashboard.Service
-	bindingsMu sync.Mutex
+	mu      sync.Mutex
+	service *dashboard.Service
 }
 
 // serviceOrError 延迟初始化数据服务。
@@ -47,41 +46,50 @@ func (r *LiveOverviewRunner) Load(ctx context.Context, site dashboard.Site, days
 	}
 	overview, err := service.Load(ctx, site, days)
 	if err == nil && overview.GA4.PropertyID != "" {
-		r.persistBinding(site.Key, overview.GA4.PropertyID)
+		r.mu.Lock()
+		saveErr := saveGA4Binding(site.Key, overview.GA4.PropertyID, false)
+		r.mu.Unlock()
+		if saveErr != nil {
+			overview.Warnings = append(overview.Warnings, "当前 GA4 关联未能写入本机配置。")
+		}
 	}
 	return overview, err
 }
 
-// BindGA4 把站点的 GA4 属性绑定到当前进程的数据服务并持久化。
-func (r *LiveOverviewRunner) BindGA4(siteKey, property string) {
-	service, err := r.serviceOrError()
-	if err != nil {
-		return
-	}
+// BindGA4 先保存用户选择，再通知已启动的数据服务；解绑不需要联网列出属性。
+func (r *LiveOverviewRunner) BindGA4(siteKey, property string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if property == "" {
-		service.BindGA4(siteKey, dashboard.BindingNone)
-	} else {
-		service.BindGA4(siteKey, property)
+		property = dashboard.BindingNone
 	}
-	r.persistBinding(siteKey, property)
+	if err := saveGA4Binding(siteKey, property, true); err != nil {
+		return err
+	}
+	if r.service != nil {
+		r.service.BindGA4(siteKey, property)
+	}
+	return nil
 }
 
-// persistBinding 以 0600 原子写入 GA4 绑定；空属性表示解绑。
-func (r *LiveOverviewRunner) persistBinding(siteKey, property string) {
-	r.bindingsMu.Lock()
-	defer r.bindingsMu.Unlock()
+// saveGA4Binding 由调用方串行化。迟到的自动匹配不能覆盖已经保存的人工决定。
+func saveGA4Binding(siteKey, property string, manual bool) error {
 	storeCfg, err := localcfg.Open()
 	if err != nil {
-		return
+		return err
 	}
 	bindings := map[string]string{}
-	_ = storeCfg.Load("ga4-bindings.json", &bindings)
-	if property == "" {
-		bindings[siteKey] = dashboard.BindingNone
-	} else {
-		bindings[siteKey] = property
+	if err := storeCfg.Load("ga4-bindings.json", &bindings); err != nil {
+		return err
 	}
-	_ = storeCfg.Save("ga4-bindings.json", bindings)
+	if bindings == nil {
+		return fmt.Errorf("GA4 绑定配置不是对象")
+	}
+	if current := bindings[siteKey]; current == property || (!manual && current != "") {
+		return nil
+	}
+	bindings[siteKey] = property
+	return storeCfg.Save("ga4-bindings.json", bindings)
 }
 
 // ListGA4Properties 返回当前 Google 账号可绑定的 GA4 属性。

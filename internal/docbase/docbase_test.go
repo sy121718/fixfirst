@@ -102,6 +102,27 @@ func TestIngestSearchAndVersions(t *testing.T) {
 	}
 }
 
+// TestIngestWithoutSourceKeepsBothDocuments 验证空来源不是版本匹配键。
+func TestIngestWithoutSourceKeepsBothDocuments(t *testing.T) {
+	store, _ := openStore(t)
+	ctx := context.Background()
+	first, _, err := store.Ingest(ctx, "site-a", DocumentInput{Title: "第一篇", Content: "第一篇的正文"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, updated, err := store.Ingest(ctx, "site-a", DocumentInput{Title: "第二篇", Content: "第二篇的正文"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated || first.ID == second.ID || second.VersionNo != 1 {
+		t.Fatalf("无来源文档应独立保存：first=%s second=%s version=%d updated=%v", first.ID, second.ID, second.VersionNo, updated)
+	}
+	docs, err := store.List(ctx, "site-a", "")
+	if err != nil || len(docs) != 2 {
+		t.Fatalf("应可列出两篇文档：%+v, %v", docs, err)
+	}
+}
+
 func TestImportDirectory(t *testing.T) {
 	store, _ := openStore(t)
 	dir := t.TempDir()

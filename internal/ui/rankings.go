@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -59,75 +60,118 @@ func renderRankings(c *ui.Context, s *Shell) {
 		automationStat(c, t, "未上榜", missing, t.Warning)
 	})
 
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "添加关键词", "每个站点、市场与设备组合只保留一条")
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-			ui.TextInput(c, &s.rankPhrase).Placeholder("输入关键词…").Label("关键词").Grow(1)
-			countryLabels := make([]string, 0, len(rankCountries))
-			for _, item := range rankCountries {
-				countryLabels = append(countryLabels, item.Label)
-			}
-			if s.rankCountry < 0 || s.rankCountry >= len(countryLabels) {
-				s.rankCountry = 0
-			}
-			selected := countryLabels[s.rankCountry]
-			if ui.Select(c, &selected, countryLabels).Width(100).Label("国家/地区").Changed() {
-				for i, item := range rankCountries {
-					if item.Label == selected {
-						s.rankCountry = i
-					}
-				}
-			}
-			if ui.Segmented(c, &s.rankDevice, "移动", "桌面").Label("设备").Changed() {
-				// 直接写入 s.rankDevice。
-			}
-			if ui.PrimaryButton(c, "添加").Clicked() {
-				phrase := s.rankPhrase
-				if phrase == "" {
-					s.setRankNotice("关键词不能为空")
-				} else {
-					country := rankCountries[s.rankCountry].Code
-					device := rankDevices[s.rankDevice].Code
-					created, err := s.dep.Rankings.AddKeyword(*s.currentSite, phrase, country, device)
-					if err != nil {
-						s.setRankNotice("添加失败：" + err.Error())
-					} else if !created {
-						s.setRankNotice("关键词已存在")
-					} else {
-						s.setRankNotice("关键词已添加")
-						s.rankPhrase = ""
-					}
-				}
-			}
-		})
-	})
-	rankOutput, rankRunning := s.rankSnapshot()
-	uiCard(c, t, func() {
-		sectionHeading(c, t, "SERP 排名检查", "DataForSEO 自然搜索；按调用计费")
-		ui.Text(c, "一次检查最多 5 个关键词一批，按实际 SERP 调用计费（约 $0.02/关键词）。这不是 GSC 平均位置。").
-			FontSize(11).TextColor(t.TextMuted)
-		ui.Row(c).AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
-			ui.Checkbox(c, &s.rankConfirmCost, "我确认本次检查会产生 DataForSEO 费用")
-			ui.Spacer(c)
-			check := ui.PrimaryButton(c, "检查全部排名").
-				Disabled(rankRunning || len(keywords) == 0 || !s.rankConfirmCost)
-			if check.Clicked() {
-				s.startRankCheck(c)
-			}
-			if rankRunning {
-				tintedBadge(c, "检查中", t.Accent)
-			}
-		})
-		if rankOutput != "" {
-			ui.Text(c, rankOutput).FontSize(11).TextColor(t.TextMuted)
+	site := *s.currentSite
+	status := s.rankSnapshot(site.Key)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+		sectionHeading(c, t, "关键词列表", fmt.Sprintf("%d 个", len(keywords)))
+		if status.running {
+			tintedBadge(c, "检查中", t.Accent)
+		}
+		ui.Spacer(c)
+		if ui.PrimaryButton(c, "新增关键词").Clicked() {
+			s.rankPhrase, s.rankNotice = "", ""
+			s.rankCountry, s.rankDevice = 0, 0
+			s.openAction(rankKeywordAction)
+		}
+		if ui.Button(c, "付费检查排名").Disabled(status.running || len(keywords) == 0).Clicked() {
+			s.rankConfirmCost, s.rankCheckSubmitted = false, false
+			s.openAction(rankCheckAction)
 		}
 	})
+	if status.notice != "" {
+		color := t.TextMuted
+		if status.failed {
+			color = t.Danger
+		}
+		ui.Text(c, status.notice).FontSize(12).TextColor(color)
+	}
 	if len(keywords) == 0 {
 		emptyState(c, t, StatusEmpty, "还没有跟踪关键词",
 			"添加关键词后手动检查，位置与费用会保存在本机。", nil)
+	} else {
+		renderRankTable(c, s, t, keywords)
+	}
+	renderRankKeywordAction(c, s, t, site)
+	renderRankCheckAction(c, s, t, site, len(keywords), status)
+}
+
+const (
+	rankKeywordAction = "rank-keyword-add"
+	rankCheckAction   = "rank-paid-check"
+)
+
+// renderRankKeywordAction 仅在显式保存时添加关键词；错误与重复都保留草稿。
+func renderRankKeywordAction(c *ui.Context, s *Shell, t *ui.Theme, site Site) {
+	dirty := s.rankPhrase != "" || s.rankCountry != 0 || s.rankDevice != 0
+	s.renderAction(c, actionSpec{ID: rankKeywordAction, Title: "新增关键词", Dirty: dirty}, func() {
+		ui.Textf(c, "站点：%s。同一市场和设备组合只保留一条。", site.Label).TextColor(t.TextMuted)
+		formField(c, t, "关键词", func() {
+			ui.TextInput(c, &s.rankPhrase).FillWidth().Placeholder("输入关键词…").Label("关键词")
+		})
+		formField(c, t, "国家/地区", func() {
+			labels := make([]string, 0, len(rankCountries))
+			for _, country := range rankCountries {
+				labels = append(labels, country.Label)
+			}
+			ui.Segmented(c, &s.rankCountry, labels...).Label("国家/地区")
+		})
+		formField(c, t, "设备", func() {
+			ui.Segmented(c, &s.rankDevice, rankDevices[0].Label, rankDevices[1].Label).Label("设备")
+		})
+		if s.rankNotice != "" {
+			ui.Text(c, s.rankNotice).TextColor(t.Danger)
+		}
+	}, func() {
+		if ui.PrimaryButton(c, "保存关键词").Clicked() {
+			phrase := strings.TrimSpace(s.rankPhrase)
+			if phrase == "" {
+				s.rankNotice = "关键词不能为空"
+				return
+			}
+			created, err := s.dep.Rankings.AddKeyword(site, phrase, rankCountries[s.rankCountry].Code, rankDevices[s.rankDevice].Code)
+			switch {
+			case err != nil:
+				s.rankNotice = "添加失败：" + err.Error()
+			case !created:
+				s.rankNotice = "关键词已存在"
+			default:
+				s.closeAction()
+			}
+		}
+	})
+}
+
+// renderRankCheckAction 把本次费用、授权和提交放在一起，绝不沿用上次授权。
+func renderRankCheckAction(c *ui.Context, s *Shell, t *ui.Theme, site Site, count int, status rankCheckStatus) {
+	if !s.actionOpen(rankCheckAction) {
+		s.rankConfirmCost = false
 		return
 	}
-	renderRankTable(c, s, t, keywords)
+	if s.rankCheckSubmitted && !status.running && !status.failed {
+		s.closeAction()
+		return
+	}
+	spec := actionSpec{ID: rankCheckAction, Title: "确认付费排名检查"}
+	if status.running {
+		spec.CloseLabel = "关闭"
+	}
+	s.renderAction(c, spec, func() {
+		ui.Textf(c, "站点：%s（%s）", site.Label, site.Key)
+		ui.Textf(c, "本次检查 %d 个关键词，约 $0.02/关键词，预计 $%.2f USD。", count, float64(count)*0.02)
+		ui.Text(c, "每批最多 5 个关键词，按实际 DataForSEO SERP 调用计费；这不是 GSC 平均位置。").TextColor(t.TextMuted)
+		if status.running {
+			ui.Text(c, "正在检查；关闭窗口不会停止已发起的检查。").TextColor(t.TextMuted)
+		} else {
+			ui.Checkbox(c, &s.rankConfirmCost, "我确认本次检查会产生 DataForSEO 费用")
+			if s.rankCheckSubmitted && status.failed {
+				ui.Text(c, status.notice+"。重试会发起新的付费请求。").TextColor(t.Danger)
+			}
+		}
+	}, func() {
+		if ui.PrimaryButton(c, "确认付费并检查").Disabled(status.running || count == 0 || !s.rankConfirmCost).Clicked() {
+			s.startRankCheck(c)
+		}
+	})
 }
 
 func renderRankTable(c *ui.Context, s *Shell, t *ui.Theme, keywords []rank.Keyword) {
@@ -236,48 +280,44 @@ func rankChange(t *ui.Theme, latest rank.Check, hasLatest bool, previous rank.Ch
 	}
 }
 
-func (s *Shell) setRankNotice(text string) {
-	s.rankMu.Lock()
-	s.rankNotice = text
-	s.rankMu.Unlock()
-}
-
-func (s *Shell) rankSnapshot() (string, bool) {
+func (s *Shell) rankSnapshot(siteKey string) rankCheckStatus {
 	s.rankMu.Lock()
 	defer s.rankMu.Unlock()
-	return s.rankNotice, s.rankRunning
+	return s.rankChecks[siteKey]
 }
 
+// startRankCheck 消费一次明确授权；后台只更新发起站点，不读取当前界面或关闭别的弹窗。
 func (s *Shell) startRankCheck(c *ui.Context) {
-	if s.currentSite == nil {
+	if !s.rankConfirmCost || s.currentSite == nil || !s.actionOpen(rankCheckAction) {
 		return
 	}
+	siteKey := s.currentSite.Key
 	s.rankMu.Lock()
-	if s.rankRunning {
+	if s.rankChecks[siteKey].running {
 		s.rankMu.Unlock()
 		return
 	}
-	s.rankToken++
-	token := s.rankToken
-	s.rankRunning = true
-	s.rankNotice = ""
+	if s.rankChecks == nil {
+		s.rankChecks = make(map[string]rankCheckStatus)
+	}
+	s.rankChecks[siteKey] = rankCheckStatus{running: true}
 	s.rankMu.Unlock()
-	siteKey := s.currentSite.Key
+	s.rankConfirmCost, s.rankCheckSubmitted = false, true
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		checks, cost, err := s.dep.Rankings.CheckSite(ctx, siteKey)
-		s.rankMu.Lock()
-		if token == s.rankToken {
-			s.rankRunning = false
-			if err != nil {
-				s.rankNotice = "检查失败：" + err.Error()
-			} else if cost != "" {
-				s.rankNotice = fmt.Sprintf("已检查 %d 个关键词，费用 %s USD", len(checks), cost)
-			} else {
-				s.rankNotice = fmt.Sprintf("已检查 %d 个关键词", len(checks))
-			}
+		result := rankCheckStatus{}
+		switch {
+		case err != nil:
+			result.failed, result.notice = true, "检查失败："+err.Error()
+		case cost != "":
+			result.notice = fmt.Sprintf("已检查 %d 个关键词，费用 %s USD", len(checks), cost)
+		default:
+			result.notice = fmt.Sprintf("已检查 %d 个关键词", len(checks))
 		}
+		s.rankMu.Lock()
+		s.rankChecks[siteKey] = result
 		s.rankMu.Unlock()
 		c.Invalidate()
 	}()

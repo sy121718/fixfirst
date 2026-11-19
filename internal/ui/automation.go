@@ -21,8 +21,8 @@ func renderAutomation(c *ui.Context, s *Shell) {
 	presets := s.dep.Automation.Presets()
 	tasks := s.dep.Automation.List()
 	renderAutomationStats(c, t, tasks)
-	renderAutomationPresets(c, s, t, presets)
 	renderAutomationSchedules(c, s, t, presets)
+	renderAutomationPresets(c, s, t, presets)
 	renderAutomationWorkspace(c, s, t, tasks)
 }
 
@@ -289,60 +289,23 @@ func formatTaskTime(value time.Time) string {
 
 // renderAutomationSchedules 绘制本地计划任务与新建入口。
 func renderAutomationSchedules(c *ui.Context, s *Shell, t *ui.Theme, presets []automation.Workflow) {
-	sectionHeading(c, t, "计划任务", "桌面运行时执行；关闭后暂停")
-	uiCard(c, t, func() {
-		if s.currentSite == nil {
-			renderStatus(c, t, StatusDependencyMissing, "先在站点组合中选择一个站点")
-			return
-		}
-		if len(presets) == 0 {
-			renderStatus(c, t, StatusDependencyMissing, "没有可用工作流")
-			return
-		}
-		labels := make([]string, 0, len(presets))
-		for _, workflow := range presets {
-			labels = append(labels, workflow.Title)
-		}
-		if !containsLabel(labels, s.scheduleWorkflow) {
-			s.scheduleWorkflow = labels[0]
-		}
-		if s.scheduleTime == "" {
-			s.scheduleTime = "09:00"
-		}
-		ui.Row(c).AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
-			ui.Text(c, "工作流").FontSize(12).TextColor(t.TextMuted)
-			selected := s.scheduleWorkflow
-			if ui.Select(c, &selected, labels).Width(240).Label("计划工作流").Changed() {
-				s.scheduleWorkflow = selected
-			}
-			ui.Text(c, "频率").FontSize(12).TextColor(t.TextMuted)
-			if ui.Segmented(c, &s.scheduleFrequency, "每天", "每周一", "每月 1 日").
-				Label("计划频率").Changed() {
-				// 选择即时保存到 s.scheduleFrequency。
-			}
-			ui.Text(c, "时间").FontSize(12).TextColor(t.TextMuted)
-			ui.TextInput(c, &s.scheduleTime).Width(80).Placeholder("09:00").Label("运行时间")
-			if ui.PrimaryButton(c, "添加计划").Clicked() {
-				workflowID := ""
-				for _, workflow := range presets {
-					if workflow.Title == s.scheduleWorkflow {
-						workflowID = workflow.ID
-						break
-					}
-				}
-				hour, minute := parseClock(s.scheduleTime)
-				frequency := []string{"daily", "weekly", "monthly"}[s.scheduleFrequency]
-				if err := s.dep.Automation.AddSchedule(*s.currentSite, workflowID, frequency, hour, minute); err != nil {
-					s.scheduleNotice = "添加失败：" + err.Error()
-				} else {
-					s.scheduleNotice = "计划已添加"
-				}
-			}
-		})
-		if s.scheduleNotice != "" {
-			ui.Text(c, s.scheduleNotice).FontSize(11).TextColor(t.TextMuted)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+		sectionHeading(c, t, "计划任务", "桌面运行时执行；关闭后暂停")
+		ui.Spacer(c)
+		if ui.PrimaryButton(c, "创建计划").Disabled(s.currentSite == nil || len(presets) == 0).Clicked() {
+			s.scheduleWorkflow, s.scheduleFrequency, s.scheduleTime = presets[0].Title, 0, "09:00"
+			s.scheduleNotice = ""
+			s.openAction(scheduleCreateAction)
 		}
 	})
+	if s.currentSite == nil {
+		renderStatus(c, t, StatusDependencyMissing, "先在站点组合中选择一个站点")
+	} else if len(presets) == 0 {
+		renderStatus(c, t, StatusDependencyMissing, "没有可用工作流")
+	}
+	if s.actionOpen(scheduleCreateAction) {
+		renderScheduleAction(c, s, t, presets)
+	}
 	schedules := s.dep.Automation.ListSchedules()
 	if len(schedules) == 0 {
 		ui.Text(c, "还没有计划任务。").FontSize(12).TextColor(t.TextMuted)
@@ -379,12 +342,48 @@ func renderAutomationSchedules(c *ui.Context, s *Shell, t *ui.Theme, presets []a
 	})
 }
 
-// parseClock 解析 HH:MM；非法输入回退 09:00。
-func parseClock(value string) (int, int) {
-	if parsed, err := time.Parse("15:04", value); err == nil {
-		return parsed.Hour(), parsed.Minute()
+const scheduleCreateAction = "automation-schedule-create"
+
+// renderScheduleAction 仅在保存成功后关闭；无效时间和存储错误都不丢失输入。
+func renderScheduleAction(c *ui.Context, s *Shell, t *ui.Theme, presets []automation.Workflow) {
+	labels := make([]string, 0, len(presets))
+	workflowID := ""
+	for _, workflow := range presets {
+		labels = append(labels, workflow.Title)
+		if workflow.Title == s.scheduleWorkflow {
+			workflowID = workflow.ID
+		}
 	}
-	return 9, 0
+	dirty := s.scheduleTime != "09:00" || s.scheduleFrequency != 0 || (len(labels) > 0 && s.scheduleWorkflow != labels[0])
+	s.renderAction(c, actionSpec{ID: scheduleCreateAction, Title: "创建计划", Dirty: dirty}, func() {
+		ui.Text(c, "执行站点："+s.currentSite.Label).TextColor(t.TextMuted)
+		formField(c, t, "计划工作流", func() {
+			ui.Select(c, &s.scheduleWorkflow, labels).FillWidth().Label("计划工作流")
+		})
+		formField(c, t, "计划频率", func() {
+			ui.Segmented(c, &s.scheduleFrequency, "每天", "每周一", "每月 1 日").Label("计划频率")
+		})
+		formField(c, t, "运行时间（HH:MM）", func() {
+			ui.TextInput(c, &s.scheduleTime).FillWidth().Placeholder("09:00").Label("运行时间")
+		})
+		if s.scheduleNotice != "" {
+			ui.Text(c, s.scheduleNotice).TextColor(t.Danger)
+		}
+	}, func() {
+		if ui.PrimaryButton(c, "保存计划").Disabled(workflowID == "").Clicked() {
+			clock, err := time.Parse("15:04", s.scheduleTime)
+			if err != nil {
+				s.scheduleNotice = "请输入有效的运行时间（HH:MM）"
+				return
+			}
+			frequency := [...]string{"daily", "weekly", "monthly"}[s.scheduleFrequency]
+			if err := s.dep.Automation.AddSchedule(*s.currentSite, workflowID, frequency, clock.Hour(), clock.Minute()); err != nil {
+				s.scheduleNotice = "添加失败：" + err.Error()
+				return
+			}
+			s.closeAction()
+		}
+	})
 }
 
 func scheduleFrequencyLabel(frequency string, hour, minute int) string {

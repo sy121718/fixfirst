@@ -130,7 +130,7 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 				metaRow(c, t, "缺失来源", joinStrings(current.MissingSources, "；"), t.Warning)
 			}
 			ui.Divider(c)
-			s.renderGA4Binding(c, t, *current)
+			s.renderGA4Binding(c, t, *current, nil)
 			ui.Row(c).Gap(8).Children(func() {
 				if ui.PrimaryButton(c, "运行 quick-wins").Clicked() {
 					s.panel = PanelReports
@@ -190,64 +190,86 @@ type ga4PropertySource interface {
 	ListGA4Properties(ctx context.Context) ([]dashboard.PropertyOption, error)
 }
 
-// renderGA4Binding 绘制当前站点的 GA4 属性绑定与解绑入口。
-func (s *Shell) renderGA4Binding(c *ui.Context, t *ui.Theme, site Site) {
-	s.ensureGA4Properties(c)
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-		ui.Text(c, "GA4 绑定").FontSize(12).FontWeight(600)
-		if site.GA4Property != "" {
-			tintedBadge(c, site.GA4Property, t.Accent)
-			if ui.Button(c, "解绑").Padding(2, 8).Radius(6).Clicked() {
-				s.bindOverviewGA4(c, "")
-			}
-		} else {
-			tintedBadge(c, "未绑定", t.Warning)
+// renderGA4Binding 是概览、站点和设置共用的短弹窗；只有显式打开后才读取候选。
+func (s *Shell) renderGA4Binding(c *ui.Context, t *ui.Theme, site Site, properties []dashboard.PropertyOption) {
+	const id = "ga4-binding"
+	if ui.Button(c, "管理 GA4 绑定").Clicked() {
+		s.ga4Choice, s.ga4BindFailed = "", false
+		s.openAction(id)
+		if len(properties) == 0 {
+			s.ensureGA4Properties(c)
 		}
-	})
-	properties, errText, loading := s.ga4PropsSnapshot()
-	if loading {
-		ui.Text(c, "正在读取 GA4 属性…").FontSize(11).TextColor(t.TextMuted)
+	}
+	if !s.actionOpen(id) {
 		return
 	}
-	if errText != "" {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, "GA4 属性读取失败："+errText).FontSize(11).TextColor(t.Warning)
-			if ui.Button(c, "重试").Padding(2, 8).Radius(6).Clicked() {
-				s.resetGA4Properties(c)
-			}
-		})
-		return
-	}
+	var errText string
+	var loading bool
 	if len(properties) == 0 {
-		ui.Text(c, "当前 Google 账号没有可用 GA4 属性；请确认授权包含 Analytics 只读权限。").
-			FontSize(11).TextColor(t.TextMuted)
-		return
+		properties, errText, loading = s.ga4PropsSnapshot()
 	}
+	_, canBind := s.dep.Overview.(interface{ BindGA4(string, string) error })
 	labels := make([]string, 0, len(properties))
-	for _, property := range properties {
-		labels = append(labels, property.Name)
+	ids := make(map[string]string, len(properties))
+	for _, p := range properties {
+		label := p.Name + " · " + p.ID // 同名属性必须能按 ID 区分。
+		labels = append(labels, label)
+		ids[label] = p.ID
+		if s.ga4Choice == "" && site.GA4Property == p.ID {
+			s.ga4Choice = label
+		}
 	}
-	if !containsLabel(labels, s.ga4Choice) {
-		s.ga4Choice = labels[0]
-		for _, property := range properties {
-			if property.ID == site.GA4Property {
-				s.ga4Choice = property.Name
-				break
+	if len(labels) != 0 && s.ga4Choice == "" {
+		s.ga4Choice = "请选择属性"
+	}
+	changed := ids[s.ga4Choice] != "" && ids[s.ga4Choice] != site.GA4Property
+	s.renderAction(c, actionSpec{ID: id, Title: "GA4 属性绑定", Dirty: changed}, func() {
+		metaRow(c, t, "当前站点", site.Label, ui.Color{})
+		settingsNote(c, site.Key, t.TextMuted)
+		current := site.GA4Property
+		if current == "" {
+			current = "未绑定"
+		}
+		metaRow(c, t, "当前绑定", current, ui.Color{})
+		if s.ga4BindFailed {
+			settingsNote(c, "绑定更改未保存，原绑定和所选属性均已保留。请检查本机配置及权限后重试。", t.Warning)
+		}
+		if !canBind {
+			settingsNote(c, "绑定服务未接入，不能更改站点绑定。", t.Warning)
+		}
+		switch {
+		case loading:
+			settingsNote(c, "正在读取 GA4 属性…", t.TextMuted)
+		case len(labels) > 0:
+			formField(c, t, "GA4 属性", func() {
+				ui.Select(c, &s.ga4Choice, labels).FillWidth().MinWidth(0).Label("GA4 属性")
+			})
+		default:
+			if errText != "" {
+				settingsNote(c, "GA4 属性读取失败，请检查网络或 Google 授权后重试。", t.Warning)
 			}
-		}
-	}
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-		selected := s.ga4Choice
-		if ui.Select(c, &selected, labels).Width(280).Label("GA4 属性").Changed() {
-			s.ga4Choice = selected
-		}
-		if ui.Button(c, "绑定所选属性").Padding(3, 9).Radius(6).Clicked() {
-			for _, property := range properties {
-				if property.Name == s.ga4Choice {
-					s.bindOverviewGA4(c, property.ID)
-					break
+			settingsNote(c, "没有可用的候选属性。请确认 Google 账号拥有对应属性的 Analytics 只读权限。", t.TextMuted)
+			if _, ok := s.dep.Overview.(ga4PropertySource); ok {
+				if ui.Button(c, "重试读取属性").Clicked() {
+					s.resetGA4Properties(c)
 				}
 			}
+		}
+	}, func() {
+		apply := func(property string) {
+			if err := s.bindOverviewGA4(c, property); err != nil {
+				s.ga4BindFailed = true
+				return
+			}
+			s.closeAction()
+		}
+		// 解绑针对已保存的绑定，即使候选读取尚未完成、为空或失败也可执行。
+		if site.GA4Property != "" && ui.Button(c, "解除当前绑定").Disabled(!canBind).Clicked() {
+			apply("")
+		}
+		selected := ids[s.ga4Choice]
+		if ui.PrimaryButton(c, "绑定所选属性").Disabled(!canBind || selected == "" || selected == site.GA4Property).Clicked() {
+			apply(selected)
 		}
 	})
 }

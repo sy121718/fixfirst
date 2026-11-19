@@ -112,6 +112,10 @@ type ViewState struct {
 // Shell 是桌面操作面的状态与协调层，不依赖具体 MyGo 控件。
 type Shell struct {
 	dep Deps
+	knowledgeForms
+	opsForms
+	settingsForms
+	auditForms
 
 	sites          []Site
 	sitesStatus    LoadStatus
@@ -123,7 +127,7 @@ type Shell struct {
 	cacheLoaded    bool
 	currentSite    *Site
 
-	sitePickerOpen  bool
+	action          actionLayer
 	sitePickerQuery string
 	compareSiteKeys []string
 	sitePickStates  map[string]*ui.CheckState
@@ -140,6 +144,7 @@ type Shell struct {
 
 	// 界面内部状态（纯 UI，可测试时直接读取）。
 	panel            string
+	renderedPanel    string
 	selectedApproval string
 	showDiff         bool
 	taskPage         int
@@ -166,7 +171,6 @@ type Shell struct {
 	overviewKey        string
 	overviewToken      int
 	overviewDays       int
-	overviewGA4Choice  string
 	overviewCacheAt    time.Time
 	overviewRefreshing bool
 	overviewForce      bool
@@ -186,20 +190,6 @@ type Shell struct {
 	ga4PropsToken   int
 	ga4Choice       string
 
-	auditSiteKey     string
-	auditSitemapURL  string
-	auditMaxPages    string
-	auditSitemapURLs []string
-	auditSitemapNote string
-	auditMu          sync.Mutex
-	auditBusy        bool
-	auditBusyNote    string
-	auditToken       int
-	inspectURL       string
-	inspectLoading   bool
-	inspectErr       string
-	inspectResult    *dashboard.URLInspection
-
 	automationFilter   int
 	selectedAutomation string
 	automationWired    bool
@@ -217,29 +207,15 @@ type Shell struct {
 	defaultSiteKey string
 	settingsTab    string
 
-	memoryQuery        string
-	memoryTitle        string
-	memoryBody         string
-	memoryNotice       string
-	memoryComposerOpen bool
+	memoryQuery  string
+	memoryNotice string
 
-	knowledgeTab     int
-	docKB            string
-	docKBCreateOpen  bool
-	docKBName        string
-	docKBDescription string
-	docKBNotice      string
-	docWikiID        string
-	docQuery         string
-	docCategory      string
-	docNewCategory   string
-	docTags          string
-	docDir           string
-	docTitle         string
-	docSourceURL     string
-	docBody          string
-	docNotice        string
-	docComposerOpen  bool
+	knowledgeTab int
+	docKB        string
+	docWikiID    string
+	docQuery     string
+	docCategory  string
+	docNotice    string
 
 	docQuestion     string
 	docJobMu        sync.Mutex
@@ -256,15 +232,11 @@ type Shell struct {
 	notifyEmailPort string
 	notifyNotice    string
 
-	aiLoaded     bool
-	aiConfig     aicfg.Config
-	aiBackend    int
-	aiTimeout    string
-	aiNotice     string
-	aiTestMu     sync.Mutex
-	aiTesting    bool
-	aiTestNotice string
-	aiTestToken  int
+	aiLoaded  bool
+	aiConfig  aicfg.Config
+	aiBackend int
+	aiTimeout string
+	aiNotice  string
 
 	rankPhrase      string
 	rankCountry     int
@@ -272,8 +244,6 @@ type Shell struct {
 	rankConfirmCost bool
 	rankNotice      string
 	rankMu          sync.Mutex
-	rankRunning     bool
-	rankToken       int
 	alertNotice     string
 
 	capabilityQuery   string
@@ -345,6 +315,7 @@ func (s *Shell) Deps() Deps { return s.dep }
 
 // NavTo 切换当前分区；未知分区回退到站点工作区。
 func (s *Shell) NavTo(panel string) {
+	defer s.expireAction()
 	if panel == PanelTasks {
 		// 本地任务页面保留给高级诊断，不出现在主导航中。
 		s.panel = panel
@@ -407,6 +378,7 @@ func (s *Shell) applySites(ctx context.Context, sites []Site, status LoadStatus,
 		s.setError(err)
 		return err
 	}
+	previousSite := s.currentSite
 	s.sites = sites
 	s.sitesStatus = normalizeStatus(status, nil, len(sites))
 	s.errText = ""
@@ -439,8 +411,21 @@ func (s *Shell) applySites(ctx context.Context, sites []Site, status LoadStatus,
 			_ = s.loadTasks(ctx)
 		}
 	}
+	if previousSite != nil && (s.currentSite == nil || s.currentSite.Key != previousSite.Key) {
+		s.resetSiteForms()
+		s.CloseReport()
+		s.invalidateOverview()
+	}
 	s.syncCompareSelection()
 	return nil
+}
+
+// resetSiteForms 终止旧站点的表单会话；正在执行的后台工作不改变目标。
+func (s *Shell) resetSiteForms() {
+	s.expireAction()
+	s.resetKnowledgeSite()
+	s.resetAuditForms()
+	s.rankConfirmCost = false
 }
 
 // syncCompareSelection 保留仍存在的对比站点；首次默认选中当前站点。
@@ -540,8 +525,8 @@ func (s *Shell) setSitePickState(key string, checked bool) {
 
 // OpenSitePicker 打开站点抽屉，供界面入口与预览调用。
 func (s *Shell) OpenSitePicker() {
-	s.sitePickerOpen = true
 	s.sitePickerQuery = ""
+	s.openAction(sitePickerAction)
 }
 
 // SetCompareSites 设置概览对比站点（只保留当前列表存在的站点）。
@@ -682,8 +667,12 @@ func (s *Shell) SelectSite(ctx context.Context, siteID int64) error {
 		}
 	}
 
-	// 先清空旧站点的一切任务上下文，再设置新站点。
+	// 切站不能沿用原站的草稿、费用确认或迟到的回答。
+	oldSite := s.currentSite
 	s.currentSite = chosen
+	if oldSite == nil || oldSite.Key != chosen.Key {
+		s.resetSiteForms()
+	}
 	s.CloseReport()
 	s.invalidateOverview()
 	s.tasks = nil
@@ -944,12 +933,16 @@ func (s *Shell) Render(c *ui.Context) {
 			s.renderCompactNav(c, t)
 			s.renderMainColumn(c, t, true)
 		})
-		return
+	} else {
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Background(t.Background).Children(func() {
+			s.renderSidebar(c, t)
+			s.renderMainColumn(c, t, false)
+		})
 	}
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(t.Background).Children(func() {
-		s.renderSidebar(c, t)
-		s.renderMainColumn(c, t, false)
-	})
+	s.expireAction()
+	if len(s.sites) > 0 {
+		s.renderSitePicker(c, t)
+	}
 }
 
 // renderMainColumn 绘制标题栏、全局提示与滚动内容。
@@ -983,15 +976,11 @@ func (s *Shell) renderCompactNav(c *ui.Context, t *ui.Theme) {
 		ui.Text(c, "MyGo SEO").FontSize(14).FontWeight(600)
 		ui.Spacer(c)
 		if s.currentSite != nil {
-			if ui.Button(c, s.currentSite.Label).Padding(2, 8).Radius(6).Clicked() {
-				s.sitePickerOpen = true
-				s.sitePickerQuery = ""
+			if ui.Button(c, s.currentSite.Label).Label("选择站点").Padding(4, 8).Radius(6).Clicked() {
+				s.OpenSitePicker()
 			}
 		}
 	})
-	if s.sitePickerOpen && len(s.sites) > 0 {
-		s.renderSitePicker(c, t)
-	}
 	ui.ScrollHorizontal(c).FillWidth().Children(func() {
 		ui.Row(c).Padding(4, 14, 10).Gap(6).Children(func() {
 			for _, panel := range Panels() {
@@ -1052,6 +1041,16 @@ func (s *Shell) renderSidebar(c *ui.Context, t *ui.Theme) {
 
 // renderPanel 只绘制当前选中的分区。
 func (s *Shell) renderPanel(c *ui.Context) {
+	if s.renderedPanel != s.panel {
+		s.expireAction()
+		switch s.renderedPanel {
+		case PanelKnowledge:
+			s.leaveKnowledgePage()
+		case PanelReports:
+			s.resetAuditForms()
+		}
+		s.renderedPanel = s.panel
+	}
 	switch s.panel {
 	case PanelAutomation:
 		renderAutomation(c, s)
@@ -1157,10 +1156,9 @@ func (s *Shell) renderHeader(c *ui.Context, t *ui.Theme) {
 						label += fmt.Sprintf(" · 对比 %d", count)
 					}
 				}
-				if ui.Button(c, label).Padding(5, 12).Radius(8).
+				if ui.Button(c, label).Label("选择站点").Padding(6, 12).Radius(8).
 					Tooltip("选择当前站点与对比站点").Clicked() {
-					s.sitePickerOpen = true
-					s.sitePickerQuery = ""
+					s.OpenSitePicker()
 				}
 			}
 			if s.dep.Sites != nil && s.panel != PanelOverview {
@@ -1172,82 +1170,55 @@ func (s *Shell) renderHeader(c *ui.Context, t *ui.Theme) {
 				ui.Text(c, "站点更新中…").FontSize(10).TextColor(t.TextMuted)
 			}
 		})
-	if s.sitePickerOpen && len(s.sites) > 0 && !compactLayout(c) {
-		s.renderSitePicker(c, t)
-	}
 }
 
-// renderSitePicker 绘制可搜索、可多选的站点抽屉。
+// renderSitePicker 使用右侧抽屉管理站点；勾选和设为当前仍然立即生效。
 func (s *Shell) renderSitePicker(c *ui.Context, t *ui.Theme) {
-	ui.Modal(c, &s.sitePickerOpen, func() {
-		ui.Column(c).Width(480).Gap(12).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "站点").FontSize(20).FontWeight(600)
-				ui.Spacer(c)
-				ui.Text(c, fmt.Sprintf("对比已选 %d 个", len(s.compareSites()))).
-					FontSize(11).TextColor(t.TextMuted)
-			})
-			ui.Text(c, "勾选多个站点用于概览流量对比；当前站点始终参与对比，设为当前站点会影响其他页面。").
-				FontSize(11).TextColor(t.TextMuted)
-			ui.TextInput(c, &s.sitePickerQuery).Placeholder("搜索域名或属性…").Label("搜索站点")
-			query := strings.ToLower(strings.TrimSpace(s.sitePickerQuery))
-			ui.Scroll(c).MaxHeight(430).Children(func() {
-				ui.Column(c).FillWidth().Gap(3).Children(func() {
-					for _, site := range s.sites {
-						site := site
-						label := site.Label + " · " + site.Domain
-						if query != "" && !strings.Contains(strings.ToLower(label), query) {
-							continue
-						}
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(6, 8).Radius(7).Children(func() {
-							checked := s.sitePickState(site.Key)
-							box := ui.CheckboxState(c, checked, site.Label)
-							if box.Changed() {
-								s.setCompareSelected(site.Key, *checked == ui.CheckOn)
-							}
-							if site.GA4Property != "" {
-								tintedBadge(c, "GA4", t.Accent)
-							}
-							ui.Spacer(c)
-							if s.currentSite != nil && s.currentSite.Key == site.Key {
-								tintedBadge(c, "当前", t.Success)
-							} else if ui.Button(c, "设为当前").Padding(2, 8).Radius(6).Clicked() {
-								if err := s.SelectSite(context.Background(), site.ID); err != nil {
-									s.setError(err)
-								}
-							}
-						})
-					}
-				})
-			})
-			ui.Divider(c)
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				if ui.Button(c, "全选").Padding(3, 9).Radius(6).Clicked() {
-					for _, site := range s.sites {
-						s.setSitePickState(site.Key, true)
-					}
-					s.compareSiteKeys = s.compareSiteKeys[:0]
-					for _, site := range s.sites {
-						s.compareSiteKeys = append(s.compareSiteKeys, site.Key)
-					}
-				}
-				if ui.Button(c, "只留当前").Padding(3, 9).Radius(6).Clicked() {
-					for _, site := range s.sites {
-						s.setSitePickState(site.Key, false)
-					}
-					s.compareSiteKeys = nil
-					if s.currentSite != nil {
-						s.compareSiteKeys = []string{s.currentSite.Key}
-						s.setSitePickState(s.currentSite.Key, true)
-					}
-				}
-				ui.Spacer(c)
-				if ui.PrimaryButton(c, "完成").Clicked() {
-					s.sitePickerOpen = false
-				}
-			})
+	s.renderAction(c, actionSpec{ID: sitePickerAction, Title: "选择站点", Drawer: true, CloseLabel: "完成"}, func() {
+		formField(c, t, "搜索站点", func() {
+			ui.TextInput(c, &s.sitePickerQuery).Label("搜索站点").Placeholder("输入域名或属性名称").FillWidth()
 		})
-	})
+		ui.Textf(c, "已选 %d 个站点参与对比，当前站点始终保留。", len(s.compareSites())).FontSize(13).TextColor(t.TextMuted)
+		ui.Row(c).Gap(8).Wrap().Children(func() {
+			if ui.Button(c, "全选").Clicked() {
+				for _, site := range s.sites {
+					s.setCompareSelected(site.Key, true)
+				}
+			}
+			if ui.Button(c, "只留当前").Clicked() && s.currentSite != nil {
+				s.SetCompareSites(s.currentSite.Key)
+			}
+		})
+		query := strings.ToLower(strings.TrimSpace(s.sitePickerQuery))
+		matches := 0
+		for _, site := range s.sites {
+			if query != "" && !strings.Contains(strings.ToLower(site.Label+" "+site.Domain), query) {
+				continue
+			}
+			matches++
+			ui.Divider(c)
+			ui.Row(c).Key(site.Key).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+				checked := s.sitePickState(site.Key)
+				if ui.CheckboxState(c, checked, site.Label).Changed() {
+					s.setCompareSelected(site.Key, *checked == ui.CheckOn)
+				}
+				if site.GA4Property != "" {
+					tintedBadge(c, "GA4", t.Accent)
+				}
+				ui.Spacer(c)
+				if s.currentSite != nil && s.currentSite.Key == site.Key {
+					tintedBadge(c, "当前", t.Success)
+				} else if ui.Button(c, "设为当前").Label("切换到 " + site.Label).Clicked() {
+					if err := s.SelectSite(context.Background(), site.ID); err != nil {
+						s.setError(err)
+					}
+				}
+			})
+		}
+		if matches == 0 {
+			ui.Text(c, "没有匹配的站点，试试其他域名。").FontSize(14).TextColor(t.TextMuted)
+		}
+	}, nil)
 }
 
 // renderErrorBanner 绘制全局错误卡片；原始错误收进可折叠详情。
@@ -1316,6 +1287,7 @@ func (s *Shell) RunReportForCurrentSite(ctx context.Context, reportID string) er
 	s.reportErr = ""
 	s.reportID = reportID
 	s.reportTitle = reportTitle(reportID)
+	s.rememberReportLocked(site, nil, 2*time.Minute)
 	s.reportMu.Unlock()
 	return s.runReportForSite(ctx, site, reportID, token)
 }
@@ -1328,23 +1300,22 @@ func (s *Shell) runReportForSite(ctx context.Context, site Site, reportID string
 
 // runReportForSiteWithParams 在站点作用域执行带参数的报告。
 func (s *Shell) runReportForSiteWithParams(ctx context.Context, site Site, reportID string, extra json.RawMessage, token int) error {
-	values := map[string]any{"site": site.Domain}
+	var result contracts.Result
+	var err error
+	values := map[string]json.RawMessage{}
 	if len(extra) > 0 {
-		var provided map[string]any
-		if err := json.Unmarshal(extra, &provided); err != nil {
-			return err
-		}
-		for key, value := range provided {
-			values[key] = value
+		err = json.Unmarshal(extra, &values)
+		if err == nil && values == nil {
+			err = fmt.Errorf("报告参数必须是对象")
 		}
 	}
-	params, err := json.Marshal(values)
-	if err != nil {
-		return err
+	if err == nil {
+		// 即使传入的参数带有 site，也以打开操作时绑定的目标为准。
+		values["site"] = mustJSON(site.Domain)
+		result, err = s.dep.Reports.RunReport(ctx, contracts.Request{
+			Scope: site.Scope(), Operation: "report." + reportID, Params: mustJSON(values),
+		})
 	}
-	result, err := s.dep.Reports.RunReport(ctx, contracts.Request{
-		Scope: site.Scope(), Operation: "report." + reportID, Params: params,
-	})
 	s.reportMu.Lock()
 	if token != s.reportToken {
 		s.reportMu.Unlock()
@@ -1371,36 +1342,12 @@ func (s *Shell) startReport(c *ui.Context, reportID string) {
 // startReportWithParams 在后台执行带参数的报告；title 为空时使用报告目录标题。
 func (s *Shell) startReportWithParams(c *ui.Context, reportID, title string,
 	params json.RawMessage, timeout time.Duration) bool {
-	if s.currentSite == nil || s.dep.Reports == nil {
+	if s.currentSite == nil {
 		return false
 	}
-	site := *s.currentSite
-	s.reportMu.Lock()
-	if s.reportRunning {
-		s.reportMu.Unlock()
-		return false
-	}
-	s.reportToken++
-	token := s.reportToken
-	s.reportRunning = true
-	s.reportView = nil
-	s.reportErr = ""
-	s.reportID = reportID
-	if title == "" {
-		title = reportTitle(reportID)
-	}
-	s.reportTitle = title
-	s.reportMu.Unlock()
-	if timeout <= 0 {
-		timeout = 2 * time.Minute
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		defer cancel()
-		_ = s.runReportForSiteWithParams(ctx, site, reportID, params, token)
-		c.Invalidate()
-	}()
-	return true
+	return s.startBoundReport(c, auditReportRequest{
+		site: *s.currentSite, id: reportID, title: title, params: params, timeout: timeout,
+	})
 }
 
 // reportTitle 返回报告的人类可读标题，未知 ID 原样显示。
@@ -1419,7 +1366,8 @@ func (s *Shell) CloseReport() {
 	s.reportErr = ""
 	s.reportID = ""
 	s.reportTitle = ""
-	s.reportRunning = false
+	s.reportRunning, s.reportInList = false, false
+	s.lastReport = auditReportRequest{}
 	s.reportMu.Unlock()
 }
 
@@ -1617,13 +1565,14 @@ func (s *Shell) syncSiteGA4Binding(property string) {
 }
 
 // bindOverviewGA4 手动绑定或解绑当前站点的 GA4 属性并重新加载。
-func (s *Shell) bindOverviewGA4(c *ui.Context, property string) {
-	if s.currentSite == nil {
-		return
+func (s *Shell) bindOverviewGA4(c *ui.Context, property string) error {
+	binder, ok := s.dep.Overview.(interface{ BindGA4(string, string) error })
+	if s.currentSite == nil || !ok {
+		return ErrDependencyMissing
 	}
 	siteKey := s.currentSite.Key
-	if binder, ok := s.dep.Overview.(interface{ BindGA4(string, string) }); ok {
-		binder.BindGA4(siteKey, property)
+	if err := binder.BindGA4(siteKey, property); err != nil {
+		return err
 	}
 	for index := range s.sites {
 		if s.sites[index].Key != siteKey {
@@ -1648,4 +1597,5 @@ func (s *Shell) bindOverviewGA4(c *ui.Context, property string) {
 	s.overviewMu.Unlock()
 	s.invalidateOverview()
 	c.Invalidate()
+	return nil
 }

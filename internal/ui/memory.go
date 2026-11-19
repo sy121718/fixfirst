@@ -13,14 +13,9 @@ import (
 // renderMemoryCenter 绘制本地资料、笔记与任务记忆的关键词召回。
 func renderMemoryCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
-	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.TextInput(c, &s.memoryQuery).Placeholder("搜索笔记与任务记忆…").
-			Label("搜索记忆").Grow(1)
-		tintedBadge(c, "本地关键词 + 特征向量", t.Accent)
-	})
-	ui.Text(c, "SQLite 存储；关键词与本地特征向量共同排序，并保留来源。特征向量用于相似度，不是模型语义检索。").
-		FontSize(11).TextColor(t.TextMuted)
-	ui.Row(c).Gap(8).Children(func() {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+		ui.TextInput(c, &s.memoryQuery).Placeholder("搜索笔记与任务记忆…").Label("搜索记忆").Grow(1).MinWidth(120).
+			Tooltip("在本机 SQLite 中按关键词与本地特征向量召回，保留来源。")
 		sync := ui.Button(c, "同步已完成任务").
 			Disabled(s.dep.Automation == nil)
 		if sync.Clicked() && s.dep.Automation != nil {
@@ -33,51 +28,52 @@ func renderMemoryCenter(c *ui.Context, s *Shell) {
 				s.memoryNotice = fmt.Sprintf("新增 %d 条任务记忆", added)
 			}
 		}
-		if s.memoryNotice != "" {
-			ui.Text(c, s.memoryNotice).FontSize(11).TextColor(t.TextMuted)
+		if ui.PrimaryButton(c, "写笔记").Clicked() {
+			s.openKnowledgeForm(actionAddNote)
 		}
 	})
-	ui.Collapsible(c, "添加笔记", &s.memoryComposerOpen, func() {
-		uiCard(c, t, func() {
-			ui.TextInput(c, &s.memoryTitle).Placeholder("标题（可选）").Label("笔记标题")
-			ui.TextArea(c, &s.memoryBody).Placeholder("记录结论、来源或需要下次记得的上下文…").
-				Label("笔记内容").Height(100)
-			if ui.PrimaryButton(c, "保存笔记").Clicked() {
-				body := strings.TrimSpace(s.memoryBody)
-				if body == "" {
-					s.memoryNotice = "笔记内容不能为空"
-				} else {
-					title := strings.TrimSpace(s.memoryTitle)
-					if title == "" {
-						title = "笔记 " + time.Now().Format("01-02 15:04")
-					}
-					entry := memory.Entry{
-						Kind: "note", Title: title, Text: body,
-						Source: "本机笔记",
-					}
-					if _, _, err := s.dep.Memory.Add(entry); err != nil {
-						s.memoryNotice = "保存失败：" + err.Error()
-					} else {
-						s.memoryNotice = "笔记已保存"
-						s.memoryTitle = ""
-						s.memoryBody = ""
-					}
-				}
-			}
-		})
-	})
-
+	if s.memoryNotice != "" {
+		ui.Text(c, s.memoryNotice).FontSize(13).TextColor(t.TextMuted)
+	}
 	hits := s.dep.Memory.Search(s.memoryQuery, 30)
-	sectionHeading(c, t, "召回结果", fmt.Sprintf("%d 条", len(hits)))
 	if len(hits) == 0 {
 		emptyState(c, t, StatusEmpty, "没有匹配的记忆",
-			"先添加一条笔记，或同步已完成的自动化任务。", nil)
+			"更换关键词、写一条笔记，或同步已完成的自动化任务。", nil)
+	} else {
+		sectionHeading(c, t, "召回结果", fmt.Sprintf("%d 条", len(hits)))
+		ui.Column(c).Gap(8).Children(func() {
+			for _, hit := range hits {
+				renderMemoryHit(c, t, hit)
+			}
+		})
+	}
+	if !s.actionOpen(actionAddNote) {
 		return
 	}
-	ui.Column(c).Gap(8).Children(func() {
-		for _, hit := range hits {
-			renderMemoryHit(c, t, hit)
+	spec := actionSpec{ID: actionAddNote, Title: "写本机笔记", Drawer: true, Dirty: s.memoryTitle != "" || s.memoryBody != ""}
+	s.renderKnowledgeForm(c, spec, "保存笔记", func() {
+		formField(c, t, "标题（可选）", func() {
+			ui.TextInput(c, &s.memoryTitle).FillWidth().Label("笔记标题").Placeholder("留空时按保存时间命名")
+		})
+		formField(c, t, "笔记正文", func() {
+			ui.TextArea(c, &s.memoryBody).FillWidth().Height(260).FontSize(16).Label("笔记内容").Placeholder("记录结论、来源或下次要记得的上下文…")
+		})
+	}, func() {
+		body := strings.TrimSpace(s.memoryBody)
+		if body == "" {
+			s.knowledgeError = "笔记内容不能为空"
+			return
 		}
+		title := strings.TrimSpace(s.memoryTitle)
+		if title == "" {
+			title = "笔记 " + time.Now().Format("01-02 15:04")
+		}
+		if _, _, err := s.dep.Memory.Add(memory.Entry{Kind: "note", Title: title, Text: body, Source: "本机笔记"}); err != nil {
+			s.knowledgeError = "保存失败：" + err.Error()
+			return
+		}
+		s.memoryNotice = "笔记已保存"
+		s.closeAction()
 	})
 }
 

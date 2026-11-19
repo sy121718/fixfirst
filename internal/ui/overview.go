@@ -128,8 +128,9 @@ func renderOverview(c *ui.Context, s *Shell) {
 	if overview == nil {
 		return
 	}
-	if overview.GA4.Connected && overview.GA4.PropertyID != "" &&
-		(s.currentSite == nil || s.currentSite.GA4Property != overview.GA4.PropertyID) {
+	// 手动改绑或解绑后会强制刷新，不能把刷新中的旧快照或失败时的缓存写回站点。
+	if !refreshing && errText == "" && overview.GA4.Connected && overview.GA4.PropertyID != "" &&
+		s.currentSite.GA4Property != overview.GA4.PropertyID {
 		s.syncSiteGA4Binding(overview.GA4.PropertyID)
 	}
 	if errText != "" {
@@ -629,39 +630,20 @@ func renderGA4Section(c *ui.Context, s *Shell, t *ui.Theme, overview dashboard.O
 	ga4 := overview.GA4
 	if !ga4.Connected {
 		uiCard(c, t, func() {
-			sectionHeading(c, t, "Google Analytics 4", "未绑定")
-			if len(ga4.Properties) > 0 {
-				ui.Text(c, "为当前站点选择一个 GA4 属性，首页会合并会话、活跃用户与关键事件。").
-					FontSize(12).TextColor(t.TextMuted)
-				labels := make([]string, 0, len(ga4.Properties))
-				for _, property := range ga4.Properties {
-					labels = append(labels, property.Name)
-				}
-				if !containsLabel(labels, s.overviewGA4Choice) {
-					s.overviewGA4Choice = labels[0]
-				}
-				selected := s.overviewGA4Choice
-				if ui.Select(c, &selected, labels).Width(320).Label("GA4 属性").Changed() {
-					s.overviewGA4Choice = selected
-				}
-				if ui.PrimaryButton(c, "绑定此属性").Clicked() {
-					for _, property := range ga4.Properties {
-						if property.Name == s.overviewGA4Choice {
-							s.bindOverviewGA4(c, property.ID)
-							break
-						}
-					}
-				}
-				ui.Text(c, "GA4 数据为全部渠道口径，与 Search Console 的自然搜索口径不同。").
-					FontSize(11).TextColor(t.TextMuted)
-			} else if ga4.Error != "" && ga4.Error != "尚未绑定 GA4 属性" {
+			sectionHeading(c, t, "Google Analytics 4", "未连接")
+			settingsNote(c, "为当前站点绑定 GA4 属性后，可查看全部渠道的会话、活跃用户与关键事件；口径与自然搜索不同。", t.TextMuted)
+			if ga4.Error != "" && ga4.Error != "尚未绑定 GA4 属性" {
 				renderStatus(c, t, StatusError, ga4.Error)
 				if ui.Button(c, "重新读取").Clicked() {
 					s.ReloadOverview(c)
 				}
-			} else {
-				ui.Text(c, "没有可用的 GA4 属性。请确认授权包含 Analytics 只读权限。").
-					FontSize(12).TextColor(t.TextMuted)
+			}
+			if s.currentSite != nil {
+				site := *s.currentSite
+				if site.GA4Property == "" {
+					site.GA4Property = ga4.PropertyID
+				}
+				s.renderGA4Binding(c, t, site, ga4.Properties)
 			}
 		})
 		return

@@ -63,7 +63,8 @@ func BuildReportView(result contracts.Result) *ReportView {
 	if len(result.Data) > 0 {
 		_ = json.Unmarshal(result.Data, &body)
 	}
-	if status, ok := body["status"].(string); ok && status != "" {
+	// 外层契约已标记部分或失败时，不能被正文中的成功状态覆盖。
+	if status, ok := body["status"].(string); ok && status != "" && (view.Status == "" || view.Status == contracts.StatusComplete) {
 		view.Status = status
 		view.Badge, view.CompletionHint = statusBadge(status)
 	}
@@ -245,10 +246,14 @@ func statusBadge(status string) (badge, hint string) {
 
 // Render 绘制报告结果；partial 必须可见且不得伪装成成功。
 func (v *ReportView) Render(c *ui.Context) {
+	v.render(c, v.Status, v.Badge, v.CompletionHint)
+}
+
+func (v *ReportView) render(c *ui.Context, status, badge, hint string) {
 	t := c.Theme()
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		tintedBadge(c, v.Badge, reportBadgeColor(t, v.Status))
-		ui.Text(c, v.CompletionHint).TextColor(t.TextMuted)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+		tintedBadge(c, badge, reportBadgeColor(t, status))
+		ui.Text(c, hint).TextColor(t.TextMuted)
 	})
 	if len(v.Warnings) > 0 {
 		ui.Column(c).FillWidth().Gap(4).Padding(10, 12).Radius(8).
@@ -347,14 +352,9 @@ var reportCategoryLabels = map[string]string{
 	"workflows":     "工作流",
 }
 
-// renderReportCenter 绘制分析中心：报告目录与真实执行结果。
+// renderReportCenter 绘制分析中心：默认浏览目录，参数只出现在主动打开的操作层。
 func renderReportCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
-	if s.dep.Reports == nil {
-		emptyState(c, t, StatusDependencyMissing, "报告执行通道未接入",
-			"统一 Dispatcher 未注入，无法运行任何报告。", nil)
-		return
-	}
 	if s.currentSite == nil {
 		emptyState(c, t, StatusDependencyMissing, "先选择一个站点",
 			"报告按站点作用域执行；请先在站点组合中选择 Search Console 属性。", func() {
@@ -365,20 +365,44 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 		return
 	}
 
-	view, reportErr, reportID, reportTitle, running := s.reportSnapshot()
-	if running || view != nil || reportErr != "" {
-		s.renderReportResult(c, t, view, reportErr, reportID, reportTitle, running)
+	s.reportMu.Lock()
+	req, view, reportErr, running, inList := s.lastReport, s.reportView, s.reportErr, s.reportRunning, s.reportInList
+	s.reportMu.Unlock()
+	hasReport := sameAuditSite(req.site, s.currentSite) && (running || view != nil || reportErr != "")
+	if hasReport && !inList {
+		s.renderReportResult(c, t, req, view, reportErr, running)
 		return
 	}
 
-	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.Text(c, "当前站点").FontSize(12).TextColor(t.TextMuted)
-		ui.Text(c, s.currentSite.Label).FontSize(14).FontWeight(600)
-		tintedBadge(c, "GSC", t.Accent)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+			ui.Text(c, "报告目录").FontSize(18).FontWeight(600)
+			ui.Text(c, "当前站点："+s.currentSite.Label).FontSize(13).TextColor(t.TextMuted)
+		})
+		if ui.Button(c, "查 URL").Clicked() {
+			s.openAudit(urlAuditAction)
+		}
+		if ui.PrimaryButton(c, "全站体检").Clicked() {
+			s.openAudit(fullAuditAction)
+		}
 	})
-	ui.Text(c, "选择一份报告立即执行。结果保留数据完整性状态与来源，不会把缺失数据当成 0。").
-		FontSize(12).TextColor(t.TextMuted)
-	renderSiteAuditTools(c, s, t)
+	if s.dep.Reports == nil {
+		renderStatus(c, t, StatusDependencyMissing, "报告执行通道未接入，可浏览目录但不能运行报告。")
+	}
+	if hasReport && inList {
+		ui.Row(c).AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
+			text, button := "报告已返回：", "查看结果"
+			if running {
+				text, button = "后台正在执行：", "查看进度"
+			}
+			ui.Text(c, text+req.title).FontSize(14)
+			if ui.Button(c, button).Clicked() {
+				s.reportMu.Lock()
+				s.reportInList = false
+				s.reportMu.Unlock()
+			}
+		})
+	}
 
 	catalog := reports.Catalog()
 	for _, category := range reports.Categories() {
@@ -406,7 +430,18 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 					ui.Text(c, spec.ID).FontSize(11).TextColor(t.TextMuted).SingleLine()
 					ui.Text(c, spec.Description).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
 					ui.Row(c).Children(func() {
-						run := ui.Button(c, "运行").Label("运行 "+spec.Name).
+						// 这两份报告需要 URL 参数，不能从目录用空参数直接执行。
+						if spec.ID == "audit-page" || spec.ID == "audit-urls" {
+							if ui.Button(c, "设置检查范围").Label("设置 " + spec.Name).Clicked() {
+								if spec.ID == "audit-page" {
+									s.openAudit(urlAuditAction)
+								} else {
+									s.openAudit(fullAuditAction)
+								}
+							}
+							return
+						}
+						run := ui.Button(c, "运行").Label("运行 "+spec.Name).Disabled(running || s.dep.Reports == nil).
 							Padding(4, 12).Radius(7).TextColor(t.Accent).
 							Background(t.Accent.Alpha(0.12))
 						if run.Clicked() {
@@ -417,39 +452,54 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 			}
 		})
 	}
+	s.renderAuditForm(c, t, running)
 }
 
-// renderReportResult 绘制一次报告执行的状态与数据。
-func (s *Shell) renderReportResult(c *ui.Context, t *ui.Theme,
-	view *ReportView, reportErr, reportID, reportTitle string, running bool) {
+// renderReportResult 始终展示发起时的站点、范围与完成状态。
+func (s *Shell) renderReportResult(c *ui.Context, t *ui.Theme, req auditReportRequest, view *ReportView, reportErr string, running bool) {
 	back := false
-	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+	ui.Row(c).AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
 		if ui.Button(c, "返回报告列表").Clicked() {
 			back = true
 		}
-		ui.Text(c, reportTitle).FontSize(20).FontWeight(600)
-		ui.Text(c, reportID).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, req.title).FontSize(20).FontWeight(600)
+		ui.Text(c, req.id).FontSize(12).TextColor(t.TextMuted)
 	})
 	if back {
-		s.CloseReport()
+		if running {
+			// 收起不取消后台；完成也不抢占正在浏览的目录或另一个操作层。
+			s.reportMu.Lock()
+			s.reportInList = true
+			s.reportMu.Unlock()
+		} else {
+			s.CloseReport()
+		}
 		return
 	}
+	ui.Text(c, "目标站点："+req.site.Label+" · "+req.site.Domain).FontSize(13).TextColor(t.TextMuted)
+	if req.limit > 0 {
+		ui.Text(c, fmt.Sprintf("Sitemap：%s · 最多体检 %d 页", req.target, req.limit)).FontSize(14)
+	} else if req.target != "" {
+		ui.Text(c, "页面 URL："+req.target).FontSize(14)
+	}
+	if req.discoveryNote != "" {
+		ui.Text(c, req.discoveryNote).FontSize(14)
+	}
 	if running {
-		emptyState(c, t, StatusLoading, "正在执行 "+reportTitle,
-			"报告通过统一 Dispatcher 读取数据，完成后自动显示。", nil)
+		emptyState(c, t, StatusLoading, "正在执行 "+req.title,
+			"可以返回报告列表。已提交的请求仍在后台执行，返回不会取消请求。", nil)
 		return
+	}
+	retry := func() {
+		if ui.PrimaryButton(c, "重试").Clicked() {
+			s.startBoundReport(c, req)
+		}
 	}
 	if reportErr != "" {
 		title, detail := friendlyError(reportErr)
-		emptyState(c, t, StatusError, title, detail, func() {
-			if ui.PrimaryButton(c, "重试").Clicked() {
-				if reportID != "" {
-					s.startReport(c, reportID)
-				}
-			}
-		})
+		emptyState(c, t, StatusError, title, detail, retry)
 		ui.Collapsible(c, "技术详情", &s.showErrorDetail, func() {
-			ui.Text(c, reportErr).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(c, reportErr).FontSize(12).TextColor(t.TextMuted)
 		})
 		return
 	}
@@ -457,7 +507,17 @@ func (s *Shell) renderReportResult(c *ui.Context, t *ui.Theme,
 		return
 	}
 	uiCard(c, t, func() {
-		view.Render(c)
+		status, badge, hint := view.Status, view.Badge, view.CompletionHint
+		if req.limit > 0 && status == contracts.StatusComplete {
+			badge, hint = "送检清单已完成", "仅指本次送检页面，不代表全站覆盖。"
+			if req.partialScope {
+				status, badge = contracts.StatusPartial, "部分范围"
+			}
+		}
+		view.render(c, status, badge, hint)
+		if status == contracts.StatusFailed || status == contracts.StatusDependencyMissing {
+			retry()
+		}
 	})
 }
 
