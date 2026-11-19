@@ -185,6 +185,104 @@ func runReportsRun(args []string, stdout, stderr io.Writer) int {
 	return writeResult(args, stdout, stderr, result)
 }
 
+// reportCommandIDs 把报告型 CLI 命令接到同一报告服务。
+var reportCommandIDs = map[string]string{
+	"ai-referrals":        "ai-referrals",
+	"audit-page":          "audit-page",
+	"cannibal":            "cannibalisation",
+	"compare":             "segment-impact",
+	"crawl":               "site-crawl",
+	"ctr-underperformers": "ctr-underperformers",
+	"decaying":            "decaying-pages",
+	"explain":             "explain-crawl-issue",
+	"index":               "index-coverage",
+	"index-coverage":      "index-coverage",
+	"internal-links":      "internal-links",
+	"link-recover":        "link-recovery",
+	"next":                "search-performance-overview",
+	"page":                "page-opportunities",
+	"page-opportunities":  "page-opportunities",
+	"perf":                "performance-audit",
+	"query-cluster":       "query-clusters",
+	"quick-wins":          "quick-wins",
+	"redirect-trace":      "redirect-trace",
+	"refresh-priorities":  "refresh-priorities",
+	"rules":               "crawler-rules",
+	"second-page":         "second-page",
+	"segment-impact":      "segment-impact",
+	"striking-distance":   "striking-distance",
+	"traffic-anomaly":     "traffic-anomaly",
+	"update-correlate":    "update-correlation",
+	"update-postmortem":   "update-postmortem",
+	"url-inspect":         "audit-page",
+}
+
+func runReportCommand(reportID string, args []string, stdout, stderr io.Writer) int {
+	rawParams, ok := flagValue(args, "--params")
+	if !ok {
+		rawParams = "{}"
+	}
+	params, err := mergeReportFlags(rawParams, args)
+	if err != nil {
+		return writeCLIError(args, stdout, stderr, "INVALID_INPUT", err.Error(), 2)
+	}
+	spec, err := reports.Describe(reportID)
+	if err != nil {
+		return writeCLIError(args, stdout, stderr, "UNKNOWN_REPORT", err.Error(), 2)
+	}
+	if err := reports.ValidateParams(spec, params); err != nil {
+		return writeCLIError(args, stdout, stderr, "INVALID_INPUT", err.Error(), 2)
+	}
+	scope, err := scopeFromArgs(args)
+	if err != nil {
+		return writeCLIError(args, stdout, stderr, "SCOPE_REQUIRED", err.Error(), 2)
+	}
+	service := reports.NewService(reports.DataDeps{})
+	result, runErr := service.RunReport(context.Background(), scope, reportID, params)
+	if runErr != nil {
+		return writeResultError(args, stdout, stderr, runErr)
+	}
+	return writeResult(args, stdout, stderr, result)
+}
+
+func mergeReportFlags(raw string, args []string) (json.RawMessage, error) {
+	if raw == "" {
+		raw = "{}"
+	}
+	var params map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &params); err != nil {
+		return nil, fmt.Errorf("--params 必须是 JSON 对象: %w", err)
+	}
+	if params == nil {
+		params = map[string]json.RawMessage{}
+	}
+	for flag, key := range map[string]string{"--site": "site", "--url": "url"} {
+		if value, ok := flagValue(args, flag); ok {
+			if _, exists := params[key]; !exists {
+				params[key] = json.RawMessage(strconv.Quote(value))
+			}
+		}
+	}
+	for flag, key := range map[string]string{
+		"--days": "days", "--limit": "limit",
+		"--min-impressions": "minImpressions", "--max-rows": "maxRows",
+	} {
+		if value, ok := flagValue(args, flag); ok {
+			if parsed, err := strconv.Atoi(value); err == nil {
+				if _, exists := params[key]; !exists {
+					params[key] = json.RawMessage(strconv.Itoa(parsed))
+				}
+			}
+		}
+	}
+	if hasFlag(args, "--refresh") {
+		if _, exists := params["refresh"]; !exists {
+			params["refresh"] = json.RawMessage("true")
+		}
+	}
+	return json.Marshal(params)
+}
+
 func runMainReport(args []string, stdout, stderr io.Writer) int {
 	site, _ := flagValue(args, "--site")
 	section, _ := flagValue(args, "--section")

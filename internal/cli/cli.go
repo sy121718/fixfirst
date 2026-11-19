@@ -34,6 +34,13 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runMainReport(args[1:], stdout, stderr)
 	}
 
+	if args[0] == "content" && len(args) > 1 && args[1] == "optimize" {
+		return runReportCommand("content-optimization", args[1:], stdout, stderr)
+	}
+	if reportID, ok := reportCommandIDs[args[0]]; ok {
+		return runReportCommand(reportID, args[1:], stdout, stderr)
+	}
+
 	words := positionalWords(args)
 	operation := "cli." + strings.Join(words, ".")
 	if spec, ok := registry.Lookup(operation); ok {

@@ -133,6 +133,28 @@ func TestCLIJSON(t *testing.T) {
 		t.Fatalf("非法参数错误信封不符: %v / %+v", err, failure)
 	}
 
+	code, stdout, stderr = runCLI("quick-wins", "--site", "example.com",
+		"--workspace-id", "1", "--site-id", "2", "--json")
+	if code != 0 {
+		t.Fatalf("报告快捷命令应路由成功，得到 %d（stderr=%s）", code, stderr)
+	}
+	if err := json.Unmarshal([]byte(stdout), &result); err != nil || result.Status != "dependency_missing" {
+		t.Fatalf("快捷命令缺数据依赖时应 dependency_missing: %v / %+v", err, result)
+	}
+	code, stdout, stderr = runCLI("rules",
+		"--workspace-id", "1", "--site-id", "2", "--json")
+	if code != 0 {
+		t.Fatalf("静态规则报告应成功，得到 %d（stderr=%s）", code, stderr)
+	}
+	var staticResult struct {
+		Status string          `json:"status"`
+		Data   json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &staticResult); err != nil ||
+		staticResult.Status != "complete" || len(staticResult.Data) == 0 {
+		t.Fatalf("静态规则报告结果不符: %v / %+v", err, staticResult)
+	}
+
 	code, _, stderr = runCLI("no-such-command")
 	if code != 2 || !strings.Contains(stderr, "unknown_command") {
 		t.Fatalf("未知命令行为不符: code=%d stderr=%s", code, stderr)
