@@ -5,6 +5,7 @@ import (
 
 	"mygo-seo/internal/automation"
 	"mygo-seo/internal/localcfg"
+	"mygo-seo/internal/localdb"
 	"mygo-seo/internal/memory"
 )
 
@@ -32,7 +33,12 @@ func (l *LiveMemory) storeOrError() (*memory.Store, error) {
 		l.err = err
 		return nil, err
 	}
-	store, err := memory.Open(storeCfg.Path("memory.json"))
+	db, err := localdb.OpenDefault()
+	if err != nil {
+		l.err = err
+		return nil, err
+	}
+	store, err := memory.OpenSQLite(db, storeCfg.Path("memory.json"))
 	if err != nil {
 		l.err = err
 		return nil, err

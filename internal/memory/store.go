@@ -3,8 +3,10 @@
 package memory
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -22,6 +24,8 @@ type Entry struct {
 	Text      string    `json:"text"`
 	Source    string    `json:"source"`
 	CreatedAt time.Time `json:"createdAt"`
+
+	vector []float32
 }
 
 // Hit 是一次召回结果。
@@ -35,6 +39,7 @@ type Hit struct {
 type Store struct {
 	mu      sync.Mutex
 	path    string
+	db      *sql.DB
 	entries []Entry
 }
 
@@ -81,7 +86,10 @@ func (s *Store) saveLocked() error {
 func (s *Store) Add(entry Entry) (Entry, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if entry.Source != "" {
+	if s.db != nil {
+		return s.addSQL(entry)
+	}
+	if strings.HasPrefix(entry.Source, "task:") {
 		for _, existing := range s.entries {
 			if existing.Source == entry.Source {
 				return existing, false, nil
@@ -105,6 +113,9 @@ func (s *Store) Add(entry Entry) (Entry, bool, error) {
 func (s *Store) Recent(limit int) []Entry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.recentSQL(limit)
+	}
 	out := append([]Entry(nil), s.entries...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	if limit > 0 && len(out) > limit {
@@ -115,8 +126,19 @@ func (s *Store) Recent(limit int) []Entry {
 
 // Search 按关键词召回；空查询返回最近条目。
 func (s *Store) Search(query string, limit int) []Hit {
-	query = strings.TrimSpace(query)
+	s.mu.Lock()
+	if s.db != nil {
+		entries := s.allSQL()
+		s.mu.Unlock()
+		return searchEntries(entries, query, limit)
+	}
+	s.mu.Unlock()
 	entries := s.Recent(0)
+	return searchEntries(entries, query, limit)
+}
+
+func searchEntries(entries []Entry, query string, limit int) []Hit {
+	query = strings.TrimSpace(query)
 	if query == "" {
 		hits := make([]Hit, 0, len(entries))
 		for _, entry := range entries {
@@ -131,18 +153,28 @@ func (s *Store) Search(query string, limit int) []Hit {
 	if len(terms) == 0 {
 		return nil
 	}
+	queryVector := featureVector(query)
 	var hits []Hit
 	for _, entry := range entries {
-		score := 0
 		title := strings.ToLower(entry.Title)
 		text := strings.ToLower(entry.Text)
+		keywordScore := 0
 		for _, term := range terms {
-			score += strings.Count(title, term)*4 + strings.Count(text, term)
+			keywordScore += strings.Count(title, term)*4 + strings.Count(text, term)
 		}
-		if score == 0 {
+		vectorScore := 0
+		if len(queryVector) > 0 && len(entry.vector) == len(queryVector) {
+			if similarity := cosine(queryVector, entry.vector); similarity > 0.25 {
+				vectorScore = int(math.Round(similarity * 6))
+			}
+		}
+		if keywordScore+vectorScore == 0 {
 			continue
 		}
-		hits = append(hits, Hit{Entry: entry, Score: score, Snippet: snippet(entry.Text, terms, 180)})
+		hits = append(hits, Hit{
+			Entry: entry, Score: keywordScore + vectorScore,
+			Snippet: snippet(entry.Text, terms, 180),
+		})
 	}
 	sort.SliceStable(hits, func(i, j int) bool {
 		if hits[i].Score != hits[j].Score {

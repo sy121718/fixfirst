@@ -8,6 +8,7 @@ import (
 
 	"mygo-seo/internal/automation"
 	"mygo-seo/internal/localcfg"
+	"mygo-seo/internal/localdb"
 )
 
 // LiveAutomation 把本地任务存储与当前报告通道接到桌面。
@@ -45,7 +46,12 @@ func (l *LiveAutomation) serviceOrError() (*automation.Service, error) {
 		l.err = err
 		return nil, err
 	}
-	store, err := automation.OpenStore(storeCfg.Path("automation-tasks.json"))
+	db, err := localdb.OpenDefault()
+	if err != nil {
+		l.err = err
+		return nil, err
+	}
+	store, err := automation.OpenSQLite(db, storeCfg.Path("automation-tasks.json"))
 	if err != nil {
 		l.err = err
 		return nil, err

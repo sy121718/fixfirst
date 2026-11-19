@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"mygo-seo/internal/localcfg"
+	"mygo-seo/internal/localdb"
 	"mygo-seo/internal/notify"
 	"mygo-seo/internal/oauth"
 	"mygo-seo/internal/providers/google"
@@ -157,9 +157,9 @@ func (LiveSettingsSource) LoadSettings(context.Context) (Settings, LoadStatus, e
 			oauthState += " · " + tokens.Email
 		}
 	}
-	database := "未配置"
+	database := "SQLite（本机嵌入式）"
 	if os.Getenv("MYGO_SEO_DSN") != "" {
-		database = "已配置 PostgreSQL"
+		database = "PostgreSQL（已配置，团队/服务模式）"
 	}
 	provider := "未连接"
 	if len(connections) > 0 {
@@ -167,13 +167,13 @@ func (LiveSettingsSource) LoadSettings(context.Context) (Settings, LoadStatus, e
 	}
 	bindings := map[string]string{}
 	_ = storeCfg.Load("ga4-bindings.json", &bindings)
-	var taskPayload struct {
-		Schedules []json.RawMessage `json:"schedules"`
-	}
 	scheduleText := "无计划任务"
-	_ = storeCfg.Load("automation-tasks.json", &taskPayload)
-	if len(taskPayload.Schedules) > 0 {
-		scheduleText = fmt.Sprintf("%d 个本地计划", len(taskPayload.Schedules))
+	scheduleCount := 0
+	if db, err := localdb.OpenDefault(); err == nil {
+		_ = db.QueryRow(`SELECT COUNT(*) FROM automation_schedules`).Scan(&scheduleCount)
+	}
+	if scheduleCount > 0 {
+		scheduleText = fmt.Sprintf("%d 个本地计划", scheduleCount)
 		if state := SchedulerStatus(); state.Running {
 			scheduleText += " · 常驻执行器运行中"
 		} else {

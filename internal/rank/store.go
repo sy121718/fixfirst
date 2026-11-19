@@ -2,6 +2,7 @@
 package rank
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -44,6 +45,7 @@ type Check struct {
 type Store struct {
 	mu       sync.Mutex
 	path     string
+	db       *sql.DB
 	keywords []Keyword
 	checks   []Check
 	seq      int
@@ -93,6 +95,9 @@ func (s *Store) saveLocked() error {
 func (s *Store) AddKeyword(kw Keyword) (Keyword, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.addKeywordSQL(kw)
+	}
 	for _, existing := range s.keywords {
 		if existing.SiteKey == kw.SiteKey && existing.Phrase == kw.Phrase &&
 			existing.Country == kw.Country && existing.Device == kw.Device {
@@ -120,6 +125,9 @@ func (s *Store) AddKeyword(kw Keyword) (Keyword, bool, error) {
 func (s *Store) ListKeywords(siteKey string) []Keyword {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.listKeywordsSQL(siteKey)
+	}
 	var out []Keyword
 	for _, kw := range s.keywords {
 		if kw.SiteKey == siteKey {
@@ -134,6 +142,9 @@ func (s *Store) ListKeywords(siteKey string) []Keyword {
 func (s *Store) RemoveKeyword(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.removeKeywordSQL(id)
+	}
 	for i, kw := range s.keywords {
 		if kw.ID != id {
 			continue
@@ -156,6 +167,9 @@ func (s *Store) RemoveKeyword(id string) bool {
 func (s *Store) Latest(keywordID string) (Check, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.latestCheckSQL(keywordID)
+	}
 	var latest Check
 	for _, check := range s.checks {
 		if check.KeywordID == keywordID && check.At.After(latest.At) {
@@ -169,6 +183,9 @@ func (s *Store) Latest(keywordID string) (Check, bool) {
 func (s *Store) Previous(keywordID string) (Check, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.previousCheckSQL(keywordID)
+	}
 	var latest, previous Check
 	for _, check := range s.checks {
 		if check.KeywordID != keywordID {
@@ -188,6 +205,9 @@ func (s *Store) Previous(keywordID string) (Check, bool) {
 func (s *Store) History(keywordID string, n int) []Check {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.historySQL(keywordID, n)
+	}
 	var out []Check
 	for _, check := range s.checks {
 		if check.KeywordID == keywordID {
@@ -205,6 +225,9 @@ func (s *Store) History(keywordID string, n int) []Check {
 func (s *Store) AddChecks(checks []Check) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.addChecksSQL(checks)
+	}
 	s.checks = append(s.checks, checks...)
 	return s.saveLocked()
 }

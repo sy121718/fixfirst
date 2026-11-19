@@ -3,6 +3,7 @@
 package automation
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -95,6 +96,7 @@ type Schedule struct {
 type Store struct {
 	mu        sync.Mutex
 	path      string
+	db        *sql.DB
 	tasks     []Task
 	schedules []Schedule
 	seq       int
@@ -162,6 +164,9 @@ func (s *Store) saveLocked() error {
 func (s *Store) Create(task Task) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.createSQL(task)
+	}
 	s.reloadLocked()
 	s.seq++
 	if task.ID == "" {
@@ -184,6 +189,9 @@ func (s *Store) Create(task Task) (Task, error) {
 func (s *Store) Update(id string, mutate func(*Task)) (Task, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.updateSQL(id, mutate)
+	}
 	s.reloadLocked()
 	for i := range s.tasks {
 		if s.tasks[i].ID != id {
@@ -201,6 +209,9 @@ func (s *Store) Update(id string, mutate func(*Task)) (Task, bool) {
 func (s *Store) List() []Task {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.listSQL()
+	}
 	s.reloadLocked()
 	out := append([]Task(nil), s.tasks...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
@@ -211,6 +222,9 @@ func (s *Store) List() []Task {
 func (s *Store) Get(id string) (Task, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.getSQL(id)
+	}
 	s.reloadLocked()
 	for _, task := range s.tasks {
 		if task.ID == id {
@@ -224,6 +238,9 @@ func (s *Store) Get(id string) (Task, bool) {
 func (s *Store) AddSchedule(schedule Schedule, now time.Time) (Schedule, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.addScheduleSQL(schedule, now)
+	}
 	s.reloadLocked()
 	s.seq++
 	schedule.ID = fmt.Sprintf("plan-%d-%d", now.UnixNano(), s.seq)
@@ -241,6 +258,9 @@ func (s *Store) AddSchedule(schedule Schedule, now time.Time) (Schedule, error) 
 func (s *Store) ListSchedules() []Schedule {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.listSchedulesSQL()
+	}
 	s.reloadLocked()
 	out := append([]Schedule(nil), s.schedules...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].NextRun.Before(out[j].NextRun) })
@@ -251,6 +271,9 @@ func (s *Store) ListSchedules() []Schedule {
 func (s *Store) ToggleSchedule(id string, enabled bool, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.toggleScheduleSQL(id, enabled, now)
+	}
 	s.reloadLocked()
 	for i := range s.schedules {
 		if s.schedules[i].ID != id {
@@ -270,6 +293,9 @@ func (s *Store) ToggleSchedule(id string, enabled bool, now time.Time) bool {
 func (s *Store) DueSchedules(now time.Time) []Schedule {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.dueSchedulesSQL(now)
+	}
 	s.reloadLocked()
 	var out []Schedule
 	for _, schedule := range s.schedules {
@@ -285,6 +311,10 @@ func (s *Store) DueSchedules(now time.Time) []Schedule {
 func (s *Store) MarkScheduleRun(id string, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.db != nil {
+		s.markScheduleRunSQL(id, now)
+		return
+	}
 	s.reloadLocked()
 	for i := range s.schedules {
 		if s.schedules[i].ID != id {

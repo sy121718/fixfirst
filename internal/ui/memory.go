@@ -16,9 +16,9 @@ func renderMemoryCenter(c *ui.Context, s *Shell) {
 	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 		ui.TextInput(c, &s.memoryQuery).Placeholder("搜索笔记与任务记忆…").
 			Label("搜索记忆").Grow(1)
-		tintedBadge(c, "本地关键词召回", t.Accent)
+		tintedBadge(c, "本地关键词 + 特征向量", t.Accent)
 	})
-	ui.Text(c, "语义向量检索未启用；结果按关键词命中与时间排序，并保留来源。").
+	ui.Text(c, "SQLite 存储；关键词与本地特征向量共同排序，并保留来源。特征向量用于相似度，不是模型语义检索。").
 		FontSize(11).TextColor(t.TextMuted)
 	ui.Row(c).Gap(8).Children(func() {
 		sync := ui.Button(c, "同步已完成任务").

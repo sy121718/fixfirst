@@ -1,0 +1,129 @@
+// Package localdb 打开桌面单机版的嵌入式 SQLite 数据库。
+// 使用纯 Go 驱动，不要求用户安装 SQLite，也不依赖 cgo。
+package localdb
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+	"sync"
+
+	_ "modernc.org/sqlite"
+
+	"mygo-seo/internal/localcfg"
+)
+
+var (
+	defaultOnce sync.Once
+	defaultDB   *sql.DB
+	defaultErr  error
+)
+
+// Open 打开并初始化一个 SQLite 数据库。
+func Open(path string) (*sql.DB, error) {
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	// 单进程内串行化写入；跨进程由 SQLite 的 WAL 与 busy_timeout 处理。
+	db.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	chmodFiles(path)
+	return db, nil
+}
+
+// OpenDefault 打开本机配置目录下的 mygo-seo.db。
+func OpenDefault() (*sql.DB, error) {
+	defaultOnce.Do(func() {
+		storeCfg, err := localcfg.Open()
+		if err != nil {
+			defaultErr = err
+			return
+		}
+		defaultDB, defaultErr = Open(storeCfg.Path("mygo-seo.db"))
+	})
+	if defaultErr != nil {
+		return nil, defaultErr
+	}
+	return defaultDB, nil
+}
+
+// DBPath 返回本机数据库路径，供设置页展示。
+func DBPath() (string, error) {
+	storeCfg, err := localcfg.Open()
+	if err != nil {
+		return "", err
+	}
+	return storeCfg.Path("mygo-seo.db"), nil
+}
+
+// migrate 创建全部本地表。
+func migrate(db *sql.DB) error {
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS automation_tasks (
+			id TEXT PRIMARY KEY,
+			payload TEXT NOT NULL,
+			status TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS automation_tasks_created ON automation_tasks(created_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS automation_schedules (
+			id TEXT PRIMARY KEY,
+			payload TEXT NOT NULL,
+			enabled INTEGER NOT NULL,
+			next_run INTEGER NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS automation_schedules_due ON automation_schedules(enabled, next_run)`,
+		`CREATE TABLE IF NOT EXISTS memory_entries (
+			id TEXT PRIMARY KEY,
+			kind TEXT NOT NULL,
+			title TEXT NOT NULL,
+			text TEXT NOT NULL,
+			source TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			vector BLOB,
+			vector_space TEXT
+		)`,
+		`CREATE INDEX IF NOT EXISTS memory_entries_created ON memory_entries(created_at DESC)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS memory_entries_task_source ON memory_entries(source) WHERE source LIKE 'task:%'`,
+		`CREATE TABLE IF NOT EXISTS rank_keywords (
+			id TEXT PRIMARY KEY,
+			site_key TEXT NOT NULL,
+			site_label TEXT NOT NULL,
+			domain TEXT NOT NULL,
+			phrase TEXT NOT NULL,
+			country TEXT NOT NULL,
+			device TEXT NOT NULL,
+			created_at INTEGER NOT NULL
+		)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS rank_keywords_unique ON rank_keywords(site_key, phrase, country, device)`,
+		`CREATE TABLE IF NOT EXISTS rank_checks (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			keyword_id TEXT NOT NULL,
+			at INTEGER NOT NULL,
+			position INTEGER NOT NULL,
+			url TEXT NOT NULL,
+			found INTEGER NOT NULL,
+			cost TEXT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS rank_checks_keyword ON rank_checks(keyword_id, at DESC)`,
+	}
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			return fmt.Errorf("初始化本地数据库失败: %w", err)
+		}
+	}
+	return nil
+}
+
+// chmodFiles 把数据库与 WAL 文件收紧到 0600。
+func chmodFiles(path string) {
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		_ = os.Chmod(name, 0o600)
+	}
+}

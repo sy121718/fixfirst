@@ -16,6 +16,7 @@ import (
 	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/localcfg"
+	"mygo-seo/internal/localdb"
 	"mygo-seo/internal/notify"
 	"mygo-seo/internal/reports"
 	"mygo-seo/internal/skills/native"
@@ -44,7 +45,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("读取本机配置失败: %v", err)
 	}
-	taskStore, err := automation.OpenStore(storeCfg.Path("automation-tasks.json"))
+	db, err := localdb.OpenDefault()
+	if err != nil {
+		log.Fatalf("打开本地 SQLite 失败: %v", err)
+	}
+	taskStore, err := automation.OpenSQLite(db, storeCfg.Path("automation-tasks.json"))
 	if err != nil {
 		log.Fatalf("读取自动化任务失败: %v", err)
 	}

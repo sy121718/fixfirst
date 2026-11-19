@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"mygo-seo/internal/localcfg"
+	"mygo-seo/internal/localdb"
 	"mygo-seo/internal/rank"
 )
 
@@ -42,7 +43,12 @@ func (l *LiveRankings) serviceOrError() (*rank.Service, error) {
 		l.err = err
 		return nil, err
 	}
-	store, err := rank.Open(storeCfg.Path("rank-tracking.json"))
+	db, err := localdb.OpenDefault()
+	if err != nil {
+		l.err = err
+		return nil, err
+	}
+	store, err := rank.OpenSQLite(db, storeCfg.Path("rank-tracking.json"))
 	if err != nil {
 		l.err = err
 		return nil, err
