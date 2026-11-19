@@ -17,6 +17,12 @@ func runCLI(args ...string) (int, string, string) {
 
 // TestCLIJSON 冻结 reports list/describe/run 的 JSON 形状与错误信封。
 func TestCLIJSON(t *testing.T) {
+	t.Setenv("MYGO_SEO_HOME", t.TempDir())
+	t.Setenv("MYGO_SEO_DSN", "")
+	t.Setenv("SEO_GSC_ACCESS_TOKEN", "")
+	t.Setenv("SEO_GA4_ACCESS_TOKEN", "")
+	t.Setenv("SEO_GSC_PROPERTY", "")
+	t.Setenv("SEO_GA4_PROPERTY", "")
 	code, stdout, stderr := runCLI("reports", "list", "--json")
 	if code != 0 {
 		t.Fatalf("reports list 退出码 = %d，stderr=%s", code, stderr)
