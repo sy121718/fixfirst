@@ -1,0 +1,108 @@
+package ui
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"mygo-seo/internal/dashboard"
+	"mygo-seo/internal/datacache"
+	"mygo-seo/internal/localdb"
+)
+
+// LocalDataCache 用本机 SQLite 保存站点与首页概览快照。
+// 切换站点时优先读缓存，官方数据在后台按周期刷新。
+type LocalDataCache struct {
+	mu    sync.Mutex
+	store *datacache.Store
+	err   error
+}
+
+// NewLocalDataCache 创建本地数据缓存。
+func NewLocalDataCache() *LocalDataCache { return &LocalDataCache{} }
+
+func (l *LocalDataCache) storeOrError() (*datacache.Store, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.store != nil {
+		return l.store, nil
+	}
+	if l.err != nil {
+		return nil, l.err
+	}
+	db, err := localdb.OpenDefault()
+	if err != nil {
+		l.err = err
+		return nil, err
+	}
+	l.store = datacache.New(db)
+	return l.store, nil
+}
+
+// LoadSites 读取最近一次成功获取的站点列表。
+func (l *LocalDataCache) LoadSites() ([]Site, time.Time, bool, error) {
+	store, err := l.storeOrError()
+	if err != nil {
+		return nil, time.Time{}, false, err
+	}
+	var sites []Site
+	at, ok, err := store.GetInto(context.Background(), "sites-v1", &sites)
+	if err != nil || !ok || len(sites) == 0 {
+		return nil, at, false, err
+	}
+	return sites, at, true, nil
+}
+
+// SaveSites 保存站点列表快照。
+func (l *LocalDataCache) SaveSites(sites []Site) error {
+	store, err := l.storeOrError()
+	if err != nil {
+		return err
+	}
+	return store.PutJSON(context.Background(), "sites-v1", sites, time.Now())
+}
+
+// LoadOverview 读取一个站点在指定周期内的首页快照。
+func (l *LocalDataCache) LoadOverview(siteKey string, days int) (dashboard.Overview, time.Time, bool, error) {
+	store, err := l.storeOrError()
+	if err != nil {
+		return dashboard.Overview{}, time.Time{}, false, err
+	}
+	var overview dashboard.Overview
+	at, ok, err := store.GetInto(context.Background(), overviewCacheKey(siteKey, days), &overview)
+	if err != nil || !ok {
+		return dashboard.Overview{}, at, false, err
+	}
+	return overview, at, true, nil
+}
+
+// SaveOverview 保存首页快照。
+func (l *LocalDataCache) SaveOverview(siteKey string, days int, overview dashboard.Overview) error {
+	store, err := l.storeOrError()
+	if err != nil {
+		return err
+	}
+	return store.PutJSON(context.Background(), overviewCacheKey(siteKey, days), overview, time.Now())
+}
+
+// overviewCacheKey 生成首页缓存的稳定键。
+func overviewCacheKey(siteKey string, days int) string {
+	return fmt.Sprintf("overview-v1|%s|%d", siteKey, days)
+}
+
+// cacheAgeText 返回缓存年龄的可读说明。
+func cacheAgeText(at time.Time) string {
+	if at.IsZero() {
+		return "尚未缓存"
+	}
+	age := time.Since(at)
+	switch {
+	case age < time.Minute:
+		return "刚刚更新"
+	case age < time.Hour:
+		return fmt.Sprintf("%d 分钟前更新", int(age.Minutes()))
+	default:
+		return at.Local().Format("01-02 15:04") + " 更新"
+	}
+}

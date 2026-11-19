@@ -378,6 +378,7 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 	})
 	ui.Text(c, "选择一份报告立即执行。结果保留数据完整性状态与来源，不会把缺失数据当成 0。").
 		FontSize(12).TextColor(t.TextMuted)
+	renderSiteAuditTools(c, s, t)
 
 	catalog := reports.Catalog()
 	for _, category := range reports.Categories() {

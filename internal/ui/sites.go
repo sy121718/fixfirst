@@ -3,11 +3,13 @@ package ui
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/dashboard"
 )
 
 // Site 是站点工作区展示的站点摘要。Label 必须是真实站点名；
@@ -127,6 +129,8 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 			} else {
 				metaRow(c, t, "缺失来源", joinStrings(current.MissingSources, "；"), t.Warning)
 			}
+			ui.Divider(c)
+			s.renderGA4Binding(c, t, *current)
 			ui.Row(c).Gap(8).Children(func() {
 				if ui.PrimaryButton(c, "运行 quick-wins").Clicked() {
 					s.panel = PanelReports
@@ -179,6 +183,126 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 				})
 			}
 		})
+}
+
+// ga4PropertySource 提供可绑定的 GA4 属性列表。
+type ga4PropertySource interface {
+	ListGA4Properties(ctx context.Context) ([]dashboard.PropertyOption, error)
+}
+
+// renderGA4Binding 绘制当前站点的 GA4 属性绑定与解绑入口。
+func (s *Shell) renderGA4Binding(c *ui.Context, t *ui.Theme, site Site) {
+	s.ensureGA4Properties(c)
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+		ui.Text(c, "GA4 绑定").FontSize(12).FontWeight(600)
+		if site.GA4Property != "" {
+			tintedBadge(c, site.GA4Property, t.Accent)
+			if ui.Button(c, "解绑").Padding(2, 8).Radius(6).Clicked() {
+				s.bindOverviewGA4(c, "")
+			}
+		} else {
+			tintedBadge(c, "未绑定", t.Warning)
+		}
+	})
+	properties, errText, loading := s.ga4PropsSnapshot()
+	if loading {
+		ui.Text(c, "正在读取 GA4 属性…").FontSize(11).TextColor(t.TextMuted)
+		return
+	}
+	if errText != "" {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, "GA4 属性读取失败："+errText).FontSize(11).TextColor(t.Warning)
+			if ui.Button(c, "重试").Padding(2, 8).Radius(6).Clicked() {
+				s.resetGA4Properties(c)
+			}
+		})
+		return
+	}
+	if len(properties) == 0 {
+		ui.Text(c, "当前 Google 账号没有可用 GA4 属性；请确认授权包含 Analytics 只读权限。").
+			FontSize(11).TextColor(t.TextMuted)
+		return
+	}
+	labels := make([]string, 0, len(properties))
+	for _, property := range properties {
+		labels = append(labels, property.Name)
+	}
+	if !containsLabel(labels, s.ga4Choice) {
+		s.ga4Choice = labels[0]
+		for _, property := range properties {
+			if property.ID == site.GA4Property {
+				s.ga4Choice = property.Name
+				break
+			}
+		}
+	}
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+		selected := s.ga4Choice
+		if ui.Select(c, &selected, labels).Width(280).Label("GA4 属性").Changed() {
+			s.ga4Choice = selected
+		}
+		if ui.Button(c, "绑定所选属性").Padding(3, 9).Radius(6).Clicked() {
+			for _, property := range properties {
+				if property.Name == s.ga4Choice {
+					s.bindOverviewGA4(c, property.ID)
+					break
+				}
+			}
+		}
+	})
+}
+
+// ensureGA4Properties 在后台读取 GA4 属性列表。
+func (s *Shell) ensureGA4Properties(c *ui.Context) {
+	source, ok := s.dep.Overview.(ga4PropertySource)
+	if !ok {
+		return
+	}
+	s.ga4PropsMu.Lock()
+	if s.ga4PropsLoading || s.ga4PropsLoaded {
+		s.ga4PropsMu.Unlock()
+		return
+	}
+	s.ga4PropsToken++
+	token := s.ga4PropsToken
+	s.ga4PropsLoading = true
+	s.ga4PropsErr = ""
+	s.ga4PropsMu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		properties, err := source.ListGA4Properties(ctx)
+		s.ga4PropsMu.Lock()
+		if token == s.ga4PropsToken {
+			s.ga4PropsLoading = false
+			if err != nil {
+				s.ga4PropsErr = err.Error()
+			} else {
+				s.ga4Props = properties
+				s.ga4PropsLoaded = true
+			}
+		}
+		s.ga4PropsMu.Unlock()
+		c.Invalidate()
+	}()
+}
+
+// ga4PropsSnapshot 返回 GA4 属性列表状态。
+func (s *Shell) ga4PropsSnapshot() ([]dashboard.PropertyOption, string, bool) {
+	s.ga4PropsMu.Lock()
+	defer s.ga4PropsMu.Unlock()
+	return append([]dashboard.PropertyOption(nil), s.ga4Props...), s.ga4PropsErr, s.ga4PropsLoading
+}
+
+// resetGA4Properties 清除错误并重新读取属性列表。
+func (s *Shell) resetGA4Properties(c *ui.Context) {
+	s.ga4PropsMu.Lock()
+	s.ga4PropsToken++
+	s.ga4PropsLoaded = false
+	s.ga4PropsErr = ""
+	s.ga4PropsMu.Unlock()
+	s.ensureGA4Properties(c)
+	c.Invalidate()
 }
 
 // renderStatus 绘制统一的状态提示；未知状态不会显示为成功。

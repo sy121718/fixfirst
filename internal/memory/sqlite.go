@@ -88,6 +88,39 @@ func (s *Store) insertSQL(entry Entry) error {
 	return err
 }
 
+// seedSQL 幂等写入内置知识；更新正文但不改首次创建时间。
+func (s *Store) seedSQL(entries []Entry) (int, error) {
+	added := 0
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.ID) == "" || strings.TrimSpace(entry.Text) == "" {
+			continue
+		}
+		var exists int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM memory_entries WHERE id=?`, entry.ID).Scan(&exists); err != nil {
+			return added, err
+		}
+		if entry.Kind == "" {
+			entry.Kind = "note"
+		}
+		created := entry.CreatedAt
+		if created.IsZero() {
+			created = timeNowUTC()
+		}
+		vector := localvec.Encode(localvec.Vector(entry.Title + "\n" + entry.Text))
+		if _, err := s.db.Exec(`INSERT INTO memory_entries(id,kind,title,text,source,created_at,vector,vector_space)
+			VALUES(?,?,?,?,?,?,?,?)
+			ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,title=excluded.title,text=excluded.text,
+				source=excluded.source,vector=excluded.vector,vector_space=excluded.vector_space`,
+			entry.ID, entry.Kind, entry.Title, entry.Text, entry.Source, created.UnixNano(), vector, localvec.Space); err != nil {
+			return added, err
+		}
+		if exists == 0 {
+			added++
+		}
+	}
+	return added, nil
+}
+
 func (s *Store) recentSQL(limit int) []Entry {
 	query := `SELECT id,kind,title,text,source,created_at,vector FROM memory_entries ORDER BY created_at DESC`
 	if limit > 0 {

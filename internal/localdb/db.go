@@ -189,6 +189,11 @@ func migrate(db *sql.DB) error {
 			semantic_score REAL NOT NULL DEFAULT 0
 		)`,
 		`CREATE INDEX IF NOT EXISTS knowledge_hits_run ON knowledge_hits(run_id)`,
+		`CREATE TABLE IF NOT EXISTS api_cache (
+			key TEXT PRIMARY KEY,
+			payload BLOB NOT NULL,
+			fetched_at INTEGER NOT NULL
+		)`,
 	}
 	for _, statement := range statements {
 		if _, err := db.Exec(statement); err != nil {

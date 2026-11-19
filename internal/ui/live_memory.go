@@ -4,6 +4,7 @@ import (
 	"sync"
 
 	"mygo-seo/internal/automation"
+	"mygo-seo/internal/knowledgepack"
 	"mygo-seo/internal/localcfg"
 	"mygo-seo/internal/localdb"
 	"mygo-seo/internal/memory"
@@ -43,6 +44,8 @@ func (l *LiveMemory) storeOrError() (*memory.Store, error) {
 		l.err = err
 		return nil, err
 	}
+	// 内置 SEO 规范幂等写入记忆库；失败不阻塞用户自己的笔记。
+	_, _ = store.Seed(knowledgepack.Entries())
 	l.store = store
 	return store, nil
 }

@@ -445,6 +445,7 @@ func techPageFromEvidence(evidence crawl.PageEvidence) techCrawlPage {
 // techFindings 展开一次抓取中所有规则命中。
 func techFindings(result crawl.CrawlResult) []techIssue {
 	issues := make([]techIssue, 0)
+	titles := map[string][]string{}
 	for _, evidence := range result.Pages {
 		for _, finding := range evidence.Rules {
 			issues = append(issues, techIssue{
@@ -456,6 +457,26 @@ func techFindings(result crawl.CrawlResult) []techIssue {
 				Detail:   finding.Detail,
 			})
 		}
+		title := strings.ToLower(strings.Join(strings.Fields(evidence.Title), " "))
+		if title != "" && evidence.HTTPStatus >= 200 && evidence.HTTPStatus < 300 {
+			titles[title] = append(titles[title], evidence.RequestedURL)
+		}
+	}
+	for title, urls := range titles {
+		if len(urls) < 2 {
+			continue
+		}
+		sort.Strings(urls)
+		sample := urls
+		if len(sample) > 5 {
+			sample = sample[:5]
+		}
+		issues = append(issues, techIssue{
+			RuleID: "duplicate_title", Title: "Duplicate title across URLs",
+			Category: "metadata", Severity: "medium", URL: urls[0],
+			Detail: fmt.Sprintf("%d 个 URL 共用同一 title（%q）；例如：%s",
+				len(urls), title, strings.Join(sample, "、")),
+		})
 	}
 	return issues
 }

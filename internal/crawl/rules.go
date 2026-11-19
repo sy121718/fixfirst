@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // crawlMetaSignals 是从 meta robots 与 X-Robots-Tag 合并出的索引控制信号。
@@ -253,6 +254,11 @@ type rule struct {
 var (
 	ruleMissingTitle      = rule{"missing_title", "metadata", "high", "Title missing"}
 	ruleEmptyTitle        = rule{"empty_title", "metadata", "high", "Title empty"}
+	ruleTitleLong         = rule{"title_long", "metadata", "low", "Title longer than 60 characters"}
+	ruleTitleShort        = rule{"title_short", "metadata", "low", "Title shorter than 30 characters"}
+	ruleMetaLong          = rule{"meta_description_long", "metadata", "low", "Meta description longer than 160 characters"}
+	ruleMetaShort         = rule{"meta_description_short", "metadata", "low", "Meta description shorter than 110 characters"}
+	ruleThinContent       = rule{"thin_content", "content", "low", "Thin content under 200 words"}
 	ruleH1Missing         = rule{"h1_missing", "headings", "low", "Missing H1"}
 	ruleH1Multiple        = rule{"h1_multiple", "headings", "low", "Multiple H1 headings"}
 	ruleMetaMissing       = rule{"missing_meta_description", "metadata", "medium", "Meta description missing"}
@@ -304,6 +310,10 @@ func evaluateRules(in ruleInput) []RuleFinding {
 				} else {
 					add(ruleMissingTitle, "未找到 <title> 元素")
 				}
+			} else if length := utf8.RuneCountInString(title); length > 60 {
+				add(ruleTitleLong, fmt.Sprintf("title 长度 %d 字符，超过 60", length))
+			} else if length < 30 {
+				add(ruleTitleShort, fmt.Sprintf("title 长度 %d 字符，少于 30", length))
 			}
 			if len(in.parsed.h1s) == 0 {
 				add(ruleH1Missing, "页面有 0 个 H1")
@@ -312,6 +322,13 @@ func evaluateRules(in ruleInput) []RuleFinding {
 			}
 			if in.parsed.description == "" {
 				add(ruleMetaMissing, "未声明 meta description")
+			} else if length := utf8.RuneCountInString(strings.TrimSpace(in.parsed.description)); length > 160 {
+				add(ruleMetaLong, fmt.Sprintf("meta description 长度 %d 字符，超过 160", length))
+			} else if length < 110 {
+				add(ruleMetaShort, fmt.Sprintf("meta description 长度 %d 字符，少于 110", length))
+			}
+			if in.parsed.wordCount < 200 {
+				add(ruleThinContent, fmt.Sprintf("正文约 %d 个词，少于 200", in.parsed.wordCount))
 			}
 			if !in.parsed.viewportPresent {
 				add(ruleViewportMissing, "meta viewport 缺失或未设置 width")

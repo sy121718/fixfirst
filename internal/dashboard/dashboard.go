@@ -29,6 +29,9 @@ type Runner interface {
 	Load(ctx context.Context, site Site, days int) (Overview, error)
 }
 
+// BindingNone 表示用户明确解绑，禁止自动匹配再次绑定。
+const BindingNone = "__none__"
+
 // PropertyOption 是可供手动绑定的 GA4 属性。
 type PropertyOption struct {
 	ID   string
@@ -391,6 +394,9 @@ func (s *Service) resolveGA4(ctx context.Context, site Site) (string, []Property
 	s.mu.Lock()
 	bound := s.bindings[site.Key]
 	s.mu.Unlock()
+	if bound == BindingNone {
+		return "", nil, nil
+	}
 	if bound != "" {
 		return bound, nil, nil
 	}

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"mygo-seo/internal/dashboard"
 	"mygo-seo/internal/localcfg"
 	"mygo-seo/internal/localdb"
 	"mygo-seo/internal/notify"
@@ -39,16 +40,26 @@ func (LiveSiteSource) ListSites(ctx context.Context) ([]Site, LoadStatus, error)
 	if err != nil {
 		return nil, StatusError, err
 	}
+	bindings := map[string]string{}
+	_ = storeCfg.Load("ga4-bindings.json", &bindings)
 	sites := make([]Site, 0, len(entries))
 	for index, entry := range entries {
 		label := strings.TrimSuffix(strings.TrimPrefix(entry.SiteURL, "https://"), "/")
 		label = strings.TrimPrefix(label, "http://")
-		sites = append(sites, Site{
+		property := strings.TrimSpace(bindings[entry.SiteURL])
+		if property == dashboard.BindingNone {
+			property = ""
+		}
+		site := Site{
 			ID:          int64(index + 1),
 			WorkspaceID: 1, Key: entry.SiteURL, Domain: entry.SiteURL,
 			Label: label, Connection: "GSC · " + entry.PermissionLevel,
-			MissingSources: []string{"GA4 属性未绑定到此站点"},
-		})
+			GA4Property: property,
+		}
+		if property == "" {
+			site.MissingSources = []string{"GA4 属性未绑定到此站点"}
+		}
+		sites = append(sites, site)
 	}
 	if len(sites) == 0 {
 		return nil, StatusEmpty, nil

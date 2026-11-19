@@ -353,6 +353,35 @@ func (runner) RunReport(context.Context, contracts.Request) (contracts.Result, e
 	return contracts.Result{Status: contracts.StatusComplete, Data: raw}, nil
 }
 
+func (overviewFake) ListGA4Properties(context.Context) ([]dashboard.PropertyOption, error) {
+	return []dashboard.PropertyOption{
+		{ID: "properties/123", Name: "演示站点 A — GA4"},
+		{ID: "properties/456", Name: "演示站点 B — GA4"},
+	}, nil
+}
+
+func (overviewFake) InspectURL(_ context.Context, _ dashboard.Site, target string) (dashboard.URLInspection, error) {
+	return dashboard.URLInspection{
+		Verdict: "PASS", CoverageState: "Submitted and indexed",
+		RobotsTxtState: "ALLOWED", IndexingState: "INDEXING_ALLOWED",
+		PageFetchState: "SUCCESSFUL", LastCrawlTime: "2026-11-18T09:12:00Z",
+		GoogleCanonical: target, UserCanonical: target,
+		Warnings: []string{"URL Inspection 是只读状态；inspection 结果不代表提交或已收录。"},
+	}, nil
+}
+
+type sitemapFake struct{}
+
+func (sitemapFake) Discover(context.Context, string, string, int) (appui.SitemapDiscovery, error) {
+	urls := []string{
+		"https://demo-a.example/",
+		"https://demo-a.example/guide",
+		"https://demo-a.example/blog/a",
+		"https://demo-a.example/blog/b",
+	}
+	return appui.SitemapDiscovery{URLs: urls, Sitemaps: 3, Excluded: 12}, nil
+}
+
 type failingSites struct{}
 
 func (failingSites) ListSites(context.Context) ([]appui.Site, appui.LoadStatus, error) {
@@ -406,12 +435,22 @@ func main() {
 		Rankings:      rankFake{},
 		Notifications: notificationFake{},
 		Documents:     docFake{},
+		Sitemap:       sitemapFake{},
 	}
 	shell := appui.NewShell(dep)
 	_ = shell.LoadSites(context.Background())
 
 	shell.NavTo(appui.PanelOverview)
 	shot("preview-overview", shell.Render)
+	picker := appui.NewShell(dep)
+	_ = picker.LoadSites(context.Background())
+	picker.NavTo(appui.PanelOverview)
+	picker.OpenSitePicker()
+	shot("preview-site-picker", picker.Render)
+	shotClick("preview-site-picker-done", picker.Render, "完成")
+	picker.SetCompareSites("https://demo-a.example/", "https://demo-b.example/")
+	time.Sleep(300 * time.Millisecond)
+	shotSize("preview-overview-compare", picker.Render, 1180, 1500)
 	shell.NavTo(appui.PanelRankings)
 	shot("preview-rankings", shell.Render)
 	shotSize("preview-overview-tall", shell.Render, 1180, 2000)
@@ -426,6 +465,7 @@ func main() {
 	shot("preview-sites", shell.Render)
 	shell.NavTo(appui.PanelReports)
 	shot("preview-reports-catalog", shell.Render)
+	shotSize("preview-reports-catalog-tall", shell.Render, 1180, 1500)
 	_ = shell.RunReportForCurrentSite(context.Background(), "quick-wins")
 	shot("preview-reports-result", shell.Render)
 	shell.NavTo(appui.PanelTools)

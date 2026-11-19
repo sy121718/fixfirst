@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -15,6 +17,17 @@ import (
 
 // overviewDays 是首页可选的日期范围。
 var overviewDayOptions = []int{7, 28, 90}
+
+// compareOverviewState 是一个对比站点的缓存与刷新状态。
+type compareOverviewState struct {
+	Overview   *dashboard.Overview
+	CacheAt    time.Time
+	Err        string
+	Loading    bool
+	Refreshing bool
+	NextRetry  time.Time
+	Token      int
+}
 
 // renderOverview 绘制 GSC 风格的首页，并合并 GA4 指标。
 func renderOverview(c *ui.Context, s *Shell) {
@@ -53,8 +66,14 @@ func renderOverview(c *ui.Context, s *Shell) {
 		return
 	}
 
+	if compare := s.compareSites(); len(compare) > 1 {
+		s.renderOverviewComparison(c, compare)
+		return
+	}
+
 	s.ensureOverview(c)
 	overview, errText, loading := s.overviewSnapshot()
+	cacheAt, refreshing := s.overviewMeta()
 
 	// 日期范围与刷新入口。
 	choice := 1
@@ -67,6 +86,10 @@ func renderOverview(c *ui.Context, s *Shell) {
 		if overview != nil {
 			ui.Text(c, fmt.Sprintf("%s – %s · 对比上一周期", overview.Range.StartDate, overview.Range.EndDate)).
 				FontSize(12).TextColor(t.TextMuted)
+			ui.Text(c, cacheAgeText(cacheAt)).FontSize(11).TextColor(t.TextMuted)
+			if refreshing {
+				ui.Text(c, "后台更新中…").FontSize(11).TextColor(t.Warning)
+			}
 		} else {
 			ui.Text(c, "搜索表现与站点流量").FontSize(12).TextColor(t.TextMuted)
 		}
@@ -79,12 +102,12 @@ func renderOverview(c *ui.Context, s *Shell) {
 		}
 	})
 
-	if loading {
+	if loading && overview == nil {
 		emptyState(c, t, StatusLoading, "正在读取站点数据",
 			"同时读取 Search Console 与 Google Analytics 4。", nil)
 		return
 	}
-	if errText != "" {
+	if errText != "" && overview == nil {
 		title, detail := friendlyError(errText)
 		emptyState(c, t, StatusError, title, detail, func() {
 			if ui.PrimaryButton(c, "重试").Clicked() {
@@ -105,6 +128,17 @@ func renderOverview(c *ui.Context, s *Shell) {
 	if overview == nil {
 		return
 	}
+	if overview.GA4.Connected && overview.GA4.PropertyID != "" &&
+		(s.currentSite == nil || s.currentSite.GA4Property != overview.GA4.PropertyID) {
+		s.syncSiteGA4Binding(overview.GA4.PropertyID)
+	}
+	if errText != "" {
+		ui.Column(c).FillWidth().Gap(4).Padding(10, 14).Radius(10).
+			Background(t.Warning.Alpha(0.10)).Children(func() {
+			ui.Text(c, "官方数据刷新失败，当前显示本机缓存："+errText).
+				FontSize(12).TextColor(t.Warning)
+		})
+	}
 
 	if len(overview.Warnings) > 0 {
 		ui.Column(c).FillWidth().Gap(4).Padding(10, 14).Radius(10).
@@ -120,6 +154,350 @@ func renderOverview(c *ui.Context, s *Shell) {
 	renderSearchCharts(c, t, *overview)
 	renderGA4Section(c, s, t, *overview)
 	renderSearchTables(c, t, *overview)
+}
+
+// renderOverviewComparison 绘制多站点 GSC/GA4 对比视图。
+func (s *Shell) renderOverviewComparison(c *ui.Context, sites []Site) {
+	t := c.Theme()
+	days := s.overviewDays
+	s.ensureCompareOverviews(c, sites, days)
+
+	choice := 1
+	for index, option := range overviewDayOptions {
+		if option == days {
+			choice = index
+		}
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Wrap().Children(func() {
+		ui.Text(c, fmt.Sprintf("对比 %d 个站点", len(sites))).FontSize(13).FontWeight(600)
+		ui.Text(c, "数据优先读取本机缓存，每 15 分钟后台刷新").FontSize(11).TextColor(t.TextMuted)
+		ui.Spacer(c)
+		if ui.Segmented(c, &choice, "7 天", "28 天", "90 天").Label("日期范围").Changed() {
+			s.SetOverviewDays(c, overviewDayOptions[choice])
+		}
+		if ui.Button(c, "刷新").Clicked() {
+			s.refreshCompareOverviews()
+			c.Invalidate()
+		}
+	})
+
+	states := s.compareSnapshot(sites)
+	hasAny := false
+	for _, state := range states {
+		if state.Overview != nil {
+			hasAny = true
+		}
+	}
+	if !hasAny {
+		loading := false
+		for _, state := range states {
+			if state.Loading || state.Refreshing {
+				loading = true
+			}
+		}
+		if loading {
+			emptyState(c, t, StatusLoading, "正在读取对比站点数据",
+				"缓存不存在时读取 Search Console 与 GA4；已缓存站点会立即显示。", nil)
+			return
+		}
+		emptyState(c, t, StatusError, "对比数据不可用",
+			"选中站点均未返回可用数据；请检查 Google 授权或稍后重试。", nil)
+		return
+	}
+
+	rows := make([][]string, 0, len(sites))
+	for _, site := range sites {
+		state, ok := states[site.Key]
+		if !ok || state.Overview == nil {
+			status := "读取中"
+			if ok && state.Err != "" {
+				status = "失败"
+			}
+			rows = append(rows, []string{site.Label, status, "—", "—", "—", "—", "—", "—", "—"})
+			continue
+		}
+		overview := state.Overview
+		ga4Sessions, ga4Users := "—", "—"
+		if overview.GA4.Connected {
+			ga4Sessions = formatCount(overview.GA4.Sessions)
+			ga4Users = formatCount(overview.GA4.Users)
+		}
+		health := "—"
+		if overview.Health.Known {
+			health = fmt.Sprintf("%d %s", overview.Health.Score, overview.Health.Grade)
+		}
+		rows = append(rows, []string{
+			site.Label, cacheAgeText(state.CacheAt),
+			formatCount(overview.Search.Clicks), formatCount(overview.Search.Impressions),
+			formatPercent(overview.Search.CTR), formatPosition(overview.Search.Position),
+			ga4Sessions, ga4Users, health,
+		})
+	}
+	overviewTableCard(c, t, "站点指标对比", "点击/展示来自 GSC，会话/用户来自 GA4",
+		[]string{"站点", "数据", "点击", "展示", "CTR", "排名", "会话", "用户", "健康"},
+		[]float32{2.2, 1.2, 0.9, 0.9, 0.8, 0.8, 0.9, 0.9, 0.9}, rows)
+
+	for _, site := range sites {
+		if state, ok := states[site.Key]; ok && state.Err != "" {
+			renderStatus(c, t, StatusPartial, site.Label+" 刷新失败："+state.Err)
+		}
+	}
+
+	metricLabels := []string{"点击", "展示", "会话", "用户", "关键事件"}
+	if s.compareMetric < 0 || s.compareMetric >= len(metricLabels) {
+		s.compareMetric = 0
+	}
+	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+		ui.Text(c, "趋势对比").FontSize(13).FontWeight(600)
+		ui.Segmented(c, &s.compareMetric, metricLabels...).Label("对比指标")
+	})
+	renderCompareChart(c, t, sites, states, s.compareMetric)
+
+	for _, site := range sites {
+		state, ok := states[site.Key]
+		if !ok || state.Overview == nil || state.Overview.GA4.Connected {
+			continue
+		}
+		ui.Text(c, site.Label+" 尚未绑定 GA4，未显示会话与用户数据。").
+			FontSize(11).TextColor(t.Warning)
+	}
+}
+
+// ensureCompareOverviews 读取对比站点缓存，并在后台刷新过期数据。
+func (s *Shell) ensureCompareOverviews(c *ui.Context, sites []Site, days int) {
+	if s.dep.Overview == nil || len(sites) == 0 {
+		return
+	}
+	keys := make([]string, 0, len(sites))
+	for _, site := range sites {
+		keys = append(keys, site.Key)
+	}
+	key := fmt.Sprintf("%d|%s", days, strings.Join(keys, "|"))
+	now := time.Now()
+
+	s.compareMu.Lock()
+	if key != s.compareKey {
+		s.compareKey = key
+		s.compareStates = make(map[string]*compareOverviewState, len(sites))
+		s.compareMu.Unlock()
+		for _, site := range sites {
+			state := &compareOverviewState{}
+			if s.dep.Cache != nil {
+				overview, at, ok, err := s.dep.Cache.LoadOverview(site.Key, days)
+				if err == nil && ok {
+					state.Overview = &overview
+					state.CacheAt = at
+				}
+			}
+			s.compareMu.Lock()
+			if s.compareKey == key {
+				s.compareStates[site.Key] = state
+			}
+			s.compareMu.Unlock()
+		}
+		s.compareMu.Lock()
+	}
+	type job struct {
+		site  Site
+		token int
+	}
+	jobs := make([]job, 0, len(sites))
+	for _, site := range sites {
+		state := s.compareStates[site.Key]
+		if state == nil {
+			state = &compareOverviewState{}
+			s.compareStates[site.Key] = state
+		}
+		if state.Loading || state.Refreshing {
+			continue
+		}
+		if !state.NextRetry.IsZero() && now.Before(state.NextRetry) {
+			continue
+		}
+		stale := state.CacheAt.IsZero() || now.Sub(state.CacheAt) >= siteRefreshInterval
+		if state.Overview != nil && !stale {
+			continue
+		}
+		state.Token++
+		state.Refreshing = true
+		if state.Overview == nil {
+			state.Loading = true
+		}
+		jobs = append(jobs, job{site: site, token: state.Token})
+	}
+	s.compareMu.Unlock()
+
+	for _, item := range jobs {
+		s.fetchCompareOverview(c, item.site, days, key, item.token)
+	}
+}
+
+// fetchCompareOverview 在后台读取一个对比站点并写入缓存。
+func (s *Shell) fetchCompareOverview(c *ui.Context, site Site, days int, key string, token int) {
+	go func() {
+		s.compareSem <- struct{}{}
+		defer func() { <-s.compareSem }()
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		overview, err := s.dep.Overview.Load(ctx, dashboard.Site{
+			Key: site.Key, Domain: site.Domain, Label: site.Label,
+		}, days)
+		if err == nil && s.dep.Cache != nil {
+			_ = s.dep.Cache.SaveOverview(site.Key, days, overview)
+		}
+		s.compareMu.Lock()
+		if s.compareKey == key {
+			if state := s.compareStates[site.Key]; state != nil && state.Token == token {
+				state.Loading = false
+				state.Refreshing = false
+				if err != nil {
+					state.Err = err.Error()
+					state.NextRetry = time.Now().Add(time.Minute)
+				} else {
+					state.Overview = &overview
+					state.CacheAt = time.Now()
+					state.Err = ""
+					state.NextRetry = time.Time{}
+				}
+			}
+		}
+		s.compareMu.Unlock()
+		c.Invalidate()
+	}()
+}
+
+// compareSnapshot 返回对比状态的副本。
+func (s *Shell) compareSnapshot(sites []Site) map[string]compareOverviewState {
+	s.compareMu.Lock()
+	defer s.compareMu.Unlock()
+	out := make(map[string]compareOverviewState, len(sites))
+	for _, site := range sites {
+		if state := s.compareStates[site.Key]; state != nil {
+			out[site.Key] = *state
+		}
+	}
+	return out
+}
+
+// refreshCompareOverviews 让下一次渲染强制刷新所有对比站点。
+func (s *Shell) refreshCompareOverviews() {
+	s.compareMu.Lock()
+	for _, state := range s.compareStates {
+		state.CacheAt = time.Time{}
+		state.NextRetry = time.Time{}
+	}
+	s.compareMu.Unlock()
+}
+
+// renderCompareChart 绘制多站点趋势折线，缺失站点不补零冒充真实值。
+func renderCompareChart(c *ui.Context, t *ui.Theme, sites []Site,
+	states map[string]compareOverviewState, metric int) {
+	var rangeOverview *dashboard.Overview
+	for _, site := range sites {
+		if state, ok := states[site.Key]; ok && state.Overview != nil {
+			rangeOverview = state.Overview
+			break
+		}
+	}
+	if rangeOverview == nil {
+		return
+	}
+	start, err := time.Parse("2006-01-02", rangeOverview.Range.StartDate)
+	if err != nil {
+		return
+	}
+	end, err := time.Parse("2006-01-02", rangeOverview.Range.EndDate)
+	if err != nil || !end.After(start) {
+		return
+	}
+	type series struct {
+		label  string
+		color  ui.Color
+		points []dashboard.DayPoint
+	}
+	value := func(point dashboard.DayPoint) float64 {
+		switch metric {
+		case 1:
+			return point.Impressions
+		case 2:
+			return point.Sessions
+		case 3:
+			return point.Users
+		case 4:
+			return point.KeyEvents
+		default:
+			return point.Clicks
+		}
+	}
+	seriesList := make([]series, 0, len(sites))
+	maxValue := float64(1)
+	for index, site := range sites {
+		state, ok := states[site.Key]
+		if !ok || state.Overview == nil {
+			continue
+		}
+		seriesList = append(seriesList, series{
+			label: site.Label, color: compareSeriesColor(t, index), points: state.Overview.Daily,
+		})
+		if state.Overview.GA4.Connected || metric <= 1 {
+			for _, point := range state.Overview.Daily {
+				if v := value(point); v > maxValue {
+					maxValue = v
+				}
+			}
+		}
+	}
+	if len(seriesList) == 0 {
+		return
+	}
+	uiCard(c, t, func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(12).Wrap().Children(func() {
+			for _, item := range seriesList {
+				ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
+					ui.Box(c).Size(8, 8).Radius(4).Background(item.color)
+					ui.Text(c, item.label).FontSize(11).TextColor(t.TextMuted).SingleLine()
+				})
+			}
+		})
+		x := chart.NewTime(start, end)
+		y := chart.NewLinear(0, maxValue).Nice(4)
+		ticks := y.Ticks(4)
+		xs := make([]float32, 0)
+		for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
+			xs = append(xs, x.At(day))
+		}
+		label := func(_ chart.Side, tick chart.Tick) {
+			ui.Text(c, tick.Label).NoWrap().FontSize(10).TextColor(t.TextMuted)
+		}
+		chart.Plot(c, chart.Axes{Left: ticks, Bottom: x.Ticks(4), Label: label}, func(area ui.Element) {
+			area.Draw(func(p *ui.Painter, rect ui.Rect) {
+				for _, tick := range ticks {
+					yy := chart.Y(rect, tick.At)
+					p.Line(rect.X, yy, rect.X+rect.W, yy, 1, hairlineColor(t).Alpha(0.7))
+				}
+				for _, item := range seriesList {
+					byDate := make(map[string]float64, len(item.points))
+					for _, point := range item.points {
+						byDate[point.Date] = value(point)
+					}
+					ys := make([]float32, 0, len(xs))
+					for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
+						ys = append(ys, y.At(byDate[day.Format("2006-01-02")]))
+					}
+					p.StrokePath(chart.Line(rect, xs, ys, chart.CurveMonotone), 2, item.color)
+				}
+			})
+		}).Height(240).Gap(6)
+	})
+}
+
+// compareSeriesColor 返回对比折线的稳定颜色。
+func compareSeriesColor(t *ui.Theme, index int) ui.Color {
+	colors := []ui.Color{
+		t.Accent, PaletteFor(t).Secondary, t.Success, t.Warning, t.Danger,
+		ui.Hex("#6E7F96"), ui.Hex("#8C6FA8"), ui.Hex("#4C8C8A"),
+	}
+	return colors[index%len(colors)]
 }
 
 // renderSearchMetrics 绘制 GSC 风格的四张指标卡。

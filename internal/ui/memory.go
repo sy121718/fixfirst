@@ -101,6 +101,8 @@ func memoryKindLabel(kind string) string {
 		return "资料"
 	case "memory":
 		return "任务记忆"
+	case "reference":
+		return "SEO 规范"
 	default:
 		return "笔记"
 	}
@@ -112,6 +114,8 @@ func memoryKindColor(t *ui.Theme, kind string) ui.Color {
 		return t.Accent
 	case "memory":
 		return t.Success
+	case "reference":
+		return t.Accent
 	default:
 		return t.Warning
 	}

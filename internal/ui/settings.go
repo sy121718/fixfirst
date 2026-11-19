@@ -814,10 +814,11 @@ func renderSettingsData(c *ui.Context, s *Shell, t *ui.Theme, settings Settings)
 	uiCard(c, t, func() {
 		sectionHeading(c, t, "本机存储", "SQLite 单文件，不需要安装数据库服务")
 		metaRow(c, t, "配置目录", orUnknown(settings.ConfigRoot), ui.Color{})
-		metaRow(c, t, "SQLite", "mygo-seo.db（任务、计划、记忆、文档、排名）", ui.Color{})
+		metaRow(c, t, "SQLite", "mygo-seo.db（任务、计划、记忆、文档、排名、官方数据缓存）", ui.Color{})
 		metaRow(c, t, "偏好", "workspace-prefs.json", ui.Color{})
 		metaRow(c, t, "通知", "notifications.json（0600）", ui.Color{})
 		metaRow(c, t, "AI 配置", "ai-config.json（0600）", ui.Color{})
+		metaRow(c, t, "数据缓存", "api_cache · 约 15 分钟后台刷新", ui.Color{})
 		metaRow(c, t, "GA4 绑定", "ga4-bindings.json", ui.Color{})
 		metaRow(c, t, "令牌", "tokens.json（0600，不包含 OAuth secret）", ui.Color{})
 		ui.Text(c, "旧版 automation-tasks.json / memory.json / rank-tracking.json 会在首次启动时自动导入，原文件保留。").

@@ -110,6 +110,52 @@ func (s *Store) Add(entry Entry) (Entry, bool, error) {
 	return entry, true, nil
 }
 
+// Seed 幂等写入内置知识条目；相同 ID 更新正文但保留首次创建时间。
+// 返回本次新增的条目数。
+func (s *Store) Seed(entries []Entry) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.seedSQL(entries)
+	}
+	added := 0
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.ID) == "" || strings.TrimSpace(entry.Text) == "" {
+			continue
+		}
+		found := false
+		for index := range s.entries {
+			if s.entries[index].ID != entry.ID {
+				continue
+			}
+			s.entries[index].Kind = entry.Kind
+			s.entries[index].Title = entry.Title
+			s.entries[index].Text = entry.Text
+			s.entries[index].Source = entry.Source
+			s.entries[index].vector = localvec.Vector(entry.Title + "\n" + entry.Text)
+			found = true
+			break
+		}
+		if found {
+			continue
+		}
+		if entry.Kind == "" {
+			entry.Kind = "note"
+		}
+		entry.CreatedAt = time.Now().UTC()
+		entry.vector = localvec.Vector(entry.Title + "\n" + entry.Text)
+		s.entries = append(s.entries, entry)
+		added++
+	}
+	if added > 0 {
+		if err := s.saveLocked(); err != nil {
+			s.entries = s.entries[:len(s.entries)-added]
+			return 0, err
+		}
+	}
+	return added, nil
+}
+
 // Recent 返回最近的条目。
 func (s *Store) Recent(limit int) []Entry {
 	s.mu.Lock()

@@ -50,6 +50,12 @@ func NewDesktopShell(opts DesktopOptions) *Shell {
 	if dep.Documents == nil {
 		dep.Documents = NewLiveDocuments()
 	}
+	if dep.Cache == nil {
+		dep.Cache = NewLocalDataCache()
+	}
+	if dep.Sitemap == nil {
+		dep.Sitemap = LiveSitemapSource{}
+	}
 	return NewShell(dep)
 }
 
