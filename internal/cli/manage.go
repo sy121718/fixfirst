@@ -1044,7 +1044,6 @@ func analyticsReport(storeCfg *localcfg.Store, provider string, args []string, s
 		if fetchErr != nil {
 			return managedErr(args, stdout, stderr, "provider_failed", fetchErr.Error(), 3)
 		}
-		dataset = dataset
 	case "simple-analytics":
 		hostname := conn.Property
 		if value, ok := flagValue(args, "--hostname"); ok && value != "" {
@@ -1066,7 +1065,6 @@ func analyticsReport(storeCfg *localcfg.Store, provider string, args []string, s
 		if fetchErr != nil {
 			return managedErr(args, stdout, stderr, "provider_failed", fetchErr.Error(), 3)
 		}
-		dataset = dataset
 	default:
 		return managedErr(args, stdout, stderr, "unknown_provider", "未知统计提供方", 2)
 	}
