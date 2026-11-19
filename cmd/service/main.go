@@ -53,7 +53,8 @@ func main() {
 		os.Exit(2)
 	}
 
-	weekly := service.NewWeekly(service.ReportRunnerAdapter{Runner: reports.NewRunner()})
+	reportService := reports.NewService(reports.ProductionDepsFromEnv())
+	weekly := service.NewWeekly(service.ReportRunnerAdapter{Runner: reportService.Runner})
 	scheduler := service.NewScheduler(st,
 		service.WithSites(sites...),
 		service.WithWeekly(weekly),

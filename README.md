@@ -1,6 +1,6 @@
 # MyGo SEO 工作台
 
-当前状态：**T01–T11 已实现并通过契约/集成/UI 测试；T12 严格全量门禁通过（0 planned）；15 个 SEO Skills 已完成原生工作流，4 个浏览器/DNS/图片类按范围排除，21 项外部执行保持 dependency_missing。真实账号、付费接口与 GUI 实机验收统一标 `live_pending`，不冒充 `live_pass`。
+当前状态：**T01–T11 已实现并通过契约/集成/UI 测试；T12 严格全量门禁通过（0 planned）；15 个 SEO Skills 已完成原生工作流，4 个浏览器/DNS/图片类按范围排除，20 项外部执行保持 dependency_missing；MCP stdio 服务器与生产 DataDeps 适配器已接通。真实账号、付费接口与 GUI 实机验收统一标 `live_pending`，不冒充 `live_pass`。
 
 已确认路线：MyGo 桌面基座；全面参考 `/home/sky/project/go/artex-ko-main/` 的通用后端；SEO CLI v0.24.0 功能基线；PostgreSQL 唯一主数据库；纳入本地 SEO Skills、模型接入与知识库；范围内旧脚本业务逻辑全部原生 Go 重写，Skills 绑定内置工具，任何阶段均排除旧脚本及上游 SEO CLI 包装/过渡/回退；暂不做 Android。
 

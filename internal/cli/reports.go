@@ -181,7 +181,7 @@ func runReportsRun(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return writeCLIError(args, stdout, stderr, "SCOPE_REQUIRED", err.Error(), 2)
 	}
-	service := reports.NewService(reports.DataDeps{})
+	service := reports.NewService(reports.ProductionDepsFromEnv())
 	result, runErr := service.RunReport(context.Background(), scope, id, params)
 	if runErr != nil {
 		return writeResultError(args, stdout, stderr, runErr)
@@ -241,7 +241,7 @@ func runReportCommand(reportID string, args []string, stdout, stderr io.Writer) 
 	if err != nil {
 		return writeCLIError(args, stdout, stderr, "SCOPE_REQUIRED", err.Error(), 2)
 	}
-	service := reports.NewService(reports.DataDeps{})
+	service := reports.NewService(reports.ProductionDepsFromEnv())
 	result, runErr := service.RunReport(context.Background(), scope, reportID, params)
 	if runErr != nil {
 		return writeResultError(args, stdout, stderr, runErr)
@@ -313,7 +313,7 @@ func runMainReport(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return writeCLIError(args, stdout, stderr, "INVALID_INPUT", err.Error(), 2)
 	}
-	service := reports.NewService(reports.DataDeps{})
+	service := reports.NewService(reports.ProductionDepsFromEnv())
 	result, runErr := service.RunMain(context.Background(), scope, raw)
 	if runErr != nil {
 		return writeResultError(args, stdout, stderr, runErr)

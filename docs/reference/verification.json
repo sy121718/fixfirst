@@ -3,8 +3,8 @@
   "commit": "0c4d4fae5e0e6eb8e7dc6bd520bb9028f02ac8d4",
   "generatedAt": "2026-11-19",
   "summary": {
-    "implemented": 204,
-    "dependency_missing": 21
+    "implemented": 205,
+    "dependency_missing": 20
   },
   "notes": [
     "implemented 表示代码与契约级测试存在；不代表上游逐字节 golden 或 live 通过。",
@@ -12,7 +12,8 @@
     "weekly-audit、未接入 MCP 工具、19 Skills 原生航班仍需完成。",
     "严格全量模式：MYGO_SEO_REQUIRE_FULL_COVERAGE=1 go test ./tests/contract -run '^TestMatrixCoverage$'，存在 planned 时失败。",
     "15 个 SEO 流程/验收/解析类 Skills 已完成 Go 原生工作流；4 个浏览器/DNS/图片类按用户范围排除并标 dependency_missing。",
-    "92 项 CLI 管理入口已路由：本地配置/缓存/日志/账号引用/提供方连接/站点清单/Skill 管理/Lint 为本地实现；外部数据与付费执行保持 dependency_missing。"
+    "92 项 CLI 管理入口已路由：本地配置/缓存/日志/账号引用/提供方连接/站点清单/Skill 管理/Lint 为本地实现；外部数据与付费执行保持 dependency_missing。",
+    "MCP stdio JSON-RPC 服务已实现（initialize/tools.list/tools.call）；生产 DataDeps 适配器已支持 GSC/GA4/Bing 环境令牌与抓取/性能注入。"
   ],
   "records": [
     {
@@ -531,10 +532,10 @@
     {
       "id": "cli.mcp.serve",
       "surface": "cli",
-      "status": "dependency_missing",
-      "testCommand": "go test ./tests/contract -run '^TestCLIManagement(Surface|Local)$'",
-      "evidence": "tests/contract/cli_manage_test.go",
-      "dependency": "CLI 路由已实现；真实账号/数据/付费服务适配器未配置，保持 dependency_missing。",
+      "status": "implemented",
+      "testCommand": "go test ./tests/contract -run '^TestMCPStdioProtocol$'",
+      "evidence": "tests/contract/mcp_protocol_test.go",
+      "dependency": "协议层已实现；真实数据依赖仍 live_pending",
       "liveResult": ""
     },
     {

@@ -4,9 +4,9 @@
 
 ## 当前汇总（2026-11-19）
 
-- implemented：204
+- implemented：205
 - planned：0
-- dependency_missing：21
+- dependency_missing：20
 - contract_pass：0
 - live_pass：0
 
@@ -30,13 +30,15 @@
 | MyGo 桌面状态层 | `go test ./tests/ui -count=1` |
 | 15 个 SEO Skills 原生工作流与绑定 | `go test ./tests/contract -run '^(TestNativeSkillWorkflows|TestNativeDailyMonitoring|TestNativeContentWorkflows|TestNativeGeoSummary|TestNativeAvoidAIWriting|TestNativeSkillBindings)$'` |
 | 92 项 CLI 管理入口路由与本地副作用 | `go test ./tests/contract -run '^TestCLIManagement(Surface|Local)$'` |
+| MCP stdio JSON-RPC 协议 | `go test ./tests/contract -run '^TestMCPStdioProtocol$'` |
+| 生产 DataDeps 适配器（GSC/GA4/Bing + Crawl/Performance） | `go test ./tests/contract -run '^TestProductionDepsAdapters$'` |
 
 说明：28 报告当前使用合成契约夹具与 `TestReportParity` 比较器（排序、浮点容差、时间归一化）；上游逐字节 golden 夹具尚未取得，因此未标 `contract_pass`。
 
 ## 剩余 dependency_missing / live_pending
 
-1. **外部执行（21 项 dependency_missing）**：Google OAuth 登录/刷新、`providers run`、analytics report/properties、`mcp serve`、报告导出、`data`/`gsc-query`/`research`/`submit`/`updates`/`crawl-queue` 尚未注入真实账号或生产适配器；命令已路由并显式返回依赖缺失。
-2. **真实依赖验收**：GSC/GA4/Bing/Clicky/Simple Analytics、DataForSEO/Ahrefs、IndexNow/Index My Site、Webhook/邮件、GUI 实机均 `live_pending`。
+1. **外部执行（20 项 dependency_missing）**：Google OAuth 登录/刷新、`providers run`、analytics report/properties、报告导出、`data`/`gsc-query`/`research`/`submit`/`updates`/`crawl-queue` 尚未注入真实账号或生产适配器；命令已路由并显式返回依赖缺失。
+2. **真实依赖验收**：GSC/GA4/Bing/Clicky/Simple Analytics、DataForSEO/Ahrefs、IndexNow/Index My Site、Webhook/邮件、GUI 实机均 `live_pending`。MCP stdio 协议已可启动；真实数据通过 `SEO_GSC_ACCESS_TOKEN`/`SEO_GA4_ACCESS_TOKEN`/`SEO_BING_API_KEY` 注入，尚未做真实账号验收。
 3. **报告 golden**：需从上游固定提交取得离线行级夹具，才能从 implemented 推进到 contract_pass。
 
 ## Skills 范围

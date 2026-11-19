@@ -41,6 +41,22 @@ MYGO_SEO_SERVICE_SITES="1:2" MYGO_SEO_SERVICE_INTERVAL=5m ./service
 
 DataForSEO/Ahrefs 凭据放在被 `.gitignore` 排除的 `config.local.json`；日志、测试夹具和发行包不得包含凭据。
 
+报告数据可用受控环境令牌注入（短期验收用，仍属 live_pending）：
+
+```bash
+export SEO_GSC_ACCESS_TOKEN="..."
+export SEO_GSC_PROPERTY="sc-domain:example.com"
+export SEO_GA4_ACCESS_TOKEN="..."
+export SEO_GA4_PROPERTY="properties/123"
+export SEO_BING_API_KEY="..."
+```
+
+启动 MCP stdio 服务器（供 MCP 客户端连接）：
+
+```bash
+MYGO_SEO_WORKSPACE_ID=1 MYGO_SEO_SITE_ID=2 ./seoapp mcp serve
+```
+
 ## 未验证项
 
 真实 Google/GSC/GA4/Bing/DataForSEO/Ahrefs 连接、付费提交、Webhook/邮件投递与 Debian/KDE/Wayland GUI 实机旅程均标 `live_pending`，需真实账号与显示服务器单独验收。JS 渲染与 Lighthouse 缺失时显示 `dependency_missing`，不伪造分数。

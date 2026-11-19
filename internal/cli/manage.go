@@ -11,8 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"mygo-seo/internal/app"
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/localcfg"
+	"mygo-seo/internal/mcp"
+	"mygo-seo/internal/reports"
 	"mygo-seo/internal/skills/native"
 	"mygo-seo/internal/store"
 )
@@ -627,7 +630,22 @@ func runMCP(storeCfg *localcfg.Store, words []string, args []string, stdout, std
 	}
 	switch words[1] {
 	case "serve":
-		return managedMissing(args, stdout, stderr, "MCP 服务器的生产数据适配器")
+		if hasFlag(args, "--json") || hasFlag(args, "--test") {
+			return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{
+				"protocol": "stdio-jsonrpc", "protocolVersion": "2024-11-05",
+				"tools": 15,
+				"note":  "运行 `seoapp mcp serve`（不带 --json）启动 stdio 服务；作用域用 arguments.workspaceId/siteId 或环境变量提供",
+			}, nil)
+		}
+		registry := contracts.NewRegistry()
+		dispatcher := app.New(registry, nil)
+		mcp.RegisterReportHandlers(dispatcher, reports.NewService(reports.ProductionDepsFromEnv()))
+		server := mcp.New(registry, dispatcher)
+		if err := mcp.Serve(context.Background(), os.Stdin, os.Stdout, server); err != nil {
+			fmt.Fprintf(stderr, "mcp_serve_failed: %v\n", err)
+			return 1
+		}
+		return 0
 	case "install":
 		clients := []string{}
 		for _, name := range []string{"claude-desktop", "claude-code", "codex", "cursor"} {
@@ -693,7 +711,7 @@ func runSkill(words []string, args []string, stdout, stderr io.Writer) int {
 		if params == "" {
 			params = "{}"
 		}
-		registry := native.NewRegistry(native.Deps{})
+		registry := native.NewRegistry(native.Deps{Reports: reports.NewService(reports.ProductionDepsFromEnv())})
 		scope := contracts.Scope{Level: contracts.ScopeSite, WorkspaceID: 1, SiteID: 1}
 		result, err := registry.Run(context.Background(), name, native.Input{Scope: scope, Params: json.RawMessage(params)})
 		if err != nil {

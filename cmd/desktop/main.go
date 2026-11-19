@@ -35,7 +35,7 @@ func main() {
 
 	dispatcher := app.New(registry, db)
 	// 报告经统一 Dispatcher；生产数据依赖尚未注入时显式 dependency_missing。
-	mcp.RegisterReportHandlers(dispatcher, reports.NewService(reports.DataDeps{}))
+	mcp.RegisterReportHandlers(dispatcher, reports.NewService(reports.ProductionDepsFromEnv()))
 	shell := appui.NewDesktopShell(appui.DesktopOptions{
 		Store:      db,
 		Dispatcher: dispatcher,
