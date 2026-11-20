@@ -2,12 +2,15 @@ package docparse
 
 import (
 	"archive/zip"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/unitedrhino/docling"
 )
 
 // writeTemp 在临时目录写入文件并返回路径。
@@ -47,7 +50,7 @@ func writeZip(t *testing.T, name string, entries map[string]string) string {
 
 func TestSupportedExtensions(t *testing.T) {
 	extensions := SupportedExtensions()
-	want := []string{".chm", ".csv", ".doc", ".docx", ".eml", ".epub", ".htm", ".html", ".markdown", ".md", ".pdf", ".pptx", ".text", ".txt", ".xls", ".xlsx"}
+	want := []string{".adoc", ".asciidoc", ".bmp", ".chm", ".csv", ".doc", ".docx", ".dwg", ".dxf", ".dxfb", ".eml", ".epub", ".glb", ".htm", ".html", ".jpeg", ".jpg", ".markdown", ".md", ".pdf", ".png", ".pptx", ".svg", ".text", ".txt", ".webp", ".xls", ".xlsx"}
 	if len(extensions) != len(want) {
 		t.Fatalf("扩展名数量 = %d，期望 %d: %v", len(extensions), len(want), extensions)
 	}
@@ -165,7 +168,7 @@ func TestParseDOCX(t *testing.T) {
 		"word/document.xml":   document,
 		"docProps/core.xml":   core,
 	})
-	if _, err := parseDoclingFile(path, kindDOCX); err != nil {
+	if _, err := parseDoclingFile(path, kindDOCX, Options{}); err != nil {
 		t.Fatalf("Docling 未直接解析 DOCX: %v", err)
 	}
 	result, err := Parse(path)
@@ -305,6 +308,39 @@ func buildMinimalPDF(line string) string {
 	return builder.String()
 }
 
+func TestParseImageRequiresOCRHook(t *testing.T) {
+	path := writeTemp(t, "pixel.png", tinyPNG(t))
+	if _, err := Parse(path); err == nil || CodeOf(err) != CodeDependencyMissing {
+		t.Fatalf("无 OCR 的图片应返回 dependency_missing，err=%v", err)
+	}
+}
+
+func TestParseImageWithOCRHook(t *testing.T) {
+	path := writeTemp(t, "pixel.png", tinyPNG(t))
+	result, err := ParseWithOptions(path, Options{
+		OCRHook: func(docling.OCRRequest) (string, error) {
+			return "# 图片文字\n\n识别到的内容", nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("图片 OCR 解析失败: %v", err)
+	}
+	if result.Kind != kindImage || !strings.Contains(result.Text, "图片文字") || !strings.Contains(result.Text, "识别到的内容") {
+		t.Fatalf("图片 OCR 结果错误：%+v", result)
+	}
+}
+
+func tinyPNG(t *testing.T) string {
+	t.Helper()
+	// 1x1 透明 PNG；只用于验证扩展名分发与 OCR 钩子接线。
+	const encoded = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
 func TestUnsupportedAndMissing(t *testing.T) {
 	cases := []struct {
 		name string
@@ -313,6 +349,8 @@ func TestUnsupportedAndMissing(t *testing.T) {
 	}{
 		{name: "xlsx", path: writeTemp(t, "sheet.xlsx", "not an xlsx"), code: CodeInvalidFile},
 		{name: "doc", path: writeTemp(t, "legacy.doc", "legacy"), code: CodeInvalidFile},
+		{name: "glb", path: writeTemp(t, "model.glb", "not a glb"), code: CodeInvalidFile},
+		{name: "cad", path: writeTemp(t, "drawing.dxf", "not a cad"), code: CodeInvalidFile},
 		{name: "unknown", path: writeTemp(t, "data.bin", "x"), code: CodeUnsupportedFormat},
 		{name: "missing", path: filepath.Join(t.TempDir(), "absent.md"), code: CodeReadFailed},
 		{name: "broken-zip", path: writeTemp(t, "broken.docx", "not a zip"), code: CodeInvalidFile},

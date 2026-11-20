@@ -153,6 +153,22 @@ type Store struct {
 
 	aiMu sync.RWMutex
 	ai   AIProvider
+
+	parseMu      sync.RWMutex
+	parseOptions docparse.Options
+}
+
+// SetParseOptions 设置文档导入使用的 Docling OCR/视觉钩子；零值不调用模型。
+func (s *Store) SetParseOptions(options docparse.Options) {
+	s.parseMu.Lock()
+	s.parseOptions = options
+	s.parseMu.Unlock()
+}
+
+func (s *Store) currentParseOptions() docparse.Options {
+	s.parseMu.RLock()
+	defer s.parseMu.RUnlock()
+	return s.parseOptions
 }
 
 // Open 初始化文档库。
@@ -664,6 +680,7 @@ func (s *Store) ImportDirectoryByKB(ctx context.Context, siteKey, kbID, dir, cat
 	for _, ext := range docparse.SupportedExtensions() {
 		supported[ext] = true
 	}
+	parseOptions := s.currentParseOptions()
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
@@ -674,7 +691,7 @@ func (s *Store) ImportDirectoryByKB(ctx context.Context, siteKey, kbID, dir, cat
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
-		parsed, err := docparse.Parse(path)
+		parsed, err := docparse.ParseWithOptions(path, parseOptions)
 		if err != nil {
 			if docparse.CodeOf(err) == docparse.CodeUnsupportedFormat {
 				result.Skipped++

@@ -29,6 +29,9 @@ type Config struct {
 	RerankURL string `json:"rerankUrl,omitempty"`
 	// RerankModel 是可选 rerank 模型名。
 	RerankModel string `json:"rerankModel,omitempty"`
+	// DoclingVision 启用文档 OCR/视觉增强；默认关闭，启用后导入文档时会把
+	// 扫描页/疑难页按需发送到配置的多模态模型。
+	DoclingVision bool `json:"doclingVision,omitempty"`
 	// TimeoutSeconds 是单次请求超时秒数，默认 30。
 	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
 }

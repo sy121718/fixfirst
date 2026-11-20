@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/docbase"
 	"mygo-seo/internal/docparse"
 )
@@ -176,7 +177,10 @@ func (s *Shell) renderDocumentActions(c *ui.Context, kb docbase.KnowledgeBase, d
 				ui.TextInput(c, &s.docDir).FillWidth().Label("知识库目录")
 			})
 			formField(c, t, "分类", func() { renderWriteCategory(c, "导入分类", &s.docImportCategory) })
-			ui.Text(c, "支持 "+strings.Join(docparse.SupportedExtensions(), " / ")+"；PDF/Office 等复杂格式由内置 Docling 解析，pdftotext 仅作 PDF 回退。相同路径的文件更新版本。").FontSize(13).TextColor(t.TextMuted)
+			ui.Text(c, "支持 "+strings.Join(docparse.SupportedExtensions(), " / ")+"；复杂格式由内置 Docling 解析。扫描件/图片需先在设置 → AI 提供方启用文档 OCR/视觉增强；SVG/CAD/GLB 为纯 Go 解析。相同路径的文件更新版本。").FontSize(13).TextColor(t.TextMuted)
+			if cfg, cfgErr := aicfg.Load(); cfgErr == nil && cfg.DoclingVision {
+				settingsNote(c, "已启用文档 OCR/视觉增强：扫描页/疑难页会发送到已配置的多模态模型，OCR 与视觉各自最多 20 页。", t.Warning)
+			}
 		}, func() {
 			dir, category := strings.TrimSpace(s.docDir), s.docImportCategory
 			if dir == "" {

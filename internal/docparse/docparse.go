@@ -1,10 +1,11 @@
 // Package docparse 为本地知识库提供文档解析：把 Markdown、纯文本、HTML、
-// PDF、DOCX/PPTX/DOC、XLSX/XLS/CSV、EML、EPUB 与 CHM 转换为可入库的
-// Markdown/纯文本。复杂格式优先使用纯 Go 的 Docling，不要求 Python 服务；
-// 单个输入文件上限 10MB，返回的标题与正文各自不超过 2MB。
+// PDF、DOCX/PPTX/DOC、XLSX/XLS/CSV、EML、EPUB、CHM、AsciiDoc、图片/SVG、
+// CAD(DWG/DXF) 与 GLB 转换为可入库的 Markdown/纯文本。复杂格式优先使用纯 Go 的 Docling，
+// 不要求 Python 服务；单个输入文件上限 10MB，标题与正文各自不超过 2MB。
 //
-// PDF/DOCX/PPTX 若 Docling 解析失败，会回退到原有的轻量解析器；PDF 的
-// 回退仍可能依赖系统 pdftotext，缺失时返回 dependency_missing，不伪造文本。
+// 图片的文字识别需要注入 OCRHook；SVG/CAD/GLB 由 Docling 纯 Go 规则解析。
+// PDF/DOCX/PPTX 若 Docling 解析失败，会回退到原有轻量解析器；PDF 的回退仍
+// 可能依赖系统 pdftotext，缺失时返回 dependency_missing，不伪造文本。
 package docparse
 
 import (
@@ -43,6 +44,11 @@ const (
 	kindEPUB     = "epub"
 	kindCHM      = "chm"
 	kindEML      = "eml"
+	kindImage    = "image"
+	kindSVG      = "svg"
+	kindCAD      = "cad"
+	kindGLB      = "glb"
+	kindAsciiDoc = "asciidoc"
 )
 
 // 错误码，便于调用方按类别处理失败。
@@ -77,6 +83,18 @@ var supportedExtensions = map[string]string{
 	".epub":     kindEPUB,
 	".chm":      kindCHM,
 	".eml":      kindEML,
+	".png":      kindImage,
+	".jpg":      kindImage,
+	".jpeg":     kindImage,
+	".bmp":      kindImage,
+	".webp":     kindImage,
+	".svg":      kindSVG,
+	".dwg":      kindCAD,
+	".dxf":      kindCAD,
+	".dxfb":     kindCAD,
+	".glb":      kindGLB,
+	".adoc":     kindAsciiDoc,
+	".asciidoc": kindAsciiDoc,
 }
 
 // ParseResult 是一次文档解析的结果。
@@ -86,7 +104,7 @@ type ParseResult struct {
 	// Text 是提取出的正文文本。
 	Text string
 	// Kind 是文档类型，取值 markdown、text、html、docx、pptx、pdf、xlsx、
-	// xls、csv、doc、epub、chm、eml。
+	// xls、csv、doc、epub、chm、eml、asciidoc、image、svg、cad、glb。
 	Kind string
 }
 
@@ -120,11 +138,28 @@ func SupportedExtensions() []string {
 	return extensions
 }
 
+// Options 是 Docling 的可选增强；零值不调用任何模型。
+// OCRHook 用于扫描页/图片文字识别，PDFVisualHook 用于疑难页、图片表格和公式的
+// 结构化增强。两个钩子都由调用方注入，docparse 自身不读取凭据、不发网络请求。
+type Options struct {
+	OCRHook           docling.OCRHook
+	PDFVisualHook     docling.PDFVisualHook
+	PDFVisualAlways   bool
+	MaxPDFVisualPages int
+	GarbageThreshold  float64
+}
+
 // Parse 解析指定路径的文件，按扩展名选择解析器。复杂格式优先走 Docling，
-// 原有解析器只作为失败回退。
+// 原有解析器只作为失败回退；不启用 OCR/视觉增强。
 //
 // 返回的错误均为 *Error，可用 CodeOf 判断错误类别。
 func Parse(path string) (ParseResult, error) {
+	return ParseWithOptions(path, Options{})
+}
+
+// ParseWithOptions 与 Parse 相同，但可注入 Docling OCR/视觉增强钩子。
+// 图片没有 OCRHook 时返回 dependency_missing；SVG/CAD/GLB 由纯 Go 规则解析。
+func ParseWithOptions(path string, options Options) (ParseResult, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return ParseResult{}, &Error{Code: CodeReadFailed, Message: fmt.Sprintf("读取文件失败: %v", err)}
@@ -148,25 +183,35 @@ func Parse(path string) (ParseResult, error) {
 	case ".html", ".htm":
 		return parseHTMLFile(path)
 	case ".docx":
-		return parseDoclingWithFallback(path, kindDOCX, parseDOCX)
+		return parseDoclingWithFallback(path, kindDOCX, options, parseDOCX)
 	case ".pptx":
-		return parseDoclingWithFallback(path, kindPPTX, parsePPTX)
+		return parseDoclingWithFallback(path, kindPPTX, options, parsePPTX)
 	case ".pdf":
-		return parseDoclingWithFallback(path, kindPDF, parsePDF)
+		return parseDoclingWithFallback(path, kindPDF, options, parsePDF)
 	case ".xlsx":
-		return parseDoclingFile(path, kindXLSX)
+		return parseDoclingFile(path, kindXLSX, options)
 	case ".xls":
-		return parseDoclingFile(path, kindXLS)
+		return parseDoclingFile(path, kindXLS, options)
 	case ".csv":
-		return parseDoclingFile(path, kindCSV)
+		return parseDoclingFile(path, kindCSV, options)
 	case ".doc":
-		return parseDoclingFile(path, kindDOC)
+		return parseDoclingFile(path, kindDOC, options)
 	case ".epub":
-		return parseDoclingFile(path, kindEPUB)
+		return parseDoclingFile(path, kindEPUB, options)
 	case ".chm":
-		return parseDoclingFile(path, kindCHM)
+		return parseDoclingFile(path, kindCHM, options)
 	case ".eml":
-		return parseDoclingFile(path, kindEML)
+		return parseDoclingFile(path, kindEML, options)
+	case ".png", ".jpg", ".jpeg", ".bmp", ".webp":
+		if options.OCRHook == nil {
+			return ParseResult{}, &Error{
+				Code:    CodeDependencyMissing,
+				Message: "图片解析需要启用文档 OCR 并配置多模态模型；不会伪造图片文字",
+			}
+		}
+		return parseDoclingFile(path, supportedExtensions[ext], options)
+	case ".svg", ".dwg", ".dxf", ".dxfb", ".glb", ".adoc", ".asciidoc":
+		return parseDoclingFile(path, supportedExtensions[ext], options)
 	case ".ppt":
 		return ParseResult{}, &Error{
 			Code:    CodeUnsupportedFormat,
@@ -182,8 +227,8 @@ func Parse(path string) (ParseResult, error) {
 
 // parseDoclingWithFallback 先用纯 Go Docling 解析复杂文档，失败时回退到
 // 已有的轻量解析器；Docling 成功时不再依赖 pdftotext 等外部命令。
-func parseDoclingWithFallback(path, kind string, fallback func(string) (ParseResult, error)) (ParseResult, error) {
-	parsed, err := parseDoclingFile(path, kind)
+func parseDoclingWithFallback(path, kind string, options Options, fallback func(string) (ParseResult, error)) (ParseResult, error) {
+	parsed, err := parseDoclingFile(path, kind, options)
 	if err == nil {
 		return parsed, nil
 	}
@@ -195,7 +240,7 @@ func parseDoclingWithFallback(path, kind string, fallback func(string) (ParseRes
 }
 
 // parseDoclingFile 用 Docling 的统一入口解析并导出 Markdown 正文。
-func parseDoclingFile(path, kind string) (result ParseResult, err error) {
+func parseDoclingFile(path, kind string, options Options) (result ParseResult, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			result = ParseResult{}
@@ -206,7 +251,13 @@ func parseDoclingFile(path, kind string) (result ParseResult, err error) {
 	if err != nil {
 		return ParseResult{}, err
 	}
-	document, err := docling.ParseByExt(filepath.Base(path), data)
+	document, err := docling.ParseByExtWithOptions(filepath.Base(path), data, docling.ParseOptions{
+		OCRHook:           options.OCRHook,
+		PDFVisualHook:     options.PDFVisualHook,
+		PDFVisualAlways:   options.PDFVisualAlways,
+		MaxPDFVisualPages: options.MaxPDFVisualPages,
+		GarbageThreshold:  options.GarbageThreshold,
+	})
 	if err != nil {
 		return ParseResult{}, &Error{Code: CodeInvalidFile, Message: fmt.Sprintf("Docling 解析失败: %v", err)}
 	}

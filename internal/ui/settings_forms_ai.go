@@ -70,6 +70,11 @@ func renderSettingsAI(c *ui.Context, s *Shell, t *ui.Theme) {
 		} else {
 			metaRow(c, t, "Rerank", "未配置，使用本地混合打分", t.TextMuted)
 		}
+		if cfg.DoclingVision {
+			metaRow(c, t, "文档 OCR/视觉", "已启用，按需发送扫描页/疑难页", t.Warning)
+		} else {
+			metaRow(c, t, "文档 OCR/视觉", "未启用，复杂文档只用纯 Go 规则", t.TextMuted)
+		}
 		metaRow(c, t, "最近连接测试", result, ui.Color{})
 		settingsNote(c, s.aiNotice, t.TextMuted)
 		if ui.Button(c, "配置 AI 提供方").Clicked() && s.readAISettings() {
@@ -119,6 +124,8 @@ func renderSettingsAI(c *ui.Context, s *Shell, t *ui.Theme) {
 		settingsInput(c, t, "API Key", &s.aiDraft.APIKey, "sk-…", true)
 		settingsInput(c, t, "Embedding 模型", &s.aiDraft.EmbeddingModel, "留空不启用向量模型", false)
 		settingsInput(c, t, "对话模型", &s.aiDraft.ChatModel, "留空不启用问答", false)
+		ui.Checkbox(c, &s.aiDraft.DoclingVision, "启用文档 OCR/视觉增强（按需发送扫描页/疑难页）")
+		settingsNote(c, "需要支持图片输入的多模态对话模型；OCR 与视觉各自最多 20 页会发送到模型，可能产生模型费用。默认关闭。", t.Warning)
 		settingsInput(c, t, "请求超时（秒）", &s.aiTimeout, "30", false)
 		settingsInput(c, t, "Rerank URL", &s.aiDraft.RerankURL, "留空使用本地混合打分", false)
 		settingsInput(c, t, "Rerank 模型", &s.aiDraft.RerankModel, "可选，如 bge-reranker-v2-m3", false)
@@ -146,6 +153,9 @@ func (s *Shell) aiDraftConfig() (aicfg.Config, string) {
 		return cfg, "请求超时必须是有效的正整数（秒）。"
 	}
 	cfg.TimeoutSeconds = int(seconds)
+	if cfg.DoclingVision && !cfg.ChatReady() {
+		return cfg, "启用文档 OCR/视觉增强需要配置对话模型。继续配置后再保存。"
+	}
 	for _, field := range []struct{ label, value string }{{"API Base URL", strings.TrimSpace(s.aiDraft.BaseURL)}, {"Rerank URL", cfg.RerankURL}} {
 		if field.value != "" {
 			u, err := url.Parse(field.value)

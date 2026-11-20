@@ -2,9 +2,14 @@ package docbase
 
 import (
 	"context"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/unitedrhino/docling"
+
+	"mygo-seo/internal/docparse"
 )
 
 func TestImportDirectoryParsesHTMLAndSkipsUnsupported(t *testing.T) {
@@ -43,5 +48,29 @@ func TestImportDirectoryParsesHTMLAndSkipsUnsupported(t *testing.T) {
 	}
 	if len(hits) == 0 {
 		t.Fatal("HTML 正文没有被索引")
+	}
+}
+
+func TestImportDirectoryUsesDoclingParseOptions(t *testing.T) {
+	store, _ := openStore(t)
+	dir := t.TempDir()
+	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	data, err := base64.StdEncoding.DecodeString(png)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scan.png"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store.SetParseOptions(docparse.Options{OCRHook: func(docling.OCRRequest) (string, error) {
+		return "# 扫描件\n\n图片中的文字", nil
+	}})
+	result, err := store.ImportDirectory(context.Background(), "site-a", dir, "reference")
+	if err != nil || result.Imported != 1 || len(result.Errors) != 0 {
+		t.Fatalf("图片导入结果：%+v %v", result, err)
+	}
+	docs, err := store.List(context.Background(), "site-a", "")
+	if err != nil || len(docs) != 1 || docs[0].Kind != "image" {
+		t.Fatalf("图片文档：%v %+v", err, docs)
 	}
 }

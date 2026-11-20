@@ -2,14 +2,20 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"strings"
 	"sync"
+	"time"
 
 	"mygo-seo/internal/ai"
 	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/docbase"
+	"mygo-seo/internal/docparse"
 	"mygo-seo/internal/localcfg"
 	"mygo-seo/internal/localdb"
+
+	"github.com/unitedrhino/docling/llmocr"
 )
 
 // DocumentSource 提供本地文档知识库。
@@ -62,8 +68,63 @@ func (l *LiveDocuments) storeOrError() (*docbase.Store, error) {
 	if provider, providerErr := loadAIProvider(); providerErr == nil && provider != nil {
 		store.SetAI(provider)
 	}
+	if options, optionsErr := loadDoclingOptions(); optionsErr == nil {
+		store.SetParseOptions(options)
+	}
 	l.store = store
 	return store, nil
+}
+
+// doclingModelPageLimit 限制单次导入发送给多模态模型的页数，避免未知费用失控。
+const doclingModelPageLimit = 20
+
+// loadDoclingOptions 把已保存的 AI 配置转换为 Docling 的按需 OCR/视觉钩子。
+// 只有用户在设置中显式启用 DoclingVision 时才会创建钩子；默认零值不调用模型。
+func loadDoclingOptions() (docparse.Options, error) {
+	cfg, err := aicfg.Load()
+	if err != nil {
+		return docparse.Options{}, err
+	}
+	if !cfg.DoclingVision {
+		return docparse.Options{}, nil
+	}
+	if !cfg.ChatReady() {
+		return docparse.Options{}, fmt.Errorf("文档 OCR/视觉增强需要配置对话模型")
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	apiKey := cfg.APIKey
+	switch cfg.Backend {
+	case "ollama":
+		if baseURL == "" {
+			baseURL = ai.DefaultOllamaBaseURL
+		}
+		if !strings.HasSuffix(baseURL, "/v1") {
+			baseURL += "/v1"
+		}
+		if apiKey == "" {
+			apiKey = "ollama"
+		}
+	default:
+		if baseURL == "" {
+			baseURL = llmocr.DefaultBaseURL
+		}
+		if !strings.HasSuffix(baseURL, "/v1") {
+			baseURL += "/v1"
+		}
+	}
+	client, err := llmocr.NewOpenAIClient(llmocr.OpenAIConfig{
+		BaseURL: baseURL, APIKey: apiKey, Model: cfg.ChatModel,
+		Timeout: time.Duration(cfg.TimeoutSeconds) * time.Second,
+	})
+	if err != nil {
+		return docparse.Options{}, err
+	}
+	return docparse.Options{
+		OCRHook:           llmocr.NewOCRHook(client, llmocr.Options{MaxPages: doclingModelPageLimit}),
+		PDFVisualHook:     llmocr.NewPDFVisualHook(client, llmocr.Options{MaxPages: doclingModelPageLimit}),
+		MaxPDFVisualPages: doclingModelPageLimit,
+		GarbageThreshold:  0.3,
+	}, nil
 }
 
 // loadAIProvider 按本地 AI 配置创建知识库客户端；未配置时返回 nil。
@@ -214,5 +275,10 @@ func (l *LiveDocuments) ReloadAI() error {
 		return err
 	}
 	store.SetAI(provider)
+	options, err := loadDoclingOptions()
+	if err != nil {
+		return err
+	}
+	store.SetParseOptions(options)
 	return nil
 }
