@@ -23,12 +23,18 @@ func TestOpenCreatesSchema(t *testing.T) {
 	for _, table := range []string{
 		"automation_tasks", "automation_schedules", "memory_entries",
 		"rank_keywords", "rank_checks",
-		"research_runs", "research_rows", "research_tasks",
+		"research_runs", "research_rows", "research_tasks", "research_projects", "research_batches",
 		"ai_chat_sessions", "ai_chat_messages",
 	} {
 		var name string
 		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err != nil {
 			t.Fatalf("缺少表 %s: %v", table, err)
+		}
+	}
+	for _, column := range []string{"batch_id", "view"} {
+		var count int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('research_runs') WHERE name=?`, column).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("research_runs 缺少列 %s: %v", column, err)
 		}
 	}
 }

@@ -144,6 +144,10 @@ type Request struct {
 	Brand       []string
 	Currency    string
 	Refresh     bool
+	// View 是桌面端派生展示视图（如 keyword_competitors），不参与缓存键。
+	View string `json:"view,omitempty"`
+	// AllowExternal 只用于桌面端显式竞品动作；提供方请求不读取该字段。
+	AllowExternal bool `json:"allowExternal,omitempty"`
 }
 
 // PollRef 是一次免费的提供方任务查询。

@@ -61,7 +61,7 @@ func (s *Shell) renderResearchCenter(c *ui.Context, t *ui.Theme, site Site) {
 		})
 	}
 	if status.Embedding {
-		settingsNote(c, "已配置 embedding：研究摘要归档到「SEO 研究数据」时会发送到该服务生成语义向量；研究结果本身仍保存在本机。", t.Warning)
+		settingsNote(c, "已配置 embedding：研究摘要默认只写本地特征向量；运行前勾选后才会发送摘要生成语义向量。", t.Warning)
 	} else {
 		settingsNote(c, "未配置 embedding：研究摘要只写入「SEO 研究数据」库并生成本地特征向量，能按关键词与本地特征检索，但不会发送给模型。", t.TextMuted)
 	}
@@ -174,6 +174,7 @@ func (s *Shell) openResearchRun(site Site, action string) {
 	s.research.depth = ""
 	s.research.limit = ""
 	s.research.confirm = false
+	s.research.semantic = false
 	s.openAction(researchRunDrawer)
 }
 
@@ -311,6 +312,9 @@ func (s *Shell) renderResearchRunDrawer(c *ui.Context, t *ui.Theme, site Site, s
 				}
 			})
 		}
+		if status.Embedding {
+			ui.Checkbox(c, &s.research.semantic, "同时生成语义向量（会把研究摘要发送到 embedding 服务）")
+		}
 		if status.Configured {
 			ui.Checkbox(c, &s.research.confirm, "我确认本次运行会产生 DataForSEO 费用")
 		} else {
@@ -342,6 +346,8 @@ func (s *Shell) startResearchRun(c *ui.Context, site Site) {
 	s.research.confirm = false
 	s.research.setRunning(site, draft.Action, true)
 	s.research.invalidateLatest()
+	s.research.archives = nil
+	s.research.archivesSite = ""
 	s.research.setNotice(site.Key, "已发起付费研究，完成后会显示结果与费用")
 	s.closeAction()
 	view, _ := researchdata.View(draft.Action)
@@ -434,6 +440,60 @@ func (s *Shell) renderResearchResultDrawer(c *ui.Context, t *ui.Theme, site Site
 					}
 				}
 			})
+		}
+		if run.View == "keyword_competitors" && len(s.research.rows) > 0 {
+			competitors := researchdata.KeywordCompetitors(s.research.rows, run.TargetDomain)
+			sectionHeading(c, t, "竞品站点", fmt.Sprintf("%d 个", len(competitors)))
+			if len(competitors) == 0 {
+				ui.Text(c, "SERP 中没有找到可聚合的竞品域名。").FontSize(12).TextColor(t.TextMuted)
+			} else {
+				ui.Text(c, "按命中关键词数和最佳位置排序；这是 SERP 结果聚合，不是 Google 官方竞品报告。").
+					FontSize(10).TextColor(t.TextMuted)
+				ui.Row(c).FillWidth().Padding(6, 8).Gap(8).Background(subtleColor(t)).Children(func() {
+					for _, label := range []string{"域名", "命中词", "最佳位置", "平均位置", "最佳 URL"} {
+						ui.Text(c, label).FontSize(10).FontWeight(600).TextColor(t.TextMuted).Grow(1).MinWidth(0).SingleLine()
+					}
+				})
+				shown := len(competitors)
+				if shown > 10 {
+					shown = 10
+				}
+				for _, item := range competitors[:shown] {
+					item := item
+					ui.Row(c).FillWidth().Padding(5, 8).Gap(8).Children(func() {
+						ui.Text(c, item.Domain).FontSize(11).Grow(1).MinWidth(0).SingleLine()
+						ui.Text(c, fmt.Sprintf("%d", item.KeywordCount)).FontSize(11).Grow(1).MinWidth(0)
+						ui.Text(c, fmt.Sprintf("%d", item.BestPosition)).FontSize(11).Grow(1).MinWidth(0)
+						ui.Text(c, fmt.Sprintf("%.1f", item.AvgPosition)).FontSize(11).Grow(1).MinWidth(0)
+						ui.Text(c, item.URL).FontSize(10).TextColor(t.TextMuted).Grow(2).MinWidth(0).SingleLine().Tooltip(item.URL)
+					})
+				}
+				if len(competitors) > shown {
+					ui.Text(c, fmt.Sprintf("仅显示前 %d 个竞品域名。", shown)).FontSize(10).TextColor(t.TextMuted)
+				}
+				domains := topCompetitorDomains(s.research.rows, run.TargetDomain, 3)
+				if len(domains) > 0 {
+					ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+						if ui.Button(c, "分析前 3 个竞品关键词").Clicked() {
+							s.openCompetitorBatch(site, domains, "keywords")
+						}
+						if ui.Button(c, "分析前 3 个竞品外链").Clicked() {
+							s.openCompetitorBatch(site, domains, "backlinks")
+						}
+					})
+				}
+			}
+		}
+		if run.Action == research.ActionKeywordIdeas && len(s.research.rows) > 0 {
+			keywords := topKeywordIdeas(s.research.rows, 5)
+			if len(keywords) > 0 {
+				ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "想继续找这些关键词的竞品站点？").FontSize(11).TextColor(t.TextMuted).Grow(1)
+					if ui.Button(c, "用前 5 个关键词找竞品").Clicked() {
+						s.openKeywordCompetitorBatch(site, keywords)
+					}
+				})
+			}
 		}
 		s.renderResearchRows(c, t, site, run, view)
 	}, func() {
@@ -633,6 +693,7 @@ func (s *Shell) continueResearch(c *ui.Context, site Site, run researchdata.Run)
 		updated, err := s.dep.Research.Continue(ctx, site, run.ID)
 		s.research.setRunning(site, key, false)
 		s.research.invalidateLatest()
+		s.research.batchViewLoaded = ""
 		s.research.requestReload(run.ID)
 		if err != nil {
 			s.research.setNotice(site.Key, "继续获取失败："+err.Error())

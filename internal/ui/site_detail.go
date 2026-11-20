@@ -11,8 +11,12 @@ import (
 const detailDrawerAction = "site-detail-row"
 
 var detailTabs = [...]struct{ kind, label string }{
-	{"overview", "总览"}, {"queries", "关键词"}, {"ranks", "排名"}, {"pages", "页面"}, {"audits", "体检"}, {"activity", "操作记录"},
+	{"overview", "总览"}, {"queries", "关键词"}, {"ranks", "排名"}, {"pages", "页面"}, {"audits", "体检"},
+	{"research", "研究"}, {"activity", "操作记录"},
 }
+
+// detailResearchTab 是站点动作台所在标签，不读取 GSC 明细。
+const detailResearchTab = 5
 
 type detailPane struct {
 	detailRow
@@ -235,6 +239,10 @@ func (s *Shell) renderSiteDetail(c *ui.Context) {
 			}
 		}
 	})
+	if d.tab == detailResearchTab {
+		s.renderResearchHub(c, t, site)
+		return
+	}
 	if d.local == nil {
 		d.local = s.readDetailLocal(site, d.days)
 	}

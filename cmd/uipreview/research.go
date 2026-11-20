@@ -7,14 +7,16 @@ import (
 
 	appui "mygo-seo/internal/ui"
 
+	"mygo-seo/internal/docbase"
 	"mygo-seo/internal/research"
 	"mygo-seo/internal/researchdata"
 )
 
 const (
-	previewResearchOld = "research-serp-old"
-	previewResearchNew = "research-serp-new"
-	previewResearchKW  = "research-ranked"
+	previewResearchOld  = "research-serp-old"
+	previewResearchNew  = "research-serp-new"
+	previewResearchKW   = "research-ranked"
+	previewResearchComp = "research-competitors"
 )
 
 // researchFake 提供离线研究记录；预览不会发起任何付费调用。
@@ -61,7 +63,17 @@ func previewResearchRuns() []researchdata.Run {
 	ranked.StartedAt = start.Add(-24 * time.Hour)
 	rankedFinished := start.Add(-23 * time.Hour)
 	ranked.FinishedAt = &rankedFinished
-	return []researchdata.Run{current, ranked, old}
+	competitors := base
+	competitors.ID = previewResearchComp
+	competitors.Action = research.ActionSerp
+	competitors.View = "keyword_competitors"
+	competitors.Status = researchdata.StatusSucceeded
+	competitors.KBStatus = researchdata.KBStatusLocalOnly
+	competitors.RowsCount = 5
+	competitors.StartedAt = start.Add(-time.Hour)
+	competitorsFinished := start.Add(-58 * time.Minute)
+	competitors.FinishedAt = &competitorsFinished
+	return []researchdata.Run{current, ranked, competitors, old}
 }
 
 func previewOldRows() []researchdata.Row {
@@ -88,6 +100,16 @@ func previewRankedRows() []researchdata.Row {
 		{"keyword": "seo audit", "position": 3, "url": "https://demo-a.example/a", "domain": "demo-a.example", "search_volume": 1200, "etv": 42},
 		{"keyword": "index coverage", "position": 6, "url": "https://demo-a.example/c", "domain": "demo-a.example", "search_volume": 480, "etv": 12},
 		{"keyword": "technical seo", "position": 12, "url": "https://demo-a.example/e", "domain": "demo-a.example", "search_volume": 260, "etv": 3},
+	})
+}
+
+func previewCompetitorRows() []researchdata.Row {
+	return researchdata.NormalizeRows(research.ActionSerp, []map[string]any{
+		{"keyword": "seo audit", "position": 2, "url": "https://one.example/a", "domain": "one.example"},
+		{"keyword": "seo audit", "position": 4, "url": "https://two.example/a", "domain": "two.example"},
+		{"keyword": "index coverage", "position": 3, "url": "https://one.example/b", "domain": "one.example"},
+		{"keyword": "index coverage", "position": 7, "url": "https://three.example/b", "domain": "three.example"},
+		{"keyword": "seo audit", "position": 8, "url": "https://demo-a.example/a", "domain": "demo-a.example"},
 	})
 }
 
@@ -142,6 +164,9 @@ func (f researchFake) Get(_ appui.Site, runID string) (researchdata.Run, error) 
 
 func (researchFake) Runs(_ appui.Site, action string, _ time.Time) ([]researchdata.Run, error) {
 	runs := previewResearchRuns()
+	if action == "" {
+		return runs, nil
+	}
 	matched := make([]researchdata.Run, 0, 2)
 	for _, run := range runs {
 		if run.Action == action {
@@ -159,6 +184,8 @@ func (researchFake) Rows(_ appui.Site, runID string) ([]researchdata.Row, error)
 		return previewNewRows(), nil
 	case previewResearchKW:
 		return previewRankedRows(), nil
+	case previewResearchComp:
+		return previewCompetitorRows(), nil
 	}
 	return nil, nil
 }
@@ -167,4 +194,77 @@ func (researchFake) Tasks(appui.Site, string) ([]researchdata.Task, error) { ret
 
 func (researchFake) Diff(_ appui.Site, before, after researchdata.Run) (researchdata.Diff, error) {
 	return researchdata.DiffRuns(before, after, previewOldRows(), previewNewRows()), nil
+}
+
+func previewBatch() researchdata.Batch {
+	now := time.Date(2026, 11, 20, 9, 10, 0, 0, time.UTC)
+	return researchdata.Batch{
+		WorkspaceID: 1, SiteKey: previewSiteKey, ID: "preview-batch",
+		Title: "关键词机会", Status: researchdata.BatchStatusComplete,
+		ActionsJSON:   `[{"action":"keyword_ideas"},{"action":"serp","view":"keyword_competitors"}]`,
+		PlanJSON:      `{"actions":["keyword_ideas","keyword_competitors"],"keywords":["seo audit"],"rationale":"先扩展关键词，再按 SERP 找竞品"}`,
+		CostEstimated: "0.09", CostActual: "0.08", CostCurrency: "USD",
+		CreatedAt: now, Note: "成功 2，失败 0，待续取 0",
+	}
+}
+
+func (researchFake) PrepareBatch(_ appui.Site, draft researchdata.BatchDraft) (researchdata.BatchPreview, error) {
+	preview := researchdata.BatchPreview{Estimate: "0.06"}
+	for _, action := range draft.Actions {
+		view, _ := researchdata.View(action.Action)
+		label := view.Label
+		if action.View == "keyword_competitors" {
+			label = "关键词竞品"
+		}
+		if action.External {
+			label += " · " + action.Target
+		}
+		preview.Items = append(preview.Items, researchdata.PreparedAction{Action: action, Label: label, Estimate: "0.02"})
+	}
+	return preview, nil
+}
+
+func (f researchFake) RunBatch(_ context.Context, _ appui.Site, _ researchdata.BatchDraft, progress func(researchdata.Run)) (researchdata.Batch, error) {
+	batch := previewBatch()
+	if progress != nil {
+		progress(previewResearchRuns()[0])
+	}
+	return batch, nil
+}
+
+func (researchFake) Batches(appui.Site, int) ([]researchdata.Batch, error) {
+	return []researchdata.Batch{previewBatch()}, nil
+}
+
+func (researchFake) Batch(appui.Site, string) (researchdata.Batch, error) { return previewBatch(), nil }
+
+func (researchFake) RunsByBatch(appui.Site, string) ([]researchdata.Run, error) {
+	runs := previewResearchRuns()
+	if len(runs) > 2 {
+		runs = runs[:2]
+	}
+	return runs, nil
+}
+
+func (researchFake) Projects(context.Context, int64) ([]researchdata.Project, error) {
+	return []researchdata.Project{{
+		ID: "preview-project", WorkspaceID: 1, Domain: "competitor.example",
+		SiteKey: "research:competitor.example", Label: "competitor.example",
+		CreatedAt:  time.Date(2026, 11, 19, 8, 0, 0, 0, time.UTC),
+		LastUsedAt: time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC),
+	}}, nil
+}
+
+func (researchFake) CreateProject(_ context.Context, workspaceID int64, domain string) (researchdata.Project, error) {
+	return researchdata.Project{
+		ID: "preview-project-new", WorkspaceID: workspaceID, Domain: domain,
+		SiteKey: "research:" + domain, Label: domain, CreatedAt: time.Now().UTC(), LastUsedAt: time.Now().UTC(),
+	}, nil
+}
+
+func (researchFake) Archives(context.Context, appui.Site) ([]docbase.Document, error) {
+	return []docbase.Document{{
+		ID: "preview-doc", Title: "关键词竞品 · competitor.example", Source: "research:run:preview",
+		Category: "market", VersionNo: 1, UpdatedAt: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC),
+	}}, nil
 }

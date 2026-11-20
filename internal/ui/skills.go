@@ -28,7 +28,7 @@ var skillWorkflowNotes = map[string]string{
 	"wp-gsc-seo":            "content-optimization → skill.wp-gsc-seo",
 	"content-writer":        "run 初始化 → 写作 → 确定性校验",
 	"content-auditor":       "独立审计 → editorial-review.json",
-	"keyword-research":      "keyword_metrics → skill.keyword-research",
+	"keyword-research":      "keyword_metrics / 关键词建议 → 关键词竞品（基于 SERP） → skill.keyword-research",
 	"serp-analysis":         "serp → skill.serp-analysis",
 	"competitor-analysis":   "competitors → skill.competitor-analysis",
 	"content-gap-analysis":  "serp_overlap → skill.content-gap-analysis",

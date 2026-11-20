@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"mygo-seo/internal/docbase"
 	"mygo-seo/internal/rank"
 	"mygo-seo/internal/research"
 	"mygo-seo/internal/researchdata"
@@ -29,6 +30,12 @@ type researchFake struct {
 	continueCalls int
 	continued     researchdata.Run
 	continuedRows []researchdata.Row
+	batches       []researchdata.Batch
+	batchResult   researchdata.Batch
+	batchRuns     []researchdata.Run
+	batchCalls    int
+	projects      []researchdata.Project
+	archives      []docbase.Document
 }
 
 func (f *researchFake) Status() ResearchStatus { return f.status }
@@ -131,6 +138,93 @@ func (f *researchFake) Diff(Site, researchdata.Run, researchdata.Run) (researchd
 	return f.diff, nil
 }
 
+func (f *researchFake) PrepareBatch(_ Site, draft researchdata.BatchDraft) (researchdata.BatchPreview, error) {
+	preview := researchdata.BatchPreview{}
+	for _, action := range draft.Actions {
+		view, _ := researchdata.View(action.Action)
+		label := view.Label
+		if action.View == "keyword_competitors" {
+			label = "关键词竞品"
+		}
+		preview.Items = append(preview.Items, researchdata.PreparedAction{
+			Action: action, Label: label, Estimate: "0.02",
+		})
+	}
+	return preview, nil
+}
+
+func (f *researchFake) RunBatch(_ context.Context, site Site, draft researchdata.BatchDraft, progress func(researchdata.Run)) (researchdata.Batch, error) {
+	f.mu.Lock()
+	f.batchCalls++
+	f.mu.Unlock()
+	if f.batchResult.ID == "" {
+		batch := researchdata.Batch{
+			WorkspaceID: site.WorkspaceID, SiteKey: site.Key, ID: "batch-new",
+			Title: draft.Title, Status: researchdata.BatchStatusComplete,
+			CostEstimated: "0.02", CostActual: "0.020000", CostCurrency: "USD",
+			CreatedAt: time.Now().UTC(),
+		}
+		if len(draft.Actions) > 0 {
+			f.batchRuns = []researchdata.Run{{
+				WorkspaceID: site.WorkspaceID, SiteKey: site.Key, ID: "batch-run",
+				Action: draft.Actions[0].Action, View: draft.Actions[0].View, Target: draft.Target,
+				Status: researchdata.StatusSucceeded, RowsCount: 1, CostActual: "0.020000",
+				CostCurrency: "USD", StartedAt: time.Now().UTC(),
+			}}
+			batch.ActionsJSON = `[{"action":"serp"}]`
+		}
+		if progress != nil {
+			for _, run := range f.batchRuns {
+				progress(run)
+			}
+		}
+		return batch, nil
+	}
+	if progress != nil {
+		for _, run := range f.batchRuns {
+			progress(run)
+		}
+	}
+	return f.batchResult, nil
+}
+
+func (f *researchFake) Batches(Site, int) ([]researchdata.Batch, error) {
+	return append([]researchdata.Batch(nil), f.batches...), nil
+}
+
+func (f *researchFake) Batch(_ Site, id string) (researchdata.Batch, error) {
+	if f.batchResult.ID == id {
+		return f.batchResult, nil
+	}
+	for _, batch := range f.batches {
+		if batch.ID == id {
+			return batch, nil
+		}
+	}
+	return researchdata.Batch{}, nil
+}
+
+func (f *researchFake) RunsByBatch(Site, string) ([]researchdata.Run, error) {
+	return append([]researchdata.Run(nil), f.batchRuns...), nil
+}
+
+func (f *researchFake) Projects(context.Context, int64) ([]researchdata.Project, error) {
+	return append([]researchdata.Project(nil), f.projects...), nil
+}
+
+func (f *researchFake) CreateProject(_ context.Context, workspaceID int64, domain string) (researchdata.Project, error) {
+	project := researchdata.Project{
+		ID: "project-1", WorkspaceID: workspaceID, Domain: domain,
+		SiteKey: "research:" + domain, Label: domain, CreatedAt: time.Now().UTC(), LastUsedAt: time.Now().UTC(),
+	}
+	f.projects = append(f.projects, project)
+	return project, nil
+}
+
+func (f *researchFake) Archives(context.Context, Site) ([]docbase.Document, error) {
+	return append([]docbase.Document(nil), f.archives...), nil
+}
+
 func (f *researchFake) calls() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -156,6 +250,23 @@ func newResearchJourney(t *testing.T, fake *researchFake) researchJourney {
 	s.siteCacheAt = time.Now()
 	s.NavTo(PanelReports)
 	return researchJourney{ui.NewTester(s.Render, 1280, 800), t, s}
+}
+
+func (v researchJourney) openSiteResearch() {
+	v.t.Helper()
+	if v.s.currentSite == nil {
+		v.t.Fatal("没有当前站点")
+	}
+	v.s.openSiteDetail(*v.s.currentSite)
+	v.s.selectDetailTab(detailResearchTab)
+	v.Frame()
+}
+
+func (v researchJourney) openAnalysisHistory() {
+	v.t.Helper()
+	v.s.NavTo(PanelReports)
+	v.s.research.tab = 1
+	v.Frame()
 }
 
 func (v researchJourney) waitFor(ready func() bool) {
@@ -201,6 +312,7 @@ func TestResearchTabBrowsesWithoutCallingProvider(t *testing.T) {
 	fake := &researchFake{
 		status: ResearchStatus{Configured: true, Path: "/tmp/config.local.json"},
 		recent: []researchdata.Run{run},
+		runs:   map[string][]researchdata.Run{"": {run}},
 		rows: map[string][]researchdata.Row{
 			run.ID: {{RowNo: 1, Action: research.ActionSerp, EntityKey: "keyword\nhttps://a.example/x",
 				Keyword: "keyword", URL: "https://a.example/x", Domain: "a.example",
@@ -208,31 +320,27 @@ func TestResearchTabBrowsesWithoutCallingProvider(t *testing.T) {
 		},
 	}
 	v := newResearchJourney(t, fake)
-	v.Frame()
-	v.Click("研究数据")
-	v.Frame()
-	if !v.HasText("SERP 结果") || !v.HasText("关键词指标") {
-		t.Fatal("研究数据页没有列出动作")
+	v.openSiteResearch()
+	if !v.HasText("研究动作台") || !v.HasText("关键词机会") || !v.HasText("竞品与外链") {
+		t.Fatal("站点研究页没有列出方案")
 	}
 	if fake.calls() != 0 {
 		t.Fatal("浏览研究页发起了付费调用")
 	}
-	v.clickRole(ui.RoleButton, "查看结果 SERP 结果")
+	v.openAnalysisHistory()
+	v.clickRole(ui.RoleButton, "查看研究运行 run-serp")
 	if !v.HasText("结果行数") || fake.calls() != 0 {
 		t.Fatal("打开历史结果不应调用提供方")
-	}
-	if v.HasText("不能运行") {
-		t.Fatal("浏览结果不应出现运行错误")
 	}
 }
 
 func TestResearchRunRequiresConsentAndKeepsSite(t *testing.T) {
 	fake := &researchFake{status: ResearchStatus{Configured: true}}
 	v := newResearchJourney(t, fake)
-	v.Frame()
-	v.Click("研究数据")
-	v.Frame()
-	v.clickRole(ui.RoleButton, "运行 SERP 结果")
+	v.SetSize(1280, 1400)
+	v.openSiteResearch()
+	v.clickRole(ui.RoleButton, "打开高级单项研究")
+	v.clickRole(ui.RoleButton, "打开单项 SERP 结果")
 	if fake.calls() != 0 {
 		t.Fatal("打开运行抽屉就发起了调用")
 	}
@@ -248,7 +356,6 @@ func TestResearchRunRequiresConsentAndKeepsSite(t *testing.T) {
 	v.ClickAt(submit.Bounds.X+submit.Bounds.W/2, submit.Bounds.Y+submit.Bounds.H/2)
 	v.Frame()
 	v.waitFor(func() bool { return fake.calls() == 1 })
-	v.waitFor(func() bool { return v.HasText("SERP 结果：完成") })
 	if v.s.currentSite == nil || v.s.currentSite.Key != "sc-domain:a.example" {
 		t.Fatal("运行研究改变了当前站点")
 	}
@@ -257,10 +364,10 @@ func TestResearchRunRequiresConsentAndKeepsSite(t *testing.T) {
 func TestResearchDraftClearsOnSiteSwitch(t *testing.T) {
 	fake := &researchFake{status: ResearchStatus{Configured: true}}
 	v := newResearchJourney(t, fake)
-	v.Frame()
-	v.Click("研究数据")
-	v.Frame()
-	v.clickRole(ui.RoleButton, "运行 SERP 结果")
+	v.SetSize(1280, 1400)
+	v.openSiteResearch()
+	v.clickRole(ui.RoleButton, "打开高级单项研究")
+	v.clickRole(ui.RoleButton, "打开单项 SERP 结果")
 	field, ok := v.AccessByRole(ui.RoleTextField, "关键词或问题")
 	if !ok {
 		t.Fatal("找不到关键词输入")
@@ -295,14 +402,15 @@ func TestResearchRankedKeywordsBulkAddToTracking(t *testing.T) {
 		{"keyword": "beta", "position": 6, "url": "https://a.example/b", "domain": "a.example"},
 		{"keyword": "alpha", "position": 9, "url": "https://a.example/c", "domain": "a.example"},
 	})
-	fake := &researchFake{status: ResearchStatus{Configured: true}, recent: []researchdata.Run{run}, rows: map[string][]researchdata.Row{run.ID: rows}}
+	fake := &researchFake{
+		status: ResearchStatus{Configured: true}, recent: []researchdata.Run{run},
+		runs: map[string][]researchdata.Run{"": {run}}, rows: map[string][]researchdata.Row{run.ID: rows},
+	}
 	rankStub := &opsRankStub{words: map[string][]rank.Keyword{}}
 	v := newResearchJourney(t, fake)
 	v.s.dep.Rankings = rankStub
-	v.Frame()
-	v.Click("研究数据")
-	v.Frame()
-	v.clickRole(ui.RoleButton, "查看结果 网址已有的关键词")
+	v.openAnalysisHistory()
+	v.clickRole(ui.RoleButton, "查看研究运行 run-ranked")
 	v.clickRole(ui.RoleButton, "加入已有关键词到排名跟踪")
 	if rankStub.adds != 2 {
 		t.Fatalf("加入排名跟踪次数 = %d，期望去重后的 2 次", rankStub.adds)
@@ -329,18 +437,17 @@ func TestResearchPendingTasksContinueForFree(t *testing.T) {
 	fake := &researchFake{
 		status: ResearchStatus{Configured: true},
 		recent: []researchdata.Run{pending},
+		runs:   map[string][]researchdata.Run{"": {pending}},
 		tasks: map[string][]researchdata.Task{pending.ID: {
 			{TaskID: "t1", Question: "what is seo", Status: researchdata.TaskPending},
 		}},
 		continued: completed, continuedRows: rows,
 	}
 	v := newResearchJourney(t, fake)
-	v.Frame()
-	v.Click("研究数据")
-	v.Frame()
+	v.openAnalysisHistory()
 	v.SetSize(1280, 2200)
 	v.Frame()
-	v.clickRole(ui.RoleButton, "查看进度 AI 回答")
+	v.clickRole(ui.RoleButton, "查看研究运行 run-pending")
 	if !v.s.actionOpen(researchResultDrawer) {
 		t.Fatalf("结果抽屉未打开，当前操作=%q", v.s.action.id)
 	}

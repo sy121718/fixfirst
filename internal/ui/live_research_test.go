@@ -87,7 +87,7 @@ func researchArchiveFixture(t *testing.T, provider docbase.AIProvider) (*LiveRes
 
 func TestResearchArchiveWritesLocalVectors(t *testing.T) {
 	live, _, site, run := researchArchiveFixture(t, nil)
-	updated, err := live.archive(t.Context(), site, run, false)
+	updated, err := live.archive(t.Context(), site, run, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestResearchArchiveWritesLocalVectors(t *testing.T) {
 
 func TestResearchArchiveFallsBackWhenEmbeddingFails(t *testing.T) {
 	live, _, site, run := researchArchiveFixture(t, failingEmbedProvider{})
-	updated, err := live.archive(t.Context(), site, run, false)
+	updated, err := live.archive(t.Context(), site, run, false, true)
 	if err != nil {
 		t.Fatalf("embedding 失败应回退本地向量: %v", err)
 	}
@@ -188,6 +188,52 @@ func TestLiveResearchRunPersistsAndArchives(t *testing.T) {
 	}
 }
 
+func TestLiveResearchBatchRequiresConfirmationAndArchives(t *testing.T) {
+	adapter := liveResearchAdapter{outcome: research.Outcome{
+		Rows: []map[string]any{
+			{"keyword": "crm", "position": 2, "url": "https://a.test/1", "domain": "a.test"},
+			{"keyword": "crm", "position": 5, "url": "https://example.com/1", "domain": "example.com"},
+		},
+		Cost: "0.020000", Currency: "USD",
+	}}
+	live, _, db := liveResearchRunFixture(t, adapter)
+	site := Site{ID: 2, WorkspaceID: 1, Key: "research:example.com", Domain: "example.com", Label: "example.com"}
+	draft := researchdata.BatchDraft{
+		Title: "关键词竞品", Target: "example.com", Keywords: []string{"crm"}, Country: "us",
+		Actions: []researchdata.BatchAction{
+			{Action: research.ActionSerp, View: "keyword_competitors"},
+			{Action: research.ActionBacklinks, Target: "a.test", External: true},
+		},
+	}
+	if _, err := live.RunBatch(t.Context(), site, draft, nil); err == nil {
+		t.Fatal("未确认的批次执行了付费动作")
+	}
+	draft.Confirmed = true
+	batch, err := live.RunBatch(t.Context(), site, draft, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if batch.Status != researchdata.BatchStatusComplete || batch.CostActual != "0.04" {
+		t.Fatalf("批次状态/费用错误：%+v", batch)
+	}
+	runs, err := live.RunsByBatch(site, batch.ID)
+	if err != nil || len(runs) != 2 {
+		t.Fatalf("批次运行错误：%v %+v", err, runs)
+	}
+	if runs[0].View != "keyword_competitors" || runs[1].Target != "a.test" {
+		t.Fatalf("批次标签/目标错误：%+v", runs)
+	}
+	for _, run := range runs {
+		if run.KBStatus != researchdata.KBStatusLocalOnly {
+			t.Fatalf("批次结果未本地归档：%+v", run)
+		}
+	}
+	var docs int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM knowledge_documents WHERE site_key=? AND source LIKE 'research:run:%'`, site.Key).Scan(&docs); err != nil || docs != 2 {
+		t.Fatalf("研究项目知识库文档数：%v %d", err, docs)
+	}
+}
+
 func TestLiveResearchTransportFailureStaysUnknown(t *testing.T) {
 	adapter := liveResearchAdapter{err: &research.TransportError{Provider: "dataforseo", Err: errors.New("network down")}}
 	live, site, _ := liveResearchRunFixture(t, adapter)
@@ -204,11 +250,52 @@ func TestLiveResearchTransportFailureStaysUnknown(t *testing.T) {
 
 func TestResearchArchiveDoesNotClaimSemanticVectorsForChatOnlyProvider(t *testing.T) {
 	live, _, site, run := researchArchiveFixture(t, chatOnlyProvider{})
-	updated, err := live.archive(t.Context(), site, run, false)
+	updated, err := live.archive(t.Context(), site, run, false, true)
 	if err != nil {
 		t.Fatalf("chat-only 配置应正常归档本地向量: %v", err)
 	}
 	if updated.KBStatus != researchdata.KBStatusLocalOnly {
 		t.Fatalf("没有 embedding 时不能宣称语义向量：%+v", updated)
+	}
+}
+
+type countingEmbedProvider struct {
+	calls int
+}
+
+func (p *countingEmbedProvider) EmbeddingReady() bool { return true }
+func (p *countingEmbedProvider) ChatReady() bool      { return false }
+func (p *countingEmbedProvider) RerankReady() bool    { return false }
+func (p *countingEmbedProvider) Embed(_ context.Context, texts []string) ([][]float32, string, error) {
+	p.calls++
+	vectors := make([][]float32, len(texts))
+	for i := range vectors {
+		vectors[i] = []float32{1, 0, 0}
+	}
+	return vectors, "counting:test", nil
+}
+func (p *countingEmbedProvider) Chat(context.Context, string, string) (string, error) {
+	return "", errors.New("not used")
+}
+func (p *countingEmbedProvider) Rerank(context.Context, string, []string) ([]int, error) {
+	return nil, errors.New("not used")
+}
+
+func TestResearchArchiveSemanticIsOptIn(t *testing.T) {
+	provider := &countingEmbedProvider{}
+	live, _, site, run := researchArchiveFixture(t, provider)
+	updated, err := live.archive(t.Context(), site, run, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if provider.calls != 0 || updated.KBStatus != researchdata.KBStatusLocalOnly {
+		t.Fatalf("默认归档调用了 embedding：calls=%d status=%s", provider.calls, updated.KBStatus)
+	}
+	updated, err = live.archive(t.Context(), site, run, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if provider.calls == 0 || updated.KBStatus != researchdata.KBStatusIndexed {
+		t.Fatalf("显式语义归档无效：calls=%d status=%s", provider.calls, updated.KBStatus)
 	}
 }

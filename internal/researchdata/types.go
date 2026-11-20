@@ -55,32 +55,36 @@ func (s Scope) Valid() bool {
 
 // Input 是界面提交的一次研究草稿；未规范化。
 type Input struct {
-	Action      string
-	Keywords    []string
-	Target      string
-	ScopeMode   string
-	Country     string
-	Language    string
-	Device      string
-	Depth       int
-	Limit       int
-	Competitors []string
+	Action        string
+	View          string
+	Keywords      []string
+	Target        string
+	ScopeMode     string
+	Country       string
+	Language      string
+	Device        string
+	Depth         int
+	Limit         int
+	Competitors   []string
+	AllowExternal bool
 }
 
 // Preview 是费用确认界面可展示的已规范化参数；不包含凭据。
 type Preview struct {
-	Action      string
-	Target      string
-	ScopeMode   string
-	Country     string
-	Language    string
-	Device      string
-	Keywords    []string
-	Competitors []string
-	Depth       int
-	Limit       int
-	Estimate    string
-	Notes       []string
+	Action        string
+	View          string
+	Target        string
+	ScopeMode     string
+	Country       string
+	Language      string
+	Device        string
+	Keywords      []string
+	Competitors   []string
+	Depth         int
+	Limit         int
+	Estimate      string
+	Notes         []string
+	AllowExternal bool
 }
 
 // Run 是一次不可变研究运行的摘要；历史按开始时间倒序。
@@ -88,6 +92,8 @@ type Run struct {
 	WorkspaceID   int64
 	SiteKey       string
 	ID            string
+	BatchID       string
+	View          string
 	Provider      string
 	Action        string
 	Target        string

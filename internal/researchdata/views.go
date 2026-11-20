@@ -378,6 +378,12 @@ func Markdown(run Run, rows []Row) string {
 	for _, item := range meta {
 		fmt.Fprintf(&b, "| %s | %s |\n", item[0], mdCell(item[1]))
 	}
+	if run.View != "" {
+		fmt.Fprintf(&b, "| 视图 | %s |\n", mdCell(run.View))
+	}
+	if run.View == "keyword_competitors" {
+		b.WriteString(KeywordCompetitorsMarkdown(rows, run.TargetDomain))
+	}
 	if len(run.Missing) > 0 {
 		fmt.Fprintf(&b, "| 缺失 | %s |\n", mdCell(strings.Join(run.Missing, "；")))
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"regexp"
 	"strings"
@@ -47,6 +48,7 @@ func Prepare(scope Scope, in Input) (research.Request, research.ActionSpec, stri
 		Keywords: keywords, Target: target, ScopeMode: scopeMode,
 		Country: in.Country, Language: in.Language, Device: in.Device,
 		Depth: in.Depth, Limit: in.Limit, Competitors: competitors, Currency: "USD",
+		View: in.View, AllowExternal: in.AllowExternal,
 	}
 	normalized, spec, err := research.Normalize(req)
 	if err != nil {
@@ -81,19 +83,25 @@ func BuildPreview(normalized research.Request, estimate string) Preview {
 		notes = append(notes, "移动设备会使用移动端 SERP；与桌面结果不可直接混比")
 	}
 	return Preview{
-		Action: normalized.Action, Target: normalized.Target, ScopeMode: normalized.ScopeMode,
+		Action: normalized.Action, View: normalized.View, Target: normalized.Target, ScopeMode: normalized.ScopeMode,
 		Country: normalized.Country, Language: normalized.Language, Device: normalized.Device,
 		Keywords: append([]string(nil), normalized.Keywords...), Competitors: append([]string(nil), normalized.Competitors...),
 		Depth: normalized.Depth, Limit: normalized.Limit, Estimate: estimate, Notes: notes,
+		AllowExternal: normalized.AllowExternal,
 	}
 }
 
 // Execute 执行一次研究并写入本机快照。网络调用不在 SQLite 事务内。
 func Execute(ctx context.Context, store *Store, adapter research.Adapter, scope Scope, req research.Request, estimate string) (Run, error) {
+	return ExecuteWithOptions(ctx, store, adapter, scope, req, estimate, "", "")
+}
+
+// ExecuteWithOptions 执行一次研究并记录批次/展示视图；view 不参与缓存键。
+func ExecuteWithOptions(ctx context.Context, store *Store, adapter research.Adapter, scope Scope, req research.Request, estimate, batchID, view string) (Run, error) {
 	if adapter == nil {
 		return Run{}, fmt.Errorf("DataForSEO 未配置，无法运行研究")
 	}
-	run, err := store.Begin(ctx, scope, req, estimate)
+	run, err := store.BeginWithOptions(ctx, scope, req, estimate, batchID, view)
 	if err != nil {
 		return Run{}, err
 	}
@@ -379,11 +387,17 @@ func requestFromRun(run Run) research.Request {
 
 func resolveTarget(scope Scope, in Input, spec research.ActionSpec) (string, string, error) {
 	candidate := strings.TrimSpace(in.Target)
+	if domain := ResearchDomain(scope.SiteKey); domain != "" {
+		return resolveProjectTarget(scope, in, spec, candidate, domain)
+	}
 	if candidate == "" && !spec.IsURL {
 		candidate = defaultTarget(scope.SiteKey)
 	}
 	if candidate == "" {
 		return "", "", fmt.Errorf("请填写要研究的页面 URL")
+	}
+	if in.AllowExternal {
+		return resolveExternalTarget(spec, candidate)
 	}
 	if spec.IsURL {
 		page, ok := (sitefile.Scope{WorkspaceID: scope.WorkspaceID, SiteKey: scope.SiteKey}).PageURL(candidate)
@@ -424,8 +438,74 @@ func resolveTarget(scope Scope, in Input, spec research.ActionSpec) (string, str
 	return host, research.ScopeDomain, nil
 }
 
+// resolveProjectTarget 让本地研究项目接受自己的域名/子域/页面。
+func resolveProjectTarget(scope Scope, in Input, spec research.ActionSpec, candidate, domain string) (string, string, error) {
+	if candidate == "" && !spec.IsURL {
+		candidate = domain
+	}
+	if candidate == "" {
+		return "", "", fmt.Errorf("请填写要研究的页面 URL")
+	}
+	if in.AllowExternal {
+		return resolveExternalTarget(spec, candidate)
+	}
+	if spec.IsURL && !strings.Contains(candidate, "://") {
+		return "", "", fmt.Errorf("请填写要研究的页面 URL")
+	}
+	if strings.Contains(candidate, "://") {
+		parsed, err := url.Parse(candidate)
+		if err != nil || parsed.User != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return "", "", fmt.Errorf("目标必须是 http(s) 页面 URL")
+		}
+		host := normalizeHost(parsed.Hostname())
+		if host != domain && !strings.HasSuffix(host, "."+domain) {
+			return "", "", fmt.Errorf("页面 URL 不属于当前研究项目")
+		}
+		page := sanitizeURL(candidate)
+		if page == "" {
+			return "", "", fmt.Errorf("目标必须是 http(s) 页面 URL")
+		}
+		return page, research.ResolveScope(page, in.ScopeMode), nil
+	}
+	host := normalizeHost(candidate)
+	if host == "" || strings.ContainsAny(candidate, "/?#@") || !competitorHost.MatchString(host) {
+		return "", "", fmt.Errorf("目标必须是研究项目的域名或该域下的页面 URL")
+	}
+	if host != domain && !strings.HasSuffix(host, "."+domain) {
+		return "", "", fmt.Errorf("目标域名不属于当前研究项目")
+	}
+	return host, research.ScopeDomain, nil
+}
+
+// resolveExternalTarget 只放行显式竞品分析白名单中的动作。
+func resolveExternalTarget(spec research.ActionSpec, candidate string) (string, string, error) {
+	if !externalTargetAllowed(spec.Action) {
+		return "", "", fmt.Errorf("该动作不允许分析外部竞品域名")
+	}
+	host, err := competitorDomain(candidate)
+	if err != nil {
+		return "", "", err
+	}
+	if net.ParseIP(host) != nil || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return "", "", fmt.Errorf("竞品目标只接受公开域名，不接受 IP 或 localhost")
+	}
+	return host, research.ScopeDomain, nil
+}
+
+func externalTargetAllowed(action string) bool {
+	switch action {
+	case research.ActionRankedKeywords, research.ActionBacklinks,
+		research.ActionPagesByBacklinks, research.ActionTopPages, research.ActionMentions:
+		return true
+	}
+	return false
+}
+
 func defaultTarget(siteKey string) string {
 	siteKey = strings.TrimSpace(siteKey)
+	if domain := ResearchDomain(siteKey); domain != "" {
+		return domain
+	}
 	if domain, ok := strings.CutPrefix(siteKey, "sc-domain:"); ok {
 		return strings.TrimSuffix(domain, "/")
 	}

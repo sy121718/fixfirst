@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	_ "modernc.org/sqlite"
@@ -198,6 +199,8 @@ func migrate(db *sql.DB) error {
 			workspace_id INTEGER NOT NULL,
 			site_key TEXT NOT NULL,
 			id TEXT NOT NULL,
+			batch_id TEXT NOT NULL DEFAULT '',
+			view TEXT NOT NULL DEFAULT '',
 			provider TEXT NOT NULL,
 			action TEXT NOT NULL,
 			target TEXT NOT NULL DEFAULT '',
@@ -267,6 +270,34 @@ func migrate(db *sql.DB) error {
 			PRIMARY KEY(workspace_id, site_key, run_id, task_id),
 			FOREIGN KEY (workspace_id, site_key, run_id) REFERENCES research_runs(workspace_id, site_key, id)
 		)`,
+		`CREATE INDEX IF NOT EXISTS research_runs_batch ON research_runs(workspace_id, site_key, batch_id, started_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS research_projects (
+			id TEXT PRIMARY KEY,
+			workspace_id INTEGER NOT NULL,
+			domain TEXT NOT NULL,
+			site_key TEXT NOT NULL,
+			label TEXT NOT NULL DEFAULT '',
+			created_at INTEGER NOT NULL,
+			last_used_at INTEGER NOT NULL,
+			UNIQUE(workspace_id, domain)
+		)`,
+		`CREATE INDEX IF NOT EXISTS research_projects_recent ON research_projects(workspace_id, last_used_at DESC, id DESC)`,
+		`CREATE TABLE IF NOT EXISTS research_batches (
+			id TEXT PRIMARY KEY,
+			workspace_id INTEGER NOT NULL,
+			site_key TEXT NOT NULL,
+			title TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL,
+			actions_json TEXT NOT NULL DEFAULT '[]',
+			plan_json TEXT NOT NULL DEFAULT '{}',
+			cost_estimated TEXT NOT NULL DEFAULT '',
+			cost_actual TEXT NOT NULL DEFAULT '',
+			cost_currency TEXT NOT NULL DEFAULT 'USD',
+			note TEXT NOT NULL DEFAULT '',
+			created_at INTEGER NOT NULL,
+			finished_at INTEGER
+		)`,
+		`CREATE INDEX IF NOT EXISTS research_batches_recent ON research_batches(workspace_id, site_key, created_at DESC, id DESC)`,
 		`CREATE TABLE IF NOT EXISTS ai_chat_sessions (
 			id TEXT PRIMARY KEY,
 			workspace_id INTEGER NOT NULL,
@@ -295,6 +326,14 @@ func migrate(db *sql.DB) error {
 	for _, statement := range statements {
 		if _, err := db.Exec(statement); err != nil {
 			return fmt.Errorf("初始化本地数据库失败: %w", err)
+		}
+	}
+	for _, statement := range []string{
+		`ALTER TABLE research_runs ADD COLUMN batch_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE research_runs ADD COLUMN view TEXT NOT NULL DEFAULT ''`,
+	} {
+		if _, err := db.Exec(statement); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return fmt.Errorf("升级本地数据库失败: %w", err)
 		}
 	}
 	return nil

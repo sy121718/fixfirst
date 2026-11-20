@@ -355,21 +355,27 @@ var reportCategoryLabels = map[string]string{
 // renderReportCenter 绘制分析中心：默认浏览目录，参数只出现在主动打开的操作层。
 func renderReportCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
+	if ui.Segmented(c, &s.research.tab, "报告目录", "研究历史", "研究项目").Label("分析中心类型").Changed() {
+		s.expireAction()
+	}
+	if s.research.tab == 2 {
+		s.renderResearchProjects(c, t)
+		return
+	}
 	if s.currentSite == nil {
 		emptyState(c, t, StatusDependencyMissing, "先选择一个站点",
-			"报告按站点作用域执行；请先在站点组合中选择 Search Console 属性。", func() {
+			"报告和历史按站点作用域执行；研究项目不需要 GSC，可以直接从「研究项目」进入。", func() {
 				if ui.PrimaryButton(c, "去站点组合").Clicked() {
 					s.NavTo(PanelSites)
+				}
+				if ui.Button(c, "打开研究项目").Clicked() {
+					s.research.tab = 2
 				}
 			})
 		return
 	}
-
-	if ui.Segmented(c, &s.research.tab, "报告目录", "研究数据").Label("分析中心类型").Changed() {
-		s.expireAction()
-	}
 	if s.research.tab == 1 {
-		s.renderResearchCenter(c, t, *s.currentSite)
+		s.renderResearchHistory(c, t, *s.currentSite)
 		return
 	}
 	s.renderArchiveWarning(c, t)

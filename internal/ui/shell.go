@@ -1153,7 +1153,7 @@ func panelHint(panel string) string {
 	case PanelTasks:
 		return "按站点作用域执行的任务、事件与证据"
 	case PanelReports:
-		return "冻结报告、站点体检与可回看的研究数据"
+		return "报告、研究历史与本地研究项目"
 	case PanelContent:
 		return "内容写作、审核与发布读回"
 	case PanelSkills:

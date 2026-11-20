@@ -12,13 +12,15 @@ import (
 	"mygo-seo/internal/research"
 )
 
-const runColumns = `id,provider,action,target,target_domain,scope_mode,country,language,device,depth,row_limit,params_json,request_hash,status,partial,rows_count,cost_estimated,cost_actual,cost_currency,cost_source,missing_json,warnings_json,note,kb_status,kb_doc_id,kb_version_no,kb_error,task_id,started_at,finished_at`
+const runColumns = `id,batch_id,view,provider,action,target,target_domain,scope_mode,country,language,device,depth,row_limit,params_json,request_hash,status,partial,rows_count,cost_estimated,cost_actual,cost_currency,cost_source,missing_json,warnings_json,note,kb_status,kb_doc_id,kb_version_no,kb_error,task_id,started_at,finished_at`
 
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS research_runs (
 		workspace_id INTEGER NOT NULL,
 		site_key TEXT NOT NULL,
 		id TEXT NOT NULL,
+		batch_id TEXT NOT NULL DEFAULT '',
+		view TEXT NOT NULL DEFAULT '',
 		provider TEXT NOT NULL,
 		action TEXT NOT NULL,
 		target TEXT NOT NULL DEFAULT '',
@@ -88,6 +90,40 @@ var schema = []string{
 		PRIMARY KEY(workspace_id, site_key, run_id, task_id),
 		FOREIGN KEY (workspace_id, site_key, run_id) REFERENCES research_runs(workspace_id, site_key, id)
 	)`,
+	`CREATE INDEX IF NOT EXISTS research_runs_batch ON research_runs(workspace_id, site_key, batch_id, started_at DESC)`,
+	`CREATE TABLE IF NOT EXISTS research_projects (
+		id TEXT PRIMARY KEY,
+		workspace_id INTEGER NOT NULL,
+		domain TEXT NOT NULL,
+		site_key TEXT NOT NULL,
+		label TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL,
+		last_used_at INTEGER NOT NULL,
+		UNIQUE(workspace_id, domain)
+	)`,
+	`CREATE INDEX IF NOT EXISTS research_projects_recent ON research_projects(workspace_id, last_used_at DESC, id DESC)`,
+	`CREATE TABLE IF NOT EXISTS research_batches (
+		id TEXT PRIMARY KEY,
+		workspace_id INTEGER NOT NULL,
+		site_key TEXT NOT NULL,
+		title TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL,
+		actions_json TEXT NOT NULL DEFAULT '[]',
+		plan_json TEXT NOT NULL DEFAULT '{}',
+		cost_estimated TEXT NOT NULL DEFAULT '',
+		cost_actual TEXT NOT NULL DEFAULT '',
+		cost_currency TEXT NOT NULL DEFAULT 'USD',
+		note TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL,
+		finished_at INTEGER
+	)`,
+	`CREATE INDEX IF NOT EXISTS research_batches_recent ON research_batches(workspace_id, site_key, created_at DESC, id DESC)`,
+}
+
+// migrationStatements 为已有磁盘数据库补列；重复列错误直接忽略。
+var migrationStatements = []string{
+	`ALTER TABLE research_runs ADD COLUMN batch_id TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE research_runs ADD COLUMN view TEXT NOT NULL DEFAULT ''`,
 }
 
 // Store 是本机研究快照存储。
@@ -103,11 +139,26 @@ func Open(db *sql.DB) (*Store, error) {
 			return nil, fmt.Errorf("初始化研究数据表失败: %w", err)
 		}
 	}
+	for _, statement := range migrationStatements {
+		if _, err := db.Exec(statement); err != nil && !isDuplicateColumn(err) {
+			return nil, fmt.Errorf("升级研究数据表失败: %w", err)
+		}
+	}
 	return &Store{db: db}, nil
+}
+
+func isDuplicateColumn(err error) bool {
+	return err != nil && (strings.Contains(err.Error(), "duplicate column name") ||
+		strings.Contains(err.Error(), "duplicate column"))
 }
 
 // Begin 写入一次 running 运行；网络调用必须在事务之外。
 func (s *Store) Begin(ctx context.Context, scope Scope, req research.Request, estimate string) (Run, error) {
+	return s.BeginWithOptions(ctx, scope, req, estimate, "", "")
+}
+
+// BeginWithOptions 写入带批次与展示视图的运行；view 只影响本机展示，不进入缓存键。
+func (s *Store) BeginWithOptions(ctx context.Context, scope Scope, req research.Request, estimate, batchID, view string) (Run, error) {
 	if !scope.Valid() {
 		return Run{}, fmt.Errorf("研究运行缺少工作区或站点")
 	}
@@ -121,6 +172,7 @@ func (s *Store) Begin(ctx context.Context, scope Scope, req research.Request, es
 	now := time.Now().UTC()
 	run := Run{
 		WorkspaceID: scope.WorkspaceID, SiteKey: scope.SiteKey, ID: rand.Text(),
+		BatchID: strings.TrimSpace(batchID), View: strings.TrimSpace(view),
 		Provider: req.Provider, Action: req.Action, Target: req.Target,
 		TargetDomain: research.BareDomain(req.Target), ScopeMode: req.ScopeMode,
 		Country: req.Country, Language: req.Language, Device: req.Device,
@@ -130,9 +182,9 @@ func (s *Store) Begin(ctx context.Context, scope Scope, req research.Request, es
 		CostSource: "unknown", StartedAt: now,
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO research_runs
-		(workspace_id,site_key,id,provider,action,target,target_domain,scope_mode,country,language,device,depth,row_limit,params_json,request_hash,status,cost_estimated,cost_currency,cost_source,started_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		run.WorkspaceID, run.SiteKey, run.ID, run.Provider, run.Action, run.Target, run.TargetDomain,
+		(workspace_id,site_key,id,batch_id,view,provider,action,target,target_domain,scope_mode,country,language,device,depth,row_limit,params_json,request_hash,status,cost_estimated,cost_currency,cost_source,started_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		run.WorkspaceID, run.SiteKey, run.ID, run.BatchID, run.View, run.Provider, run.Action, run.Target, run.TargetDomain,
 		run.ScopeMode, run.Country, run.Language, run.Device, run.Depth, run.Limit, run.ParamsJSON,
 		run.RequestHash, run.Status, run.CostEstimated, run.CostCurrency, run.CostSource, now.UnixNano())
 	if err != nil {
@@ -413,7 +465,7 @@ func scanRun(scope Scope, row scanner) (Run, error) {
 	var missing, warnings string
 	var started int64
 	var finished sql.NullInt64
-	err := row.Scan(&run.ID, &run.Provider, &run.Action, &run.Target, &run.TargetDomain, &run.ScopeMode,
+	err := row.Scan(&run.ID, &run.BatchID, &run.View, &run.Provider, &run.Action, &run.Target, &run.TargetDomain, &run.ScopeMode,
 		&run.Country, &run.Language, &run.Device, &run.Depth, &run.Limit, &run.ParamsJSON, &run.RequestHash,
 		&run.Status, &partial, &run.RowsCount, &run.CostEstimated, &run.CostActual, &run.CostCurrency,
 		&run.CostSource, &missing, &warnings, &run.Note, &run.KBStatus, &run.KBDocID, &run.KBVersionNo,
