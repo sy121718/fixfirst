@@ -269,6 +269,7 @@ func singleSitePreviews(p *preview) {
 
 func teamPreviews(p *preview, runID string) {
 	p.nav("AI 工作台")
+	p.click("分析运行")
 	p.click("筛选运行站点")
 	p.click("https://demo-b.example/ · 工作区 1")
 	p.wait("没有已保存的分析运行。旧任务快照不能补建为团队会话。")

@@ -267,6 +267,30 @@ func migrate(db *sql.DB) error {
 			PRIMARY KEY(workspace_id, site_key, run_id, task_id),
 			FOREIGN KEY (workspace_id, site_key, run_id) REFERENCES research_runs(workspace_id, site_key, id)
 		)`,
+		`CREATE TABLE IF NOT EXISTS ai_chat_sessions (
+			id TEXT PRIMARY KEY,
+			workspace_id INTEGER NOT NULL,
+			site_key TEXT NOT NULL,
+			title TEXT NOT NULL,
+			profile_id TEXT NOT NULL,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS ai_chat_sessions_site ON ai_chat_sessions(workspace_id, site_key, updated_at DESC, id DESC)`,
+		`CREATE TABLE IF NOT EXISTS ai_chat_messages (
+			id TEXT PRIMARY KEY,
+			session_id TEXT NOT NULL,
+			role TEXT NOT NULL,
+			content TEXT NOT NULL DEFAULT '',
+			model TEXT NOT NULL DEFAULT '',
+			input_tokens INTEGER,
+			output_tokens INTEGER,
+			error TEXT NOT NULL DEFAULT '',
+			refs_json TEXT NOT NULL DEFAULT '[]',
+			created_at INTEGER NOT NULL,
+			FOREIGN KEY(session_id) REFERENCES ai_chat_sessions(id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS ai_chat_messages_session ON ai_chat_messages(session_id, created_at, id)`,
 	}
 	for _, statement := range statements {
 		if _, err := db.Exec(statement); err != nil {

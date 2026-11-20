@@ -145,6 +145,10 @@ func (s *Shell) renderAIPrepare(c *ui.Context) {
 			if ui.Button(c, "查看本站运行").Clicked() {
 				s.aiHistory(p.scope, false)
 			}
+			if ui.Button(c, "返回对话").Clicked() {
+				p.view = ""
+				s.aiWork.mode = 0
+			}
 		})
 	})
 	if !s.actionOpen(aiConfigAction) {

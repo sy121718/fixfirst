@@ -367,7 +367,10 @@ func runPreview() error {
 	if err != nil {
 		return fmt.Errorf("准备单站与团队演示记录：%w", err)
 	}
-	return renderPreviews(dir, previewDeps(db, docs), runID)
+	if err := renderPreviews(dir, previewDeps(db, docs), runID); err != nil {
+		return err
+	}
+	return renderChatPreviews(dir, db)
 }
 
 func previewDeps(db *sql.DB, docs appui.DocumentSource) appui.Deps {

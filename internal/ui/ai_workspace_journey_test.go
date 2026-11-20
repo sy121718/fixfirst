@@ -64,6 +64,7 @@ func aiJourneyFixture(t *testing.T) (*Shell, Deps, *atomic.Int32) {
 		t.Fatal(err)
 	}
 	s.NavTo(PanelAI)
+	s.aiWork.mode = 1
 	return s, dep, calls
 }
 
@@ -165,6 +166,7 @@ func TestAIWorkspaceClickRunAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened.NavTo(PanelAI)
+	reopened.aiWork.mode = 1
 	narrow := aiJourneyTester(reopened, 375, 830)
 	waitSettingsText(t, narrow, "查看分析")
 	auditClick(t, narrow, "查看分析 "+id)
@@ -260,6 +262,7 @@ func TestAIWorkspaceCancelAndDiscardLatePreview(t *testing.T) {
 	s.NavTo(PanelSites)
 	tt.Frame()
 	s.NavTo(PanelAI)
+	s.aiWork.mode = 1
 	tt.Frame()
 	waitSettingsText(t, tt, "查看分析")
 	select {
@@ -385,6 +388,7 @@ func TestAIWorkspaceReportToArchivedAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened.NavTo(PanelAI)
+	reopened.aiWork.mode = 1
 	replay := aiJourneyTester(reopened, 1150, 1200)
 	waitSettingsText(t, replay, "查看分析")
 	auditClick(t, replay, "跨运行发现")

@@ -456,6 +456,7 @@ func (s *Shell) resetSiteForms() {
 	s.resetAuditForms()
 	s.rankConfirmCost = false
 	s.reportParam = nil
+	s.aiWork.chat = aiChatState{}
 	s.resetResearchForms()
 }
 

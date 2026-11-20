@@ -9,6 +9,7 @@ import (
 
 	"mygo-seo/internal/ai"
 	"mygo-seo/internal/aicfg"
+	"mygo-seo/internal/aichat"
 	"mygo-seo/internal/dshteam"
 	"mygo-seo/internal/seoteam"
 	"mygo-seo/internal/sitefile"
@@ -16,10 +17,11 @@ import (
 
 // 两套档案复用同一本机数据库；只在访问相应功能时打开，不托管数据库生命周期。
 type workspaceStorage struct {
-	historyOnce, teamOnce sync.Once
-	history               *sitefile.Store
-	team                  *seoteam.Store
-	historyErr, teamErr   error
+	historyOnce, teamOnce, chatOnce sync.Once
+	history                         *sitefile.Store
+	team                            *seoteam.Store
+	chat                            *aichat.Store
+	historyErr, teamErr, chatErr    error
 }
 
 func (s *Shell) siteRecords() (*sitefile.Store, error) {
@@ -49,6 +51,21 @@ func (s *Shell) teamRecords() (*seoteam.Store, error) {
 		}
 	})
 	return s.team, s.teamErr
+}
+
+func (s *Shell) chatRecords() (*aichat.Store, error) {
+	s.chatOnce.Do(func() {
+		if s.dep.OpenWorkspaceDB == nil {
+			s.chatErr = errors.New("本机对话库未接入")
+			return
+		}
+		var db *sql.DB
+		db, s.chatErr = s.dep.OpenWorkspaceDB()
+		if s.chatErr == nil {
+			s.chat, s.chatErr = aichat.Open(db)
+		}
+	})
+	return s.chat, s.chatErr
 }
 
 type teamProfileOption struct {

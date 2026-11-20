@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -19,7 +20,11 @@ const aiConfigAction = "ai-workspace-config"
 // 页面离开时丢弃浏览与未确认的草稿，已获准运行的取消权独立保留在窗口上。
 type aiWorkspaceState struct {
 	aiWorkspacePage
-	jobs map[seoteam.Scope]*aiRunJob
+	jobs        map[seoteam.Scope]*aiRunJob
+	mode        int // 0 对话，1 分析运行
+	chat        aiChatState
+	chatMu      sync.Mutex
+	chatResults []aiChatResult
 }
 
 type aiWorkspacePage struct {
@@ -146,6 +151,7 @@ func (s *Shell) openSiteAIForDays(site Site, kind, target string, days int) {
 }
 
 func (s *Shell) openAIRun(run seoteam.Run) {
+	s.aiWork.mode = 1
 	if _, ok := s.aiSite(run.Scope); !ok || run.ID == "" {
 		return
 	}
@@ -161,6 +167,7 @@ func (s *Shell) openAIRun(run seoteam.Run) {
 
 func (s *Shell) aiHistory(filter seoteam.Scope, findings bool) {
 	s.leaveAIWorkspace()
+	s.aiWork.mode = 1
 	s.aiWork.filter, s.aiWork.historyFindings = filter, findings
 }
 
@@ -193,6 +200,13 @@ func (s *Shell) renderAIWorkspace(c *ui.Context) {
 		} else {
 			s.aiReadStatus(c)
 		}
+		return
+	}
+	if ui.Segmented(c, &s.aiWork.mode, "对话", "分析运行").Label("AI 工作台视图").Changed() {
+		s.aiWork.chat.notice = ""
+	}
+	if s.aiWork.mode != 1 {
+		s.renderAIChat(c)
 		return
 	}
 	s.renderAIHistory(c)
