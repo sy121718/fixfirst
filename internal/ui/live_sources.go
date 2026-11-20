@@ -71,7 +71,7 @@ func (LiveSiteSource) ListSites(ctx context.Context) ([]Site, LoadStatus, error)
 	return sites, StatusReady, nil
 }
 
-// LiveSkillSource 列出本机 Skills 包；被排除的包显示为停用。
+// LiveSkillSource 列出内置 Skills 包，本机目录存在时补充或覆盖同名条目。
 type LiveSkillSource struct{}
 
 var deferredSkills = map[string]bool{
@@ -79,16 +79,36 @@ var deferredSkills = map[string]bool{
 	"namecheap-dns": true, "alidns-dns": true,
 }
 
-// ListSkills 实现 SkillSource。
+// ListSkills 实现 SkillSource。内置条目随程序发行，不依赖本机旧仓库目录；
+// 本机目录只用于开发覆盖，缺失时不影响内置清单。
 func (LiveSkillSource) ListSkills(context.Context) ([]Skill, LoadStatus, error) {
+	skills := builtinSkills()
+	index := make(map[string]int, len(skills))
+	for i, skill := range skills {
+		index[skill.Name] = i
+	}
 	root := os.Getenv("MYGO_SEO_SKILLS_ROOT")
 	if root == "" {
 		home, _ := os.UserHomeDir()
 		root = filepath.Join(home, "project", "seo", ".agents", "skills")
 	}
+	for _, local := range localSkills(root) {
+		if i, ok := index[local.Name]; ok {
+			skills[i] = local
+			continue
+		}
+		index[local.Name] = len(skills)
+		skills = append(skills, local)
+	}
+	sort.Slice(skills, func(i, j int) bool { return skills[i].Name < skills[j].Name })
+	return skills, StatusReady, nil
+}
+
+// localSkills 读取本机 Skill 目录；目录不可用时返回空，不伪造条目。
+func localSkills(root string) []Skill {
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return nil, StatusDependencyMissing, nil
+		return nil
 	}
 	skills := make([]Skill, 0, len(entries))
 	for _, entry := range entries {
@@ -113,11 +133,7 @@ func (LiveSkillSource) ListSkills(context.Context) ([]Skill, LoadStatus, error) 
 			IndexState:   "native",
 		})
 	}
-	sort.Slice(skills, func(i, j int) bool { return skills[i].Name < skills[j].Name })
-	if len(skills) == 0 {
-		return nil, StatusEmpty, nil
-	}
-	return skills, StatusReady, nil
+	return skills
 }
 
 // deferredDependency 返回被延后 Skill 缺少的凭据说明。
