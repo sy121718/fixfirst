@@ -476,7 +476,20 @@ func (s *Shell) renderAIChatPanel(c *ui.Context, t *ui.Theme, site Site) {
 			})
 		}
 		ui.TextArea(c, &chat.draft).FillWidth().Height(72).FontSize(14).
-			Label("给 AI 分析员发消息").Placeholder("问关于这个站的问题…")
+			Label("给 AI 分析员发消息").Placeholder("问关于这个站的问题…").
+			OnTextKey(func(k ui.TextKey) bool {
+				if k.Key != ui.KeyEnter || k.Mods != 0 {
+					return false // Shift+Enter 换行
+				}
+				text := strings.TrimSpace(k.Text())
+				if text == "" || chat.sending || chat.profile == "" {
+					return false
+				}
+				chat.draft = text
+				s.sendAIChat(c, site)
+				k.SetText("")
+				return true
+			})
 		ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, "@ 引用").Label("选择引用").Clicked() {
 				s.openAIChatRefs(site)
@@ -486,6 +499,7 @@ func (s *Shell) renderAIChatPanel(c *ui.Context, t *ui.Theme, site Site) {
 				s.sendAIChat(c, site)
 			}
 		})
+		ui.Text(c, "Enter 发送 · Shift+Enter 换行").FontSize(10).TextColor(t.TextMuted)
 	})
 }
 
@@ -510,7 +524,7 @@ func renderAIChatMessage(c *ui.Context, t *ui.Theme, message aichat.Message) {
 		if message.Error != "" {
 			ui.Text(c, message.Error).FontSize(13).TextColor(t.Danger)
 		} else {
-			ui.Text(c, message.Content).FontSize(14)
+			ui.Text(c, chatDisplayText(message.Content)).FontSize(14)
 		}
 		if message.InputTokens != nil || message.OutputTokens != nil {
 			parts := make([]string, 0, 2)
@@ -649,6 +663,24 @@ func addAIChatQueryRef(chat *aiChatState) string {
 	chat.pickerRefs = append(chat.pickerRefs, aiChatRef{Kind: "query", Target: query, Label: query})
 	chat.pickerQuery, chat.pickerErr = "", ""
 	return ""
+}
+
+func chatDisplayText(content string) string {
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") {
+			trimmed = strings.TrimLeft(trimmed, "#")
+			line = strings.TrimSpace(trimmed)
+		}
+		line = strings.ReplaceAll(line, "**", "")
+		line = strings.ReplaceAll(line, "__", "")
+		if strings.TrimSpace(line) == "```" {
+			line = ""
+		}
+		lines[i] = line
+	}
+	return strings.Join(lines, "\n")
 }
 
 func chatRefLabels(refs []aiChatRef) string {
@@ -822,7 +854,8 @@ func buildAIChatPrompt(site Site, question string, refs []aiChatRef, evidence []
 	system := "你是 MyGo SEO 工作台的中文分析助手。只使用本轮给出的 SEO 聚合证据和用户消息作答；" +
 		"不得声称执行了抓取、索引检查、排名、研究或任何外部工具，也不得编造数字、页面、排名或引用。" +
 		"没有证据的内容明确写“未提供/未检查”，区分事实、推测和待核实。不要输出或索取账号、令牌、密钥、原始 GSC/GA4 行或私有推理。" +
-		"用中文回答，先给结论，再给依据和可执行下一步；引用证据时使用 [E1] 这样的编号。\n\n站点：" + site.Label
+		"用中文回答，先给结论，再给依据和可执行下一步；引用证据时使用 [E1] 这样的编号。" +
+		"输出纯文本，不要使用 Markdown 的 **、__、# 标题或代码围栏；用简短段落和短横线列表。\n\n站点：" + site.Label
 	if len(evidence) == 0 {
 		system += "\n本轮没有可用聚合证据；只能说明无法核实的内容，不要给出具体数字。"
 	} else {

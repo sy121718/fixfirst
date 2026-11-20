@@ -96,7 +96,8 @@ func TestAIChatSendPersistAndReopen(t *testing.T) {
 		t.Fatal("打开对话页面就调用了模型")
 	}
 	auditType(t, tt, "给 AI 分析员发消息", "这个站先改什么？")
-	auditClick(t, tt, "发送消息")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
 	waitChat(t, tt, func() bool {
 		return tt.HasText("先核实证据。") && len(runner.snapshot()) == 1
 	})
@@ -170,3 +171,21 @@ func TestAIChatProfileAndReferences(t *testing.T) {
 }
 
 func chatIntPtr(value int) *int { return &value }
+
+func TestAIChatEnterSendsAndShiftEnterBreaksLine(t *testing.T) {
+	runner := &chatRunnerStub{reply: seoteam.Reply{Text: "收到", Model: "actual-a"}}
+	_, tt, _ := newChatJourney(t, runner)
+	tt.Frame()
+	auditType(t, tt, "给 AI 分析员发消息", "第一行")
+	tt.Key(ui.Shift, ui.KeyEnter)
+	tt.Frame()
+	tt.Type("第二行")
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	waitChat(t, tt, func() bool { return len(runner.snapshot()) == 1 })
+	calls := runner.snapshot()
+	if len(calls) != 1 || !strings.Contains(calls[0].user, "第一行") || !strings.Contains(calls[0].user, "第二行") {
+		t.Fatalf("Enter 未发送完整内容：%+v", calls)
+	}
+}
