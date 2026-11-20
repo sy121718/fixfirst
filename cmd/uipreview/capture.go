@@ -41,6 +41,19 @@ func (p *preview) click(label string) {
 	}
 }
 
+func (p *preview) clickAccess(role ui.Role, label string) {
+	if p.err != nil {
+		return
+	}
+	item, ok := p.t.AccessByRole(role, label)
+	if !ok {
+		p.err = fmt.Errorf("找不到 %v %q", role, label)
+		return
+	}
+	p.t.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+	p.t.Frame()
+}
+
 func (p *preview) close(label string) {
 	p.click(label)
 	if p.err == nil {
@@ -83,6 +96,18 @@ func (p *preview) nav(label string) {
 		return
 	}
 	p.err = fmt.Errorf("没有可见导航项 %q", label)
+}
+
+func (p *preview) fillAccess(role ui.Role, label, text string) {
+	if p.err != nil {
+		return
+	}
+	p.clickAccess(role, label)
+	if p.err != nil {
+		return
+	}
+	p.t.Type(text)
+	p.t.Frame()
 }
 
 func (p *preview) fill(label, text string) {

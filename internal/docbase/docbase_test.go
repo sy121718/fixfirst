@@ -381,3 +381,38 @@ func TestBackfillLegacyDocuments(t *testing.T) {
 		t.Fatalf("重复迁移产生重复默认库: %+v", bases)
 	}
 }
+
+// 研究知识库按名称幂等创建；重复调用不能产生同名库。
+func TestEnsureResearchKnowledgeBase(t *testing.T) {
+	store, _ := openStore(t)
+	ctx := context.Background()
+	first, err := store.EnsureKnowledgeBase(ctx, "site-a", ResearchKnowledgeBaseName, "研究自动归档")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.EnsureKnowledgeBase(ctx, "site-a", ResearchKnowledgeBaseName, "研究自动归档")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID == "" || first.ID != second.ID || second.Name != ResearchKnowledgeBaseName {
+		t.Fatalf("研究知识库不幂等：%+v %+v", first, second)
+	}
+	bases, err := store.ListKnowledgeBases(ctx, "site-a")
+	if err != nil || len(bases) != 2 {
+		t.Fatalf("研究库与默认库数量错误：%v %+v", err, bases)
+	}
+	other, err := store.EnsureKnowledgeBase(ctx, "site-b", ResearchKnowledgeBaseName, "研究自动归档")
+	if err != nil || other.ID == first.ID {
+		t.Fatalf("跨站点研究库未隔离：%v %+v", err, other)
+	}
+	if _, _, err := store.Ingest(ctx, "site-a", DocumentInput{
+		KBID: first.ID, Title: "SERP · example.com", Source: "research:run:r1",
+		Kind: "research", Category: "market", Content: "自动生成的研究摘要",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	docs, err := store.ListByKB(ctx, "site-a", first.ID, "")
+	if err != nil || len(docs) != 1 || docs[0].Source != "research:run:r1" {
+		t.Fatalf("研究文档未写入：%v %+v", err, docs)
+	}
+}

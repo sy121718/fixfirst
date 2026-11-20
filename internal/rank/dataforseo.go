@@ -4,13 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 
-	"mygo-seo/internal/localcfg"
 	"mygo-seo/internal/providers/dataforseo"
 	"mygo-seo/internal/research"
 )
@@ -34,27 +31,7 @@ func (r *DataForSEORunner) adapterOrError() (*dataforseo.Adapter, error) {
 	if r.err != nil {
 		return nil, r.err
 	}
-	path := os.Getenv("MYGO_SEO_CONFIG")
-	if path == "" {
-		var candidates []string
-		if storeCfg, err := localcfg.Open(); err == nil {
-			candidates = append(candidates, storeCfg.Path("config.local.json"))
-		}
-		if executable, err := os.Executable(); err == nil {
-			candidates = append(candidates, filepath.Join(filepath.Dir(executable), "config.local.json"))
-		}
-		candidates = append(candidates, "config.local.json")
-		for _, candidate := range candidates {
-			if _, statErr := os.Stat(candidate); statErr == nil {
-				path = candidate
-				break
-			}
-		}
-	}
-	if path == "" {
-		path = "config.local.json"
-	}
-	options, err := dataforseo.LoadLocalConfig(path)
+	options, _, err := dataforseo.DiscoverLocalConfig()
 	if err != nil {
 		r.err = fmt.Errorf("DataForSEO 凭据未配置：%w", err)
 		return nil, r.err

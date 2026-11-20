@@ -299,7 +299,7 @@ func (a *Adapter) runSerp(ctx context.Context, req research.Request) (research.O
 		done, err := a.client.postTask(ctx, "v3/serp/google/organic/live/advanced", task)
 		if err != nil {
 			missed = append(missed, keyword)
-			cost = addCost(cost, costString(done.Cost))
+			cost = addCost(cost, failureCost(done))
 			continue
 		}
 		if done.StatusCode == statusPartial {
@@ -356,7 +356,7 @@ func (a *Adapter) runKeywordIdeas(ctx context.Context, req research.Request) (re
 		done, err := a.client.postTask(ctx, "v3/dataforseo_labs/google/keyword_suggestions/live", task)
 		if err != nil {
 			missed = append(missed, seed)
-			cost = addCost(cost, costString(done.Cost))
+			cost = addCost(cost, failureCost(done))
 			continue
 		}
 		cost = addCost(cost, costString(done.Cost))
@@ -383,7 +383,7 @@ func (a *Adapter) runKeywordIdeas(ctx context.Context, req research.Request) (re
 	}, nil
 }
 
-// runAIAnswers 把问题提交到任务队列；未就绪时返回已付费的 task ID。
+// runAIAnswers 把每个问题提交到任务队列；每个任务单独保存，便于轮询与归属。
 func (a *Adapter) runAIAnswers(ctx context.Context, req research.Request) (research.Outcome, error) {
 	market := marketFields(req)
 	var rows []map[string]any
@@ -394,6 +394,7 @@ func (a *Adapter) runAIAnswers(ctx context.Context, req research.Request) (resea
 	if len(questions) == 0 {
 		questions = []string{req.Target}
 	}
+	tasks := make([]map[string]any, 0, len(questions))
 	for _, question := range questions {
 		task := merge(market, map[string]any{
 			"keyword": question,
@@ -401,15 +402,31 @@ func (a *Adapter) runAIAnswers(ctx context.Context, req research.Request) (resea
 		})
 		done, err := a.client.postTask(ctx, "v3/serp/google/organic/task_post", task)
 		if err != nil {
-			return failureOutcome(done), err
+			cost = addCost(cost, failureCost(done))
+			if done != nil && done.ID != "" {
+				taskPending := isNotReady(done.StatusCode) || len(done.Result) == 0
+				tasks = append(tasks, aiTaskInfo(question, done, taskPending))
+				if taskID == "" {
+					taskID = done.ID
+					pollPath = "v3/serp/google/organic/task_get/advanced/" + done.ID
+				}
+				pending = pending || taskPending
+			}
+			return research.Outcome{
+				Rows: rows, Cost: cost, Currency: "USD", TaskID: taskID, Pending: pending, Partial: true,
+				Extra: map[string]any{"tasks": tasks, "pollPath": pollPath, "questions": questions},
+			}, err
 		}
 		cost = addCost(cost, costString(done.Cost))
-		if taskID == "" {
-			taskID = done.ID
-			pollPath = "v3/serp/google/organic/task_get/advanced/" + done.ID
+		taskPending := isNotReady(done.StatusCode) || (done.ID != "" && len(done.Result) == 0)
+		if done.ID != "" {
+			tasks = append(tasks, aiTaskInfo(question, done, taskPending))
+			if taskID == "" {
+				taskID = done.ID
+				pollPath = "v3/serp/google/organic/task_get/advanced/" + done.ID
+			}
 		}
-		// task_post 一次最多提交队列；此处逐条提交，保证每条都有 ID。
-		if isNotReady(done.StatusCode) || (done.ID != "" && len(done.Result) == 0) {
+		if taskPending {
 			pending = true
 			continue
 		}
@@ -421,12 +438,30 @@ func (a *Adapter) runAIAnswers(ctx context.Context, req research.Request) (resea
 		Currency: "USD",
 		TaskID:   taskID,
 		Pending:  pending,
-		Extra:    map[string]any{"pollPath": pollPath, "questions": questions},
+		Extra:    map[string]any{"tasks": tasks, "pollPath": pollPath, "questions": questions},
 	}
 	if !pending {
 		outcome.Cacheable = true
 	}
 	return outcome, nil
+}
+
+func aiTaskInfo(question string, task *apiTask, pending bool) map[string]any {
+	pollPath := ""
+	if task.ID != "" {
+		pollPath = "v3/serp/google/organic/task_get/advanced/" + task.ID
+	}
+	return map[string]any{
+		"question": question, "taskID": task.ID, "pollPath": pollPath,
+		"cost": costString(task.Cost), "pending": pending,
+	}
+}
+
+func failureCost(task *apiTask) string {
+	if task == nil {
+		return ""
+	}
+	return costString(task.Cost)
 }
 
 // runLinkGap 对目标与每个竞品各读取一次外链域名，求共同链接者。

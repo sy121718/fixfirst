@@ -23,6 +23,7 @@ func TestOpenCreatesSchema(t *testing.T) {
 	for _, table := range []string{
 		"automation_tasks", "automation_schedules", "memory_entries",
 		"rank_keywords", "rank_checks",
+		"research_runs", "research_rows", "research_tasks",
 	} {
 		var name string
 		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err != nil {

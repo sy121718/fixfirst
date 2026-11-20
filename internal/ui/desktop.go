@@ -58,6 +58,9 @@ func NewDesktopShell(opts DesktopOptions) *Shell {
 	if dep.Rankings == nil {
 		dep.Rankings = NewLiveRankings()
 	}
+	if dep.Research == nil {
+		dep.Research = NewLiveResearch()
+	}
 	if dep.Documents == nil {
 		dep.Documents = NewLiveDocuments()
 	}

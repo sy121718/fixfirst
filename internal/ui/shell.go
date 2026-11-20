@@ -53,6 +53,7 @@ type Deps struct {
 	SkillRunner   automation.SkillRunner
 	Notifications NotificationSource
 	Rankings      RankSource
+	Research      ResearchSource
 	Documents     DocumentSource
 	Cache         DataCache
 	Sitemap       SitemapSource
@@ -258,6 +259,7 @@ type Shell struct {
 	rankNotice      string
 	rankMu          sync.Mutex
 	alertNotice     string
+	research        researchState
 
 	capabilityQuery   string
 	capabilitySurface int
@@ -324,7 +326,8 @@ func NewShell(dep Deps) *Shell {
 	return &Shell{dep: dep, siteLoads: make(chan siteLoadResult, 1),
 		panel: PanelOverview, overviewDays: 28, capabilitySurface: 1,
 		themeID: "ink-gold", compareStates: map[string]*compareOverviewState{},
-		sitePickStates: map[string]*ui.CheckState{}, compareSem: make(chan struct{}, 3)}
+		sitePickStates: map[string]*ui.CheckState{}, compareSem: make(chan struct{}, 3),
+		research: newResearchState()}
 }
 
 // Deps 返回当前注入依赖，供各面板判断能力是否可用。
@@ -451,6 +454,7 @@ func (s *Shell) resetSiteForms() {
 	s.resetKnowledgeSite()
 	s.resetAuditForms()
 	s.rankConfirmCost = false
+	s.resetResearchForms()
 }
 
 // syncCompareSelection 保留仍存在的对比站点；首次默认选中当前站点。
@@ -1146,7 +1150,7 @@ func panelHint(panel string) string {
 	case PanelTasks:
 		return "按站点作用域执行的任务、事件与证据"
 	case PanelReports:
-		return "28 份冻结报告，结果保留数据完整性与来源"
+		return "冻结报告、站点体检与可回看的研究数据"
 	case PanelContent:
 		return "内容写作、审核与发布读回"
 	case PanelSkills:

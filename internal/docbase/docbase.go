@@ -63,6 +63,9 @@ func normalizeCategory(id string) string {
 // DefaultKnowledgeBaseName 是每个站点自动创建的默认知识库名称。
 const DefaultKnowledgeBaseName = "默认知识库"
 
+// ResearchKnowledgeBaseName 是本机研究结果自动归档的知识库名称。
+const ResearchKnowledgeBaseName = "SEO 研究数据"
+
 // DefaultKnowledgeBaseID 返回站点默认知识库的确定性 ID。
 func DefaultKnowledgeBaseID(siteKey string) string {
 	return "kb-default-" + siteKey
@@ -240,6 +243,40 @@ func (s *Store) ensureDefaultKB(siteKey string) (string, error) {
 		return "", err
 	}
 	return id, nil
+}
+
+// EnsureKnowledgeBase 按名称确保知识库存在；并发创建时回读已有库。
+func (s *Store) EnsureKnowledgeBase(ctx context.Context, siteKey, name, description string) (KnowledgeBase, error) {
+	siteKey = strings.TrimSpace(siteKey)
+	name = strings.TrimSpace(name)
+	if siteKey == "" || name == "" {
+		return KnowledgeBase{}, fmt.Errorf("站点标识和知识库名称不能为空")
+	}
+	if existing, err := s.findKnowledgeBase(ctx, siteKey, name); err == nil {
+		return existing, nil
+	} else if err != sql.ErrNoRows {
+		return KnowledgeBase{}, err
+	}
+	created, err := s.CreateKnowledgeBase(ctx, siteKey, name, description)
+	if err == nil {
+		return created, nil
+	}
+	if existing, findErr := s.findKnowledgeBase(ctx, siteKey, name); findErr == nil {
+		return existing, nil
+	}
+	return KnowledgeBase{}, err
+}
+
+func (s *Store) findKnowledgeBase(ctx context.Context, siteKey, name string) (KnowledgeBase, error) {
+	var kb KnowledgeBase
+	var created int64
+	if err := s.db.QueryRowContext(ctx, `SELECT id,site_key,name,description,created_at FROM knowledge_bases
+		WHERE site_key=? AND name=? AND deleted_at=0`, siteKey, name).
+		Scan(&kb.ID, &kb.SiteKey, &kb.Name, &kb.Description, &created); err != nil {
+		return KnowledgeBase{}, err
+	}
+	kb.CreatedAt = time.Unix(0, created).UTC()
+	return kb, nil
 }
 
 // CreateKnowledgeBase 为站点创建一个知识库。

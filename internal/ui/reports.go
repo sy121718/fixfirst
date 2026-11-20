@@ -365,6 +365,13 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 		return
 	}
 
+	if ui.Segmented(c, &s.research.tab, "报告目录", "研究数据").Label("分析中心类型").Changed() {
+		s.expireAction()
+	}
+	if s.research.tab == 1 {
+		s.renderResearchCenter(c, t, *s.currentSite)
+		return
+	}
 	s.renderArchiveWarning(c, t)
 	s.reportMu.Lock()
 	req, view, reportErr, running, inList := s.lastReport, s.reportView, s.reportErr, s.reportRunning, s.reportInList

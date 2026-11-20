@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 
+	"github.com/egoist/mygo/ui"
+
 	appui "mygo-seo/internal/ui"
 )
 
@@ -14,6 +16,7 @@ func renderPreviews(dir string, deps appui.Deps, runID string) error {
 		{"知识库", knowledgePreviews}, {"站点选择", sitePreviews}, {"主题", themePreviews},
 		{"工作台", workspacePreviews}, {"设置", settingsPreviews}, {"单站工作区", singleSitePreviews},
 		{"AI 工作台", func(p *preview) { teamPreviews(p, runID) }},
+		{"研究数据", researchPreviews},
 	} {
 		p := newPreview(dir, appui.NewShell(deps).Render)
 		p.wait("点击次数") // 等待首次站点读取与概览加载，而不是直接设置当前页或数据。
@@ -198,6 +201,47 @@ func workspacePreviews(p *preview) {
 	p.shotSize("capabilities-tall", "能力目录", 1180, 1400)
 	p.click("打开命令台")
 	p.layer("capabilities-console", "兼容命令台", "运行命令", true) // 只检查抽屉，不运行 CLI。
+}
+
+func researchPreviews(p *preview) {
+	p.nav("分析中心")
+	p.click("研究数据")
+	p.wait("SERP 结果")
+	p.shot("research-actions", "SERP 结果")
+	p.size(520, 680)
+	p.reveal("SERP 结果")
+	p.shot("research-actions-narrow", "SERP 结果")
+	p.size(desktopW, desktopH)
+	p.clickAccess(ui.RoleButton, "查看结果 SERP 结果")
+	p.wait("结果行数")
+	p.layer("research-result", "研究结果 · SERP 结果", "关闭", true)
+	p.size(900, 560)
+	p.layer("research-result-900x560", "研究结果 · SERP 结果", "关闭", true)
+	p.size(desktopW, desktopH)
+	p.close("关闭")
+	p.clickAccess(ui.RoleButton, "查看结果 网址已有的关键词")
+	p.wait("结果行数")
+	p.layer("research-ranked-result", "研究结果 · 网址已有的关键词", "关闭", true)
+	p.close("关闭")
+	p.clickAccess(ui.RoleButton, "历史与对比 SERP 结果")
+	p.wait("运行记录")
+	p.clickAccess(ui.RoleButton, "设为左 "+previewResearchOld)
+	p.clickAccess(ui.RoleButton, "设为右 "+previewResearchNew)
+	p.click("对比所选")
+	p.wait("对比结果")
+	p.reveal("对比结果")
+	p.shot("research-diff", "对比结果")
+	p.close("关闭")
+	p.clickAccess(ui.RoleButton, "运行 SERP 结果")
+	p.wait("关键词（最多 5 个，每行一个）")
+	p.fillAccess(ui.RoleTextField, "关键词或问题", "seo audit, index coverage")
+	p.wait("本次确认")
+	p.layer("research-run", "运行研究 · SERP 结果", "确认付费并运行", true)
+	p.size(520, 680)
+	p.layer("research-run-narrow", "运行研究 · SERP 结果", "确认付费并运行", true)
+	p.click("取消")
+	p.close("放弃修改")
+	p.size(desktopW, desktopH)
 }
 
 func singleSitePreviews(p *preview) {

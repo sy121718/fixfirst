@@ -376,7 +376,7 @@ func previewDeps(db *sql.DB, docs appui.DocumentSource) appui.Deps {
 		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{}, Overview: overviewFake{},
 		Automation: auto, Tasks: appui.LocalTaskCenter{Automation: auto}, Events: appui.LocalTaskCenter{Automation: auto},
 		Audit: appui.LocalAuditSource{Automation: auto}, Approvals: appui.LocalApprovals{},
-		Memory: memoryFake{}, Rankings: rankFake{}, Notifications: notificationFake{}, Documents: docs, Sitemap: sitemapFake{},
+		Memory: memoryFake{}, Rankings: rankFake{}, Research: researchFake{}, Notifications: notificationFake{}, Documents: docs, Sitemap: sitemapFake{},
 		Cache: fakes{}, Preferences: appui.LivePreferences{},
 		OpenWorkspaceDB: func() (*sql.DB, error) { return db, nil }, DetailSearch: previewSearch{db},
 	}

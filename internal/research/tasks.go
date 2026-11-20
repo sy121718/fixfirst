@@ -293,7 +293,7 @@ func (s *Service) Poll(ctx context.Context, scope contracts.Scope, taskID string
 	_ = s.meter.UpdateTask(ctx, scope, taskID, TaskSucceeded, outcome.Cost, mergeMetadata(ref.Metadata, outcome.Extra))
 	norm := Request{Scope: scope, Provider: providerName, Action: ref.Action, Currency: currencyOf(outcome, "USD")}
 	outcome.Cacheable = true
-	result := s.buildResult(norm, outcome, observedAt)
+	result := BuildResult(norm, outcome, observedAt)
 	result.TaskID = taskID
 	s.writeCache(ctx, scope, providerName, ref.Action, CacheKey(norm), outcome)
 	return result, nil
@@ -394,7 +394,7 @@ func (s *Service) finish(ctx context.Context, req Request, key, estimate, reserv
 		if err != nil {
 			return Result{}, err
 		}
-		result := s.buildResult(req, outcome, observedBefore)
+		result := BuildResult(req, outcome, observedBefore)
 		result.Pending = true
 		result.TaskID = outcome.TaskID
 		result.Cost = costView(currency, entry)
@@ -408,7 +408,7 @@ func (s *Service) finish(ctx context.Context, req Request, key, estimate, reserv
 	if err != nil {
 		return Result{}, err
 	}
-	result := s.buildResult(req, outcome, observedBefore)
+	result := BuildResult(req, outcome, observedBefore)
 	result.Cost = costView(currency, entry)
 	if outcome.Cacheable {
 		s.writeCache(ctx, req.Scope, req.Provider, req.Action, key, outcome)
@@ -438,7 +438,7 @@ func (s *Service) cachedResult(ctx context.Context, req Request, key string, cac
 		NoData:   cached.NoData,
 		Extra:    cached.Extra,
 	}
-	result := s.buildResult(req, outcome, savedAt)
+	result := BuildResult(req, outcome, savedAt)
 	result.Cost = costView(currency, entry)
 	result.Cost.Actual = "0"
 	result.Cost.Source = CostSourceCached
@@ -493,7 +493,8 @@ func (s *Service) writeCache(ctx context.Context, scope contracts.Scope, provide
 	_ = s.meter.WriteCache(ctx, scope, provider, action, key, payload, outcome.Currency, outcome.Cost, s.cacheTTL)
 }
 
-func (s *Service) buildResult(req Request, outcome Outcome, observedAt time.Time) Result {
+// BuildResult 把提供方结果规范化为可保存的结果；桌面研究存储复用它。
+func BuildResult(req Request, outcome Outcome, observedAt time.Time) Result {
 	rows := outcome.Rows
 	if rows == nil {
 		rows = []map[string]any{}
