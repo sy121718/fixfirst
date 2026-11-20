@@ -1,9 +1,10 @@
 // Package docparse 为本地知识库提供文档解析：把 Markdown、纯文本、HTML、
-// DOCX、PPTX 与 PDF 转换为可入库的纯文本。
+// PDF、DOCX/PPTX/DOC、XLSX/XLS/CSV、EML、EPUB 与 CHM 转换为可入库的
+// Markdown/纯文本。复杂格式优先使用纯 Go 的 Docling，不要求 Python 服务；
+// 单个输入文件上限 10MB，返回的标题与正文各自不超过 2MB。
 //
-// 单个输入文件上限 10MB，返回的标题与正文各自不超过 2MB；超过时截断，
-// 或在文件本身过大时返回 file_too_large。PDF 依赖系统 pdftotext，
-// 缺失时返回 dependency_missing，不伪造任何文本。
+// PDF/DOCX/PPTX 若 Docling 解析失败，会回退到原有的轻量解析器；PDF 的
+// 回退仍可能依赖系统 pdftotext，缺失时返回 dependency_missing，不伪造文本。
 package docparse
 
 import (
@@ -14,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/unitedrhino/docling"
 )
 
 const (
@@ -33,11 +36,18 @@ const (
 	kindDOCX     = "docx"
 	kindPPTX     = "pptx"
 	kindPDF      = "pdf"
+	kindXLSX     = "xlsx"
+	kindXLS      = "xls"
+	kindCSV      = "csv"
+	kindDOC      = "doc"
+	kindEPUB     = "epub"
+	kindCHM      = "chm"
+	kindEML      = "eml"
 )
 
 // 错误码，便于调用方按类别处理失败。
 const (
-	// CodeDependencyMissing 表示缺少 pdftotext 等外部依赖。
+	// CodeDependencyMissing 表示回退解析所需的外部依赖（如 pdftotext）缺失。
 	CodeDependencyMissing = "dependency_missing"
 	// CodeUnsupportedFormat 表示扩展名或格式暂不支持。
 	CodeUnsupportedFormat = "unsupported_format"
@@ -60,6 +70,13 @@ var supportedExtensions = map[string]string{
 	".docx":     kindDOCX,
 	".pptx":     kindPPTX,
 	".pdf":      kindPDF,
+	".xlsx":     kindXLSX,
+	".xls":      kindXLS,
+	".csv":      kindCSV,
+	".doc":      kindDOC,
+	".epub":     kindEPUB,
+	".chm":      kindCHM,
+	".eml":      kindEML,
 }
 
 // ParseResult 是一次文档解析的结果。
@@ -68,7 +85,8 @@ type ParseResult struct {
 	Title string
 	// Text 是提取出的正文文本。
 	Text string
-	// Kind 是文档类型，取值 markdown、text、html、docx、pptx、pdf。
+	// Kind 是文档类型，取值 markdown、text、html、docx、pptx、pdf、xlsx、
+	// xls、csv、doc、epub、chm、eml。
 	Kind string
 }
 
@@ -102,7 +120,8 @@ func SupportedExtensions() []string {
 	return extensions
 }
 
-// Parse 解析指定路径的文件，按扩展名选择解析器。
+// Parse 解析指定路径的文件，按扩展名选择解析器。复杂格式优先走 Docling，
+// 原有解析器只作为失败回退。
 //
 // 返回的错误均为 *Error，可用 CodeOf 判断错误类别。
 func Parse(path string) (ParseResult, error) {
@@ -129,15 +148,29 @@ func Parse(path string) (ParseResult, error) {
 	case ".html", ".htm":
 		return parseHTMLFile(path)
 	case ".docx":
-		return parseDOCX(path)
+		return parseDoclingWithFallback(path, kindDOCX, parseDOCX)
 	case ".pptx":
-		return parsePPTX(path)
+		return parseDoclingWithFallback(path, kindPPTX, parsePPTX)
 	case ".pdf":
-		return parsePDF(path)
-	case ".xlsx", ".xls", ".doc", ".ppt":
+		return parseDoclingWithFallback(path, kindPDF, parsePDF)
+	case ".xlsx":
+		return parseDoclingFile(path, kindXLSX)
+	case ".xls":
+		return parseDoclingFile(path, kindXLS)
+	case ".csv":
+		return parseDoclingFile(path, kindCSV)
+	case ".doc":
+		return parseDoclingFile(path, kindDOC)
+	case ".epub":
+		return parseDoclingFile(path, kindEPUB)
+	case ".chm":
+		return parseDoclingFile(path, kindCHM)
+	case ".eml":
+		return parseDoclingFile(path, kindEML)
+	case ".ppt":
 		return ParseResult{}, &Error{
 			Code:    CodeUnsupportedFormat,
-			Message: "暂不支持 XLSX 与旧版 Office 格式（.xlsx/.xls/.doc/.ppt），请转换为 DOCX 或 PDF 后重试",
+			Message: "暂不支持旧版 .ppt，请转换为 PPTX 或 PDF 后重试",
 		}
 	default:
 		return ParseResult{}, &Error{
@@ -145,6 +178,63 @@ func Parse(path string) (ParseResult, error) {
 			Message: fmt.Sprintf("不支持的扩展名 %q，支持: %s", ext, strings.Join(SupportedExtensions(), ", ")),
 		}
 	}
+}
+
+// parseDoclingWithFallback 先用纯 Go Docling 解析复杂文档，失败时回退到
+// 已有的轻量解析器；Docling 成功时不再依赖 pdftotext 等外部命令。
+func parseDoclingWithFallback(path, kind string, fallback func(string) (ParseResult, error)) (ParseResult, error) {
+	parsed, err := parseDoclingFile(path, kind)
+	if err == nil {
+		return parsed, nil
+	}
+	fallbackResult, fallbackErr := fallback(path)
+	if fallbackErr == nil {
+		return fallbackResult, nil
+	}
+	return ParseResult{}, err
+}
+
+// parseDoclingFile 用 Docling 的统一入口解析并导出 Markdown 正文。
+func parseDoclingFile(path, kind string) (result ParseResult, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			result = ParseResult{}
+			err = &Error{Code: CodeInvalidFile, Message: fmt.Sprintf("Docling 解析失败: %v", recovered)}
+		}
+	}()
+	data, err := readFile(path)
+	if err != nil {
+		return ParseResult{}, err
+	}
+	document, err := docling.ParseByExt(filepath.Base(path), data)
+	if err != nil {
+		return ParseResult{}, &Error{Code: CodeInvalidFile, Message: fmt.Sprintf("Docling 解析失败: %v", err)}
+	}
+	text := document.ToMarkdown()
+	title := doclingTitle(document)
+	if title == "" {
+		title = firstTextTitle(text, kind)
+	}
+	return finalize(ParseResult{Title: title, Text: text, Kind: kind}), nil
+}
+
+// doclingTitle 优先使用文档元数据标题，其次取首个标题/章节标题。
+func doclingTitle(document *docling.DoclingDocument) string {
+	if document == nil {
+		return ""
+	}
+	if document.Meta != nil && strings.TrimSpace(document.Meta.Title) != "" {
+		return strings.TrimSpace(document.Meta.Title)
+	}
+	for _, item := range document.Texts {
+		if item.Label != docling.LabelTitle && item.Label != docling.LabelSectionHeader {
+			continue
+		}
+		if text := strings.TrimSpace(item.Text); text != "" {
+			return text
+		}
+	}
+	return ""
 }
 
 // parseTextFile 直接读取 Markdown/纯文本，只去除 UTF-8 BOM 并统一换行。

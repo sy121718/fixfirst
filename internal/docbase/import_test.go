@@ -16,7 +16,7 @@ func TestImportDirectoryParsesHTMLAndSkipsUnsupported(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "guide.html"), []byte(html), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "table.xlsx"), []byte("not-a-real-xlsx"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "slides.ppt"), []byte("not-a-real-xlsx"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

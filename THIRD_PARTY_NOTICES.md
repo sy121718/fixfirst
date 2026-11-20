@@ -24,6 +24,13 @@
 - 模块：`github.com/egoist/mygo`
 - 用途：桌面 UI 基座；未修改其源码。
 
+## unitedrhino/docling
+
+- 许可：MIT License，Copyright (c) 2026 联犀
+- 模块：`github.com/unitedrhino/docling`，固定版本 `v1.6.2`
+- 用途：纯 Go 文档解析，供本机知识库处理 PDF、Office、CSV、EML、EPUB、CHM 等格式；不要求 Python 服务。
+- 副本：源码与许可证随 Go 模块发行，可按 MIT 条款使用；未修改其源码。
+
 ## Go 标准库与间接依赖
 
 Go 模块依赖及其许可证以 `go.sum` 与实际发行清单为准；发行前须由 T12 汇总核对。

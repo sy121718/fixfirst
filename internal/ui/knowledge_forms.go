@@ -176,7 +176,7 @@ func (s *Shell) renderDocumentActions(c *ui.Context, kb docbase.KnowledgeBase, d
 				ui.TextInput(c, &s.docDir).FillWidth().Label("知识库目录")
 			})
 			formField(c, t, "分类", func() { renderWriteCategory(c, "导入分类", &s.docImportCategory) })
-			ui.Text(c, "支持 "+strings.Join(docparse.SupportedExtensions(), " / ")+"；PDF 需要系统 pdftotext。相同路径的文件更新版本。").FontSize(13).TextColor(t.TextMuted)
+			ui.Text(c, "支持 "+strings.Join(docparse.SupportedExtensions(), " / ")+"；PDF/Office 等复杂格式由内置 Docling 解析，pdftotext 仅作 PDF 回退。相同路径的文件更新版本。").FontSize(13).TextColor(t.TextMuted)
 		}, func() {
 			dir, category := strings.TrimSpace(s.docDir), s.docImportCategory
 			if dir == "" {

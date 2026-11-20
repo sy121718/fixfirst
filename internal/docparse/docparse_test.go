@@ -47,7 +47,7 @@ func writeZip(t *testing.T, name string, entries map[string]string) string {
 
 func TestSupportedExtensions(t *testing.T) {
 	extensions := SupportedExtensions()
-	want := []string{".docx", ".htm", ".html", ".markdown", ".md", ".pdf", ".pptx", ".text", ".txt"}
+	want := []string{".chm", ".csv", ".doc", ".docx", ".eml", ".epub", ".htm", ".html", ".markdown", ".md", ".pdf", ".pptx", ".text", ".txt", ".xls", ".xlsx"}
 	if len(extensions) != len(want) {
 		t.Fatalf("扩展名数量 = %d，期望 %d: %v", len(extensions), len(want), extensions)
 	}
@@ -147,10 +147,27 @@ func TestParseDOCX(t *testing.T) {
  xmlns:dc="http://purl.org/dc/elements/1.1/">
   <dc:title>季度报告</dc:title>
 </cp:coreProperties>`
+	contentTypes := `<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
+</Types>`
+	rels := `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
+</Relationships>`
 	path := writeZip(t, "report.docx", map[string]string{
-		"word/document.xml": document,
-		"docProps/core.xml": core,
+		"[Content_Types].xml": contentTypes,
+		"_rels/.rels":         rels,
+		"word/document.xml":   document,
+		"docProps/core.xml":   core,
 	})
+	if _, err := parseDoclingFile(path, kindDOCX); err != nil {
+		t.Fatalf("Docling 未直接解析 DOCX: %v", err)
+	}
 	result, err := Parse(path)
 	if err != nil {
 		t.Fatalf("解析 DOCX 失败: %v", err)
@@ -164,6 +181,22 @@ func TestParseDOCX(t *testing.T) {
 	for _, want := range []string{"报告正文", "名称", "数值", "点击", "42", "收尾 & 实体。"} {
 		if !strings.Contains(result.Text, want) {
 			t.Fatalf("正文缺少 %q: %q", want, result.Text)
+		}
+	}
+}
+
+func TestParseCSVWithDocling(t *testing.T) {
+	path := writeTemp(t, "items.csv", "名称,数量\n边缘网关,35\n传感器,120\n")
+	result, err := Parse(path)
+	if err != nil {
+		t.Fatalf("解析 CSV 失败: %v", err)
+	}
+	if result.Kind != kindCSV {
+		t.Fatalf("Kind = %q，期望 %q", result.Kind, kindCSV)
+	}
+	for _, want := range []string{"名称", "数量", "边缘网关", "35", "传感器", "120"} {
+		if !strings.Contains(result.Text, want) {
+			t.Fatalf("CSV 正文缺少 %q: %q", want, result.Text)
 		}
 	}
 }
@@ -209,19 +242,19 @@ func TestParsePPTX(t *testing.T) {
 	}
 }
 
-func TestParsePDFMissingDependency(t *testing.T) {
-	// 把 PATH 指向空目录，模拟系统未安装 pdftotext。
+func TestParsePDFWithoutPdftotext(t *testing.T) {
+	// 纯 Go Docling 应先完成解析，不需要系统 pdftotext。
 	t.Setenv("PATH", t.TempDir())
-	path := writeTemp(t, "doc.pdf", "%PDF-1.4 fake")
-	_, err := Parse(path)
-	if err == nil {
-		t.Fatal("缺少 pdftotext 时应返回错误")
+	path := writeTemp(t, "sample.pdf", buildMinimalPDF("Hello PDF"))
+	result, err := Parse(path)
+	if err != nil {
+		t.Fatalf("没有 pdftotext 时 Docling 应能解析 PDF: %v", err)
 	}
-	if code := CodeOf(err); code != CodeDependencyMissing {
-		t.Fatalf("错误码 = %q，期望 %q（err=%v）", code, CodeDependencyMissing, err)
+	if result.Kind != kindPDF {
+		t.Fatalf("Kind = %q，期望 %q", result.Kind, kindPDF)
 	}
-	if !strings.Contains(err.Error(), "pdftotext") {
-		t.Fatalf("错误信息应说明缺少 pdftotext: %v", err)
+	if !strings.Contains(result.Text, "Hello") || !strings.Contains(result.Text, "PDF") {
+		t.Fatalf("PDF 正文缺少预期文本: %q", result.Text)
 	}
 }
 
@@ -237,7 +270,7 @@ func TestParsePDFWithPdftotext(t *testing.T) {
 	if result.Kind != kindPDF {
 		t.Fatalf("Kind = %q，期望 %q", result.Kind, kindPDF)
 	}
-	if !strings.Contains(result.Text, "Hello PDF") {
+	if !strings.Contains(result.Text, "Hello") || !strings.Contains(result.Text, "PDF") {
 		t.Fatalf("PDF 正文缺少预期文本: %q", result.Text)
 	}
 }
@@ -278,8 +311,8 @@ func TestUnsupportedAndMissing(t *testing.T) {
 		path string
 		code string
 	}{
-		{name: "xlsx", path: writeTemp(t, "sheet.xlsx", "not an xlsx"), code: CodeUnsupportedFormat},
-		{name: "doc", path: writeTemp(t, "legacy.doc", "legacy"), code: CodeUnsupportedFormat},
+		{name: "xlsx", path: writeTemp(t, "sheet.xlsx", "not an xlsx"), code: CodeInvalidFile},
+		{name: "doc", path: writeTemp(t, "legacy.doc", "legacy"), code: CodeInvalidFile},
 		{name: "unknown", path: writeTemp(t, "data.bin", "x"), code: CodeUnsupportedFormat},
 		{name: "missing", path: filepath.Join(t.TempDir(), "absent.md"), code: CodeReadFailed},
 		{name: "broken-zip", path: writeTemp(t, "broken.docx", "not a zip"), code: CodeInvalidFile},
