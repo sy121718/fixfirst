@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -531,6 +532,14 @@ func (s *Shell) renderResearchBatchViewDrawer(c *ui.Context, t *ui.Theme, site S
 		metaRow(c, t, "动作数", fmt.Sprintf("%d 项", len(batch.Actions())), ui.Color{})
 		metaRow(c, t, "预估费用", researchEstimateLabel(batch.CostEstimated), ui.Color{})
 		metaRow(c, t, "实际费用", researchBatchCostLabel(batch), ui.Color{})
+		if batch.PlanJSON != "" && batch.PlanJSON != "{}" {
+			var plan struct {
+				Rationale string `json:"rationale"`
+			}
+			if json.Unmarshal([]byte(batch.PlanJSON), &plan) == nil && plan.Rationale != "" {
+				settingsNote(c, "方案理由："+plan.Rationale, t.TextMuted)
+			}
+		}
 		if batch.Note != "" {
 			settingsNote(c, batch.Note, t.TextMuted)
 		}
