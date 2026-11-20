@@ -135,7 +135,7 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 			ui.Divider(c)
 			s.renderGA4Binding(c, t, *current, nil)
 			ui.Row(c).Gap(8).Children(func() {
-				if ui.PrimaryButton(c, "运行 quick-wins").Clicked() {
+				if ui.PrimaryButton(c, "运行快速收益").Label("运行 快速收益").Clicked() {
 					s.panel = PanelReports
 					s.startReport(c, "quick-wins")
 				}

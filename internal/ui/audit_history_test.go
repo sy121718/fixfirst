@@ -35,8 +35,8 @@ func auditHistoryFixture(t *testing.T, dep Deps) (*Shell, *ui.Tester, *sitefile.
 	}
 	dep.OpenWorkspaceDB = func() (*sql.DB, error) { return db, nil }
 	dep.Sites = auditDemoSites{
-		{WorkspaceID: 7, ID: 1, Key: "https://demo.test/shop/", Domain: "https://demo.test/shop/", Label: "演示前缀"},
-		{WorkspaceID: 7, ID: 2, Key: "sc-domain:demo.test", Domain: "sc-domain:demo.test", Label: "演示域名"},
+		{WorkspaceID: 7, ID: 1, Key: "https://demo.test/shop/", Domain: "https://demo.test/shop/", Label: "演示前缀", GA4Property: "properties/123"},
+		{WorkspaceID: 7, ID: 2, Key: "sc-domain:demo.test", Domain: "sc-domain:demo.test", Label: "演示域名", GA4Property: "properties/456"},
 	}
 	s := NewShell(dep)
 	if err := s.SelectSite(t.Context(), 1); err != nil {
@@ -329,7 +329,7 @@ func TestAuditLateArchiveWarningOnlyOnOriginalSite(t *testing.T) {
 		}
 		return contracts.Result{Status: contracts.StatusComplete}, nil
 	})})
-	auditClick(t, tt, "运行 AI referral traffic")
+	auditClick(t, tt, "运行 AI 引荐流量")
 	done := auditReceive(t, entered)
 	if err := s.SelectSite(t.Context(), 2); err != nil {
 		t.Fatal(err)

@@ -48,8 +48,8 @@ func auditJourney(t *testing.T, dep Deps, width int) (*Shell, *ui.Tester) {
 	t.Helper()
 	t.Setenv("MYGO_SEO_HOME", t.TempDir())
 	dep.Sites = auditDemoSites{
-		{WorkspaceID: 4, ID: 1, Key: "demo-a", Domain: "sc-domain:a.example", Label: "演示 A"},
-		{WorkspaceID: 4, ID: 2, Key: "demo-b", Domain: "sc-domain:b.example", Label: "演示 B"},
+		{WorkspaceID: 4, ID: 1, Key: "demo-a", Domain: "sc-domain:a.example", Label: "演示 A", GA4Property: "properties/123"},
+		{WorkspaceID: 4, ID: 2, Key: "demo-b", Domain: "sc-domain:b.example", Label: "演示 B", GA4Property: "properties/456"},
 	}
 	s := NewShell(dep)
 	if err := s.SelectSite(context.Background(), 1); err != nil {
@@ -133,7 +133,7 @@ func TestAuditCatalogReportRetry(t *testing.T) {
 		}
 		return contracts.Result{Status: contracts.StatusComplete, Data: json.RawMessage(`{"proof":"演示目录证据"}`)}, nil
 	})}, 1000)
-	auditClick(t, tt, "运行 AI referral traffic")
+	auditClick(t, tt, "运行 AI 引荐流量")
 	awaitAuditText(t, tt, "执行失败")
 	auditClick(t, tt, "重试")
 	awaitAuditText(t, tt, "演示目录证据")

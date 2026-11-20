@@ -79,6 +79,12 @@ func friendlyError(raw string) (title, detail string) {
 		strings.Contains(low, "timeout"),
 		strings.Contains(low, "no such host"):
 		return "无法连接 Google", "网络或代理不可用。检查网络后点「重试」。"
+	case strings.Contains(low, "缺少必填"), strings.Contains(low, "required parameter"), strings.Contains(raw, "该报告需要"), strings.Contains(raw, "报告参数"):
+		return "报告参数不完整", "该报告需要页面 URL、GA4 属性或规则 ID；请从报告目录重新打开并补齐。"
+	case strings.Contains(low, "ga4"), strings.Contains(low, "google analytics"):
+		return "GA4 数据不可用", "请检查站点组合里的 GA4 绑定和 Google 授权，或填写正确的 GA4 属性后重试。"
+	case strings.Contains(low, "provider_unavailable"), strings.Contains(low, "数据源暂不可用"):
+		return "数据源暂不可用", "请稍后重试，或检查对应连接与授权。"
 	case strings.Contains(low, "scope"):
 		return "授权范围不足", "当前 Google 授权缺少 Search Console 只读权限，请重新登录。"
 	default:

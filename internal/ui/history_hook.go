@@ -236,6 +236,11 @@ func (s *Shell) dispatchRecordedReport(ctx context.Context, site Site, id string
 			err = errors.New("报告参数必须是对象")
 		}
 	}
+	if err == nil {
+		if paramErr := fillReportParams(site, id, values); paramErr != nil {
+			return result, paramErr
+		}
+	}
 	var urls []string
 	if err == nil {
 		urls, err = reportURLs(site, id, values)

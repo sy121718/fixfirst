@@ -176,6 +176,7 @@ type Shell struct {
 	reportTitle     string
 	reportRunning   bool
 	reportToken     int
+	reportParam     *reportParamDraft
 	showErrorDetail bool
 
 	overviewMu         sync.Mutex
@@ -454,6 +455,7 @@ func (s *Shell) resetSiteForms() {
 	s.resetKnowledgeSite()
 	s.resetAuditForms()
 	s.rankConfirmCost = false
+	s.reportParam = nil
 	s.resetResearchForms()
 }
 
@@ -1376,7 +1378,7 @@ func (s *Shell) startReportWithParams(c *ui.Context, reportID, title string,
 // reportTitle 返回报告的人类可读标题，未知 ID 原样显示。
 func reportTitle(reportID string) string {
 	if spec, ok := reports.Get(reportID); ok {
-		return spec.Name
+		return reportDisplayName(reportID, spec.Name)
 	}
 	return reportID
 }

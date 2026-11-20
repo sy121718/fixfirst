@@ -185,12 +185,12 @@ func TestReportParametersKeepBoundSite(t *testing.T) {
 		}
 		return contracts.Result{Status: contracts.StatusComplete}, nil
 	})})
-	if err := s.runReportForSiteWithParams(t.Context(), site, "audit-page", json.RawMessage(`{"site":"sc-domain:b.example"}`), 0); err != nil {
+	if err := s.runReportForSiteWithParams(t.Context(), site, "quick-wins", json.RawMessage(`{"site":"sc-domain:b.example"}`), 0); err != nil {
 		t.Fatal(err)
 	}
 	for _, invalid := range []string{`[]`, `null`} {
 		s.reportRunning = true
-		if err := s.runReportForSiteWithParams(t.Context(), site, "audit-page", json.RawMessage(invalid), 0); err == nil || s.reportRunning || s.reportErr == "" {
+		if err := s.runReportForSiteWithParams(t.Context(), site, "quick-wins", json.RawMessage(invalid), 0); err == nil || s.reportRunning || s.reportErr == "" {
 			t.Fatal("参数错误必须可见且不能让报告卡在运行中")
 		}
 	}

@@ -431,16 +431,17 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 		ui.Grid(c).Columns(gridColumns(c, 2)).Gap(12).Children(func() {
 			for _, spec := range specs {
 				spec := spec
+				name := reportDisplayName(spec.ID, spec.Name)
 				ui.Column(c).FillWidth().Gap(8).Padding(16).Radius(12).
 					Background(cardColor(t)).Border(1, hairlineColor(t).Alpha(0.55)).
 					Shadow(0, 1, 3, 0, cardShadow(t)).Children(func() {
-					ui.Text(c, spec.Name).FontSize(14).FontWeight(600).MaxLines(2)
+					ui.Text(c, name).FontSize(14).FontWeight(600).MaxLines(2)
 					ui.Text(c, spec.ID).FontSize(11).TextColor(t.TextMuted).SingleLine()
-					ui.Text(c, spec.Description).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
+					ui.Text(c, reportDisplayDescription(spec.ID, spec.Description)).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
 					ui.Row(c).Children(func() {
 						// 这两份报告需要 URL 参数，不能从目录用空参数直接执行。
 						if spec.ID == "audit-page" || spec.ID == "audit-urls" {
-							if ui.Button(c, "设置检查范围").Label("设置 " + spec.Name).Clicked() {
+							if ui.Button(c, "设置检查范围").Label("设置 " + name).Clicked() {
 								if spec.ID == "audit-page" {
 									s.openAudit(urlAuditAction)
 								} else {
@@ -449,17 +450,18 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 							}
 							return
 						}
-						run := ui.Button(c, "运行").Label("运行 "+spec.Name).Disabled(running || s.dep.Reports == nil).
+						run := ui.Button(c, "运行").Label("运行 "+name).Disabled(running || s.dep.Reports == nil).
 							Padding(4, 12).Radius(7).TextColor(t.Accent).
 							Background(t.Accent.Alpha(0.12))
 						if run.Clicked() {
-							s.startReport(c, spec.ID)
+							s.startReportFromCatalog(c, spec)
 						}
 					})
 				})
 			}
 		})
 	}
+	s.renderReportParams(c, t)
 	s.renderAuditForm(c, t, running)
 }
 
