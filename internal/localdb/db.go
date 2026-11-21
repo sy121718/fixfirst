@@ -270,7 +270,6 @@ func migrate(db *sql.DB) error {
 			PRIMARY KEY(workspace_id, site_key, run_id, task_id),
 			FOREIGN KEY (workspace_id, site_key, run_id) REFERENCES research_runs(workspace_id, site_key, id)
 		)`,
-		`CREATE INDEX IF NOT EXISTS research_runs_batch ON research_runs(workspace_id, site_key, batch_id, started_at DESC)`,
 		`CREATE TABLE IF NOT EXISTS research_projects (
 			id TEXT PRIMARY KEY,
 			workspace_id INTEGER NOT NULL,
@@ -335,6 +334,9 @@ func migrate(db *sql.DB) error {
 		if _, err := db.Exec(statement); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return fmt.Errorf("升级本地数据库失败: %w", err)
 		}
+	}
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS research_runs_batch ON research_runs(workspace_id, site_key, batch_id, started_at DESC)`); err != nil {
+		return fmt.Errorf("创建研究批次索引失败: %w", err)
 	}
 	return nil
 }
