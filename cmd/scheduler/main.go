@@ -17,6 +17,7 @@ import (
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/localcfg"
 	"mygo-seo/internal/localdb"
+	"mygo-seo/internal/netproxy"
 	"mygo-seo/internal/notify"
 	"mygo-seo/internal/reports"
 	"mygo-seo/internal/skills/native"
@@ -45,6 +46,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("读取本机配置失败: %v", err)
 	}
+	netproxy.Bootstrap()
 	db, err := localdb.OpenDefault()
 	if err != nil {
 		log.Fatalf("打开本地 SQLite 失败: %v", err)

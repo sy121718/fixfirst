@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/netproxy"
 	"mygo-seo/internal/reports"
 	"mygo-seo/internal/service"
 	"mygo-seo/internal/store"
@@ -21,6 +22,7 @@ import (
 
 // main 启动常驻服务；所有计划站点必须显式配置，否则不承诺后台继续。
 func main() {
+	netproxy.Bootstrap()
 	dsn := os.Getenv("MYGO_SEO_DSN")
 	if dsn == "" {
 		log.Printf("未设置 MYGO_SEO_DSN：常驻服务不启动，计划任务显示为“暂停/无执行器”")

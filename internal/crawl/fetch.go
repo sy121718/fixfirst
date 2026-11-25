@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/netproxy"
 )
 
 // Error 与契约层统一错误同形，便于上层用同一套错误码与 Retryable 语义处理。
@@ -263,7 +264,7 @@ type engine struct {
 func newEngine(opts CrawlOptions) *engine {
 	opts = opts.normalized()
 	transport := &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
+		Proxy:               netproxy.Proxy,
 		MaxIdleConns:        32,
 		MaxIdleConnsPerHost: opts.Concurrency + 2,
 		IdleConnTimeout:     30 * time.Second,

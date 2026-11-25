@@ -201,6 +201,7 @@ var settingsTabs = []struct{ ID, Label string }{
 	{"general", "常规"},
 	{"account", "账号与授权"},
 	{"sources", "数据源"},
+	{"network", "网络与代理"},
 	{"ai", "AI 与向量"},
 	{"automation", "自动化"},
 	{"notify", "通知"},
@@ -257,6 +258,8 @@ func renderSettingsSection(c *ui.Context, s *Shell, t *ui.Theme, settings Settin
 		renderSettingsAccount(c, s, t, settings)
 	case "sources":
 		renderSettingsSources(c, s, t, settings)
+	case "network":
+		renderSettingsNetwork(c, s, t)
 	case "ai":
 		renderSettingsAI(c, s, t)
 	case "automation":
@@ -298,6 +301,8 @@ func settingsTabIcon(id string) *ui.SVG {
 	case "account":
 		return iconApprovals
 	case "sources":
+		return iconGlobe
+	case "network":
 		return iconGlobe
 	case "ai":
 		return iconKnowledge
@@ -635,6 +640,7 @@ func renderSettingsData(c *ui.Context, s *Shell, t *ui.Theme, settings Settings)
 		metaRow(c, t, "SQLite", "mygo-seo.db（任务、计划、记忆、文档、排名、官方数据缓存）", ui.Color{})
 		metaRow(c, t, "偏好", "workspace-prefs.json", ui.Color{})
 		metaRow(c, t, "通知", "notifications.json（0600）", ui.Color{})
+		metaRow(c, t, "网络代理", "network.json（0600，默认自动检测）", ui.Color{})
 		metaRow(c, t, "AI 配置", "ai-config.json（0600）", ui.Color{})
 		metaRow(c, t, "数据缓存", "api_cache · 约 15 分钟后台刷新", ui.Color{})
 		metaRow(c, t, "GA4 绑定", "ga4-bindings.json", ui.Color{})

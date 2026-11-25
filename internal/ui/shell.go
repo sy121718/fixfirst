@@ -124,6 +124,7 @@ type Shell struct {
 	knowledgeForms
 	opsForms
 	settingsForms
+	networkForms
 	auditForms
 	profileForms
 	workspaceStorage

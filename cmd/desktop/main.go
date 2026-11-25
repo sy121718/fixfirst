@@ -10,11 +10,14 @@ import (
 	"mygo-seo/internal/app"
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/mcp"
+	"mygo-seo/internal/netproxy"
 	"mygo-seo/internal/reports"
 	appui "mygo-seo/internal/ui"
 )
 
 func main() {
+	// 默认启用自动代理，必须在任何网络客户端发起请求前安装到默认 Transport。
+	netproxy.Bootstrap()
 	registry := contracts.NewRegistry()
 	dispatcher := app.New(registry)
 	// 报告经统一 Dispatcher；生产数据依赖尚未注入时显式 dependency_missing。
