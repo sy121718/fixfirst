@@ -44,6 +44,12 @@ type toolCallParams struct {
 	Arguments json.RawMessage `json:"arguments,omitempty"`
 }
 
+// promptGetParams 是 prompts/get 的请求参数；参数值为字符串，符合 MCP 规范。
+type promptGetParams struct {
+	Name      string            `json:"name"`
+	Arguments map[string]string `json:"arguments,omitempty"`
+}
+
 // ToolDefinition 是 tools/list 返回的工具定义。
 type ToolDefinition struct {
 	Name        string          `json:"name"`
@@ -119,8 +125,11 @@ func handleRequest(ctx context.Context, server *Server, request rpcRequest) rpcR
 		}
 		ok.Result = map[string]any{
 			"protocolVersion": version,
-			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      map[string]any{"name": "mygo-seo", "version": "0.1.0-dev"},
+			"capabilities": map[string]any{
+				"tools":   map[string]any{"listChanged": false},
+				"prompts": map[string]any{"listChanged": false},
+			},
+			"serverInfo": map[string]any{"name": "mygo-seo", "version": "0.1.0-dev"},
 		}
 		return ok
 	case "ping":
@@ -133,13 +142,18 @@ func handleRequest(ctx context.Context, server *Server, request rpcRequest) rpcR
 			definitions = append(definitions, ToolDefinition{
 				Name:        tool.Name,
 				Description: tool.Description,
-				InputSchema: json.RawMessage(`{"type":"object","additionalProperties":true}`),
+				InputSchema: tool.InputSchema,
 			})
 		}
 		ok.Result = toolsListResult{Tools: definitions}
 		return ok
 	case "tools/call":
 		return handleToolCall(ctx, server, request)
+	case "prompts/list":
+		ok.Result = map[string]any{"prompts": ListPrompts()}
+		return ok
+	case "prompts/get":
+		return handlePromptGet(request)
 	default:
 		return rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32601, Message: "未知方法: " + request.Method}}
 	}
@@ -178,6 +192,20 @@ func handleToolCall(ctx context.Context, server *Server, request rpcRequest) rpc
 		}
 	}
 	return rpcResponse{JSONRPC: "2.0", Result: payload}
+}
+
+// handlePromptGet 解析 prompts/get 参数并生成模板正文；
+// 参数或模板错误在 stdio 层保持 -32602。
+func handlePromptGet(request rpcRequest) rpcResponse {
+	var params promptGetParams
+	if err := json.Unmarshal(request.Params, &params); err != nil || params.Name == "" {
+		return rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32602, Message: "prompts/get 缺少模板名"}}
+	}
+	result, err := GetPrompt(params.Name, params.Arguments)
+	if err != nil {
+		return rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32602, Message: err.Error()}}
+	}
+	return rpcResponse{JSONRPC: "2.0", Result: result}
 }
 
 func (s *Server) requiredScope(tool string) (contracts.ScopeLevel, bool) {
