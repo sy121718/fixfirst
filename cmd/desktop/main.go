@@ -60,8 +60,9 @@ func main() {
 	shell := appui.NewDesktopShell(appui.DesktopOptions{
 		Dispatcher: dispatcher,
 		Deps: appui.Deps{
-			Sites:       siteSource,
-			TaskCtl:     DesktopTaskController{Store: taskStore},
+			Sites:        siteSource,
+			Contribution: reportService,
+			TaskCtl:      DesktopTaskController{Store: taskStore},
 			Content:     DesktopContentSource{Tasks: taskStore, Sites: siteSource},
 			Skills:      appui.LiveSkillSource{},
 			Settings:    appui.LiveSettingsSource{},

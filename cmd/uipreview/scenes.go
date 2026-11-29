@@ -15,6 +15,7 @@ func renderPreviews(dir string, deps appui.Deps, runID string) error {
 	}{
 		{"知识库", knowledgePreviews}, {"站点选择", sitePreviews}, {"主题", themePreviews},
 		{"工作台", workspacePreviews}, {"设置", settingsPreviews}, {"单站工作区", singleSitePreviews},
+		{"波动拆解", contributionPreviews},
 		{"AI 工作台", func(p *preview) { teamPreviews(p, runID) }},
 		{"研究数据", researchPreviews},
 	} {
@@ -272,6 +273,17 @@ func researchPreviews(p *preview) {
 	p.wait("AI 研究方案")
 	p.close("取消")
 	p.nav("站点组合")
+}
+
+// contributionPreviews 展示站点档案里的波动贡献拆解面板。
+func contributionPreviews(p *preview) {
+	p.nav("站点组合")
+	p.click("查看档案 " + previewSiteKey + " · 工作区 1")
+	p.wait("本站总览")
+	p.click("档案波动拆解")
+	p.wait("主要拉低项")
+	p.shot("site-contribution", "主要拉低项")
+	p.click("返回站点组合")
 }
 
 func singleSitePreviews(p *preview) {

@@ -11,6 +11,7 @@ import (
 type Service struct {
 	Runner   *Runner
 	Sections *SectionRunner
+	deps     DataDeps
 }
 
 // NewService 注册全部报告与 section；依赖可为空，缺失时显式降级。
@@ -20,6 +21,7 @@ func NewService(deps DataDeps) *Service {
 	return &Service{
 		Runner:   runner,
 		Sections: NewSectionRunner(runner, deps),
+		deps:     deps,
 	}
 }
 

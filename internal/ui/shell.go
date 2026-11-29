@@ -39,6 +39,7 @@ type Deps struct {
 	Events        EventSource
 	TaskCtl       TaskController
 	Reports       ReportRunner
+	Contribution  ContributionSource
 	Approvals     ApprovalSource
 	Content       ContentSource
 	Skills        SkillSource

@@ -276,6 +276,27 @@ func providersRange(start, end string) providers.DateRange {
 
 type runner struct{}
 
+// Contribution 返回演示用的波动贡献拆解，供主题与布局预览。
+func (runner) Contribution(context.Context, contracts.Scope, json.RawMessage) (contracts.Result, error) {
+	data := map[string]any{
+		"status": "complete",
+		"result": map[string]any{
+			"down": []map[string]any{
+				{"key": "品牌词规范", "current": 12, "previous": 28, "change": -16, "share": 0.62},
+				{"key": "搜索优化指南", "current": 8, "previous": 17, "change": -9, "share": 0.35},
+			},
+			"up": []map[string]any{
+				{"key": "演示站点内容规范", "current": 21, "previous": 9, "change": 12, "share": 0.71},
+				{"key": "AI 引用基线", "current": 7, "previous": 2, "change": 5, "share": 0.29},
+			},
+			"netChange": -8,
+			"summary": "前 2 个下跌项合计 -25，占已载入同向总跌幅 97%。",
+		},
+	}
+	raw, _ := json.Marshal(data)
+	return contracts.Result{Status: contracts.StatusComplete, Data: raw}, nil
+}
+
 func (runner) RunReport(context.Context, contracts.Request) (contracts.Result, error) {
 	data := map[string]any{
 		"status": "complete",
@@ -376,7 +397,7 @@ func runPreview() error {
 func previewDeps(db *sql.DB, docs appui.DocumentSource) appui.Deps {
 	auto := automationFake{}
 	return appui.Deps{
-		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{}, Overview: overviewFake{},
+		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{}, Contribution: runner{}, Overview: overviewFake{},
 		Automation: auto, Tasks: appui.LocalTaskCenter{Automation: auto}, Events: appui.LocalTaskCenter{Automation: auto},
 		Audit: appui.LocalAuditSource{Automation: auto}, Approvals: appui.LocalApprovals{},
 		Memory: memoryFake{}, Rankings: rankFake{}, Research: researchFake{}, Notifications: notificationFake{}, Documents: docs, Sitemap: sitemapFake{},

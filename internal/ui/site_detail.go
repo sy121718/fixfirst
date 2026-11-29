@@ -12,11 +12,14 @@ const detailDrawerAction = "site-detail-row"
 
 var detailTabs = [...]struct{ kind, label string }{
 	{"overview", "总览"}, {"queries", "关键词"}, {"ranks", "排名"}, {"pages", "页面"}, {"audits", "体检"},
-	{"research", "研究"}, {"activity", "操作记录"},
+	{"research", "研究"}, {"contribution", "波动拆解"}, {"activity", "操作记录"},
 }
 
 // detailResearchTab 是站点动作台所在标签，不读取 GSC 明细。
 const detailResearchTab = 5
+
+// detailContributionTab 是波动贡献拆解标签，读取两期 GSC 明细。
+const detailContributionTab = 6
 
 type detailPane struct {
 	detailRow
@@ -35,6 +38,7 @@ type siteDetailState struct {
 	roots     [len(detailTabs)]*detailPane
 	drawers   []*detailPane
 	local     *detailLocal
+	contribution contributionState
 	portfolio detailList
 }
 
@@ -241,6 +245,10 @@ func (s *Shell) renderSiteDetail(c *ui.Context) {
 	})
 	if d.tab == detailResearchTab {
 		s.renderResearchHub(c, t, site)
+		return
+	}
+	if d.tab == detailContributionTab {
+		s.renderContribution(c, t, site)
 		return
 	}
 	if d.local == nil {
