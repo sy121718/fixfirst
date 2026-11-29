@@ -52,7 +52,7 @@ func (s *Shell) renderResearchPlanDrawer(c *ui.Context, t *ui.Theme, site Site) 
 		settingsNote(c, "AI 只接收当前对象域名和这段目标，不接收原始 GSC/GA4 行。", t.TextMuted)
 	}, func() {
 		disabled := s.research.planRunning || strings.TrimSpace(s.research.planGoal) == ""
-		if ui.PrimaryButton(c, "生成研究方案").Disabled(disabled).Clicked() {
+		if primaryButton(c, "生成研究方案").Disabled(disabled).Clicked() {
 			s.startResearchPlan(c, site)
 		}
 	})

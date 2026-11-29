@@ -113,7 +113,7 @@ func renderAutomationWorkspace(c *ui.Context, s *Shell, t *ui.Theme, tasks []aut
 		sectionHeading(c, t, "任务", fmt.Sprintf("%d 条", len(filtered)))
 		ui.Spacer(c)
 		choice := s.automationFilter
-		if ui.Segmented(c, &choice, "全部", "运行中", "已完成", "失败").Label("任务筛选").Changed() {
+		if segmented(c, &choice, "全部", "运行中", "已完成", "失败").Label("任务筛选").Changed() {
 			s.automationFilter = choice
 		}
 	})
@@ -292,7 +292,7 @@ func renderAutomationSchedules(c *ui.Context, s *Shell, t *ui.Theme, presets []a
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
 		sectionHeading(c, t, "计划任务", "桌面运行时执行；关闭后暂停")
 		ui.Spacer(c)
-		if ui.PrimaryButton(c, "创建计划").Disabled(s.currentSite == nil || len(presets) == 0).Clicked() {
+		if primaryButton(c, "创建计划").Disabled(s.currentSite == nil || len(presets) == 0).Clicked() {
 			s.scheduleWorkflow, s.scheduleFrequency, s.scheduleTime = presets[0].Title, 0, "09:00"
 			s.scheduleNotice = ""
 			s.openAction(scheduleCreateAction)
@@ -361,7 +361,7 @@ func renderScheduleAction(c *ui.Context, s *Shell, t *ui.Theme, presets []automa
 			ui.Select(c, &s.scheduleWorkflow, labels).FillWidth().Label("计划工作流")
 		})
 		formField(c, t, "计划频率", func() {
-			ui.Segmented(c, &s.scheduleFrequency, "每天", "每周一", "每月 1 日").Label("计划频率")
+			segmented(c, &s.scheduleFrequency, "每天", "每周一", "每月 1 日").Label("计划频率")
 		})
 		formField(c, t, "运行时间（HH:MM）", func() {
 			ui.TextInput(c, &s.scheduleTime).FillWidth().Placeholder("09:00").Label("运行时间")
@@ -370,7 +370,7 @@ func renderScheduleAction(c *ui.Context, s *Shell, t *ui.Theme, presets []automa
 			ui.Text(c, s.scheduleNotice).TextColor(t.Danger)
 		}
 	}, func() {
-		if ui.PrimaryButton(c, "保存计划").Disabled(workflowID == "").Clicked() {
+		if primaryButton(c, "保存计划").Disabled(workflowID == "").Clicked() {
 			clock, err := time.Parse("15:04", s.scheduleTime)
 			if err != nil {
 				s.scheduleNotice = "请输入有效的运行时间（HH:MM）"

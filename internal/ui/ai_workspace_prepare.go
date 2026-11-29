@@ -135,7 +135,7 @@ func (s *Shell) renderAIPrepare(c *ui.Context) {
 		}
 		aiNote(c, p.notice)
 		ui.Row(c).Wrap().Gap(8).Children(func() {
-			if ui.PrimaryButton(c, "配置并核对分析").Clicked() {
+			if primaryButton(c, "配置并核对分析").Clicked() {
 				s.openAIConfig()
 			}
 			if p.kind == "followup" && ui.Button(c, "回到来源运行").Clicked() {
@@ -197,7 +197,7 @@ func (s *Shell) renderAIPrepare(c *ui.Context) {
 				if i < 0 {
 					i = 1
 				}
-				if ui.Segmented(c, &i, "7 天", "28 天", "90 天").Label("分析窗口").Changed() {
+				if segmented(c, &i, "7 天", "28 天", "90 天").Label("分析窗口").Changed() {
 					p.days = days[i]
 				}
 			})
@@ -220,7 +220,7 @@ func (s *Shell) renderAIPrepare(c *ui.Context) {
 				if d.engine == seoteam.EngineTeam {
 					i = 1
 				}
-				if ui.Segmented(c, &i, "单模型", "原生团队").Label("原生执行模式").Changed() {
+				if segmented(c, &i, "单模型", "原生团队").Label("原生执行模式").Changed() {
 					d.engine = []string{seoteam.EngineSingle, seoteam.EngineTeam}[i]
 				}
 			})
@@ -248,7 +248,7 @@ func (s *Shell) renderAIPrepare(c *ui.Context) {
 		aiNote(c, d.problem)
 	}, func() {
 		if d.preview == nil {
-			if ui.PrimaryButton(c, "核对发送内容").Disabled(d.routeProblem() != "" || d.problem != "" || seoteam.ValidateQuestion(d.question) != nil).Clicked() {
+			if primaryButton(c, "核对发送内容").Disabled(d.routeProblem() != "" || d.problem != "" || seoteam.ValidateQuestion(d.question) != nil).Clicked() {
 				s.prepareAIPreview(c, site)
 			}
 			return
@@ -258,7 +258,7 @@ func (s *Shell) renderAIPrepare(c *ui.Context) {
 			d.clearPreview()
 			return
 		}
-		if ui.PrimaryButton(c, "确认费用并开始分析").Disabled(v.loading != nil || v.err != "" || !v.agreed || len(v.req.Evidence) == 0 || s.sitesStatus != StatusReady).Clicked() {
+		if primaryButton(c, "确认费用并开始分析").Disabled(v.loading != nil || v.err != "" || !v.agreed || len(v.req.Evidence) == 0 || s.sitesStatus != StatusReady).Clicked() {
 			s.startAIAnalysis(c)
 		}
 	})

@@ -75,7 +75,7 @@ func renderDocumentEntries(c *ui.Context, s *Shell, importLabel, addLabel string
 	if ui.Button(c, importLabel).Disabled(busy).Clicked() {
 		s.openKnowledgeForm(actionImportDoc)
 	}
-	if ui.PrimaryButton(c, addLabel).Disabled(busy).Clicked() {
+	if primaryButton(c, addLabel).Disabled(busy).Clicked() {
 		s.openKnowledgeForm(actionAddDoc)
 	}
 }
@@ -95,7 +95,7 @@ func (s *Shell) renderKnowledgeForm(c *ui.Context, spec actionSpec, submitLabel 
 		}
 		fields()
 	}, func() {
-		if ui.PrimaryButton(c, submitLabel).Disabled(busy).Clicked() {
+		if primaryButton(c, submitLabel).Disabled(busy).Clicked() {
 			submit()
 		}
 	})

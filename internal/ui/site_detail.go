@@ -215,7 +215,7 @@ func (s *Shell) renderSiteDetail(c *ui.Context) {
 				choice = i
 			}
 		}
-		if ui.Segmented(c, &choice, "7 天", "28 天", "90 天").Label("档案日期范围").Changed() {
+		if segmented(c, &choice, "7 天", "28 天", "90 天").Label("档案日期范围").Changed() {
 			s.setDetailDays(overviewDayOptions[choice])
 		}
 		if ui.Button(c, "重读本地记录").Clicked() {

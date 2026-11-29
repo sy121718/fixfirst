@@ -6,11 +6,25 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// uiCard 绘制 Apple 风格的内容卡片：白色分组、圆角与极轻阴影。
+// uiCard 绘制内容卡片。nb 主题走弱风格：2px 墨黑边框与 4px 硬阴影；
+// 其余主题保持原有轻阴影样式，避免改造扩散到未选 nb 的用户。
 func uiCard(c *ui.Context, t *ui.Theme, fn func()) ui.Element {
+	if isBrutal(t) {
+		return nbCard(c, t, BrutalWorkbench, fn)
+	}
 	return ui.Column(c).FillWidth().Gap(12).Padding(20).Radius(12).
 		Background(cardColor(t)).Border(1, hairlineColor(t).Alpha(0.55)).
 		Shadow(0, 1, 3, 0, cardShadow(t)).Children(fn)
+}
+
+// isBrutal 判断当前主题是否为 nb-brutal。用 Palette 指针身份判断，
+// 避免在每处渲染都读 Shell.themeID，也不靠颜色值猜测。
+func isBrutal(t *ui.Theme) bool {
+	if t == nil {
+		return false
+	}
+	pack, ok := themePackByID["nb-brutal"]
+	return ok && (t == pack.Light || t == pack.Dark)
 }
 
 // sectionHeading 绘制分区标题与右侧元信息。
@@ -47,10 +61,7 @@ func emptyState(c *ui.Context, t *ui.Theme, status LoadStatus, title, detail str
 	case StatusEmpty:
 		icon = iconSearch
 	}
-	ui.Column(c).FillWidth().MaxWidth(560).Margin(0, ui.Auto).
-		Gap(14).Padding(36, 32).Radius(16).AlignItems(ui.Center).
-		Background(cardColor(t)).Border(1, hairlineColor(t).Alpha(0.55)).
-		Shadow(0, 2, 8, 0, cardShadow(t)).Children(func() {
+	body := func() {
 		iconTile(c, icon, color, 52)
 		tintedBadge(c, StatusLabel(status), color)
 		ui.Text(c, title).FontSize(20).FontWeight(600).TextAlign(ui.Center)
@@ -58,7 +69,15 @@ func emptyState(c *ui.Context, t *ui.Theme, status LoadStatus, title, detail str
 		if actions != nil {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.Center).Children(actions)
 		}
-	})
+	}
+	if isBrutal(t) {
+		nbCard(c, t, BrutalWorkbench, body)
+		return
+	}
+	ui.Column(c).FillWidth().MaxWidth(560).Margin(0, ui.Auto).
+		Gap(14).Padding(36, 32).Radius(16).AlignItems(ui.Center).
+		Background(cardColor(t)).Border(1, hairlineColor(t).Alpha(0.55)).
+		Shadow(0, 2, 8, 0, cardShadow(t)).Children(body)
 }
 
 // friendlyError 把上游错误翻译为可操作的标题与说明。

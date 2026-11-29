@@ -208,7 +208,7 @@ func (s *Shell) renderResearchRunDrawer(c *ui.Context, t *ui.Theme, site Site, s
 	}, func() {
 		disabled := !status.Configured || previewErr != nil || !s.research.confirm || !s.researchInputsValid() ||
 			s.research.isRunning(site, s.research.action)
-		if ui.PrimaryButton(c, "确认付费并运行").Disabled(disabled).Clicked() {
+		if primaryButton(c, "确认付费并运行").Disabled(disabled).Clicked() {
 			s.startResearchRun(c, site)
 		}
 	})
@@ -383,7 +383,7 @@ func (s *Shell) renderResearchResultDrawer(c *ui.Context, t *ui.Theme, site Site
 		s.renderResearchRows(c, t, site, run, view)
 	}, func() {
 		if resumable {
-			if ui.PrimaryButton(c, "继续获取（不计费）").Disabled(continuing).Clicked() {
+			if primaryButton(c, "继续获取（不计费）").Disabled(continuing).Clicked() {
 				s.continueResearch(c, site, run)
 			}
 		}
@@ -637,7 +637,7 @@ func (s *Shell) renderResearchHistoryDrawer(c *ui.Context, t *ui.Theme, site Sit
 	s.renderAction(c, actionSpec{ID: researchHistoryDrawer, Title: "历史与对比 · " + view.Label, Drawer: true, CloseLabel: "关闭"}, func() {
 		ui.Text(c, "每次运行都是不可变快照；打开运行可查看当时的参数、费用、任务与归档记录。对比不会调用 DataForSEO。").
 			FontSize(11).TextColor(t.TextMuted)
-		if ui.Segmented(c, &s.research.since, "7 天", "28 天", "90 天", "全部").Label("时间范围").Changed() {
+		if segmented(c, &s.research.since, "7 天", "28 天", "90 天", "全部").Label("时间范围").Changed() {
 			s.research.since = max(0, min(s.research.since, 3))
 			s.research.historyKey = ""
 			s.research.diff = nil
@@ -697,7 +697,7 @@ func (s *Shell) renderResearchHistoryDrawer(c *ui.Context, t *ui.Theme, site Sit
 		}
 	}, func() {
 		disabled := s.research.compareA == "" || s.research.compareB == "" || s.research.compareA == s.research.compareB
-		if ui.PrimaryButton(c, "对比所选").Disabled(disabled).Clicked() {
+		if primaryButton(c, "对比所选").Disabled(disabled).Clicked() {
 			s.compareResearchRuns(site)
 		}
 	})

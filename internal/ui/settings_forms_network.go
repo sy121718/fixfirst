@@ -79,7 +79,7 @@ func renderSettingsNetwork(c *ui.Context, s *Shell, t *ui.Theme) {
 		settingsNote(c, problem, t.Warning)
 		choice := networkModeChoice(s.networkDraft)
 		formField(c, t, "代理模式", func() {
-			if ui.Segmented(c, &choice, "自动检测", "手动代理", "不使用代理").Label("代理模式").Changed() {
+			if segmented(c, &choice, "自动检测", "手动代理", "不使用代理").Label("代理模式").Changed() {
 				switch choice {
 				case 0:
 					s.networkDraft.Enabled = true
@@ -103,7 +103,7 @@ func renderSettingsNetwork(c *ui.Context, s *Shell, t *ui.Theme) {
 		settingsNote(c, "实际代理："+networkEffectiveText(netproxy.Current())+" · "+networkSourceLabel(netproxy.Current().Source), t.TextMuted)
 	}, func() {
 		draft, problem := s.networkDraftConfig()
-		if ui.PrimaryButton(c, "保存代理设置").Disabled(problem != "").Clicked() {
+		if primaryButton(c, "保存代理设置").Disabled(problem != "").Clicked() {
 			s.submitNetworkSettings(c, draft)
 		}
 	})

@@ -183,7 +183,7 @@ func renderApprovalDiff(c *ui.Context, t *ui.Theme, s *Shell, approval Approval)
 		ui.Text(c, "参数："+describeParamDiff(diff.ParamsOld, diff.ParamsNew))
 	})
 	ui.Row(c).Gap(8).Children(func() {
-		if ui.PrimaryButton(c, "批准").Clicked() {
+		if primaryButton(c, "批准").Clicked() {
 			if err := s.ResolveApproval(context.Background(), approval.ID, ApprovalApprove); err != nil {
 				s.setError(err)
 			}
@@ -332,7 +332,7 @@ func renderSettingsGeneral(c *ui.Context, s *Shell, t *ui.Theme) {
 		}
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Text(c, "明暗").FontSize(13).Width(90)
-			if ui.Segmented(c, &choice, "跟随系统", "浅色", "深色").Label("明暗").Changed() {
+			if segmented(c, &choice, "跟随系统", "浅色", "深色").Label("明暗").Changed() {
 				switch choice {
 				case 1:
 					s.setThemeMode("light")
@@ -380,7 +380,7 @@ func renderSettingsGeneral(c *ui.Context, s *Shell, t *ui.Theme) {
 		}
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Text(c, "日期范围").FontSize(13).Width(90)
-			if ui.Segmented(c, &choice, "7 天", "28 天", "90 天").Label("默认日期范围").Changed() {
+			if segmented(c, &choice, "7 天", "28 天", "90 天").Label("默认日期范围").Changed() {
 				s.setDefaultOverviewDays(c, overviewDayOptions[choice])
 			}
 		})
@@ -418,7 +418,7 @@ func renderSettingsAccount(c *ui.Context, s *Shell, t *ui.Theme, settings Settin
 				label = "重新登录 Google"
 			}
 			ui.Row(c).Gap(8).Children(func() {
-				if ui.PrimaryButton(c, label).Clicked() {
+				if primaryButton(c, label).Clicked() {
 					s.beginLogin(c)
 				}
 				if state.Busy {
@@ -603,7 +603,7 @@ func renderSettingsAutomation(c *ui.Context, s *Shell, t *ui.Theme, settings Set
 			if state.Binary == "" {
 				ui.Text(c, "未找到 mygo-seo-scheduler；发行包会与桌面一起安装。").
 					FontSize(11).TextColor(t.TextMuted)
-			} else if ui.PrimaryButton(c, "启动常驻执行器").Clicked() {
+			} else if primaryButton(c, "启动常驻执行器").Clicked() {
 				if s.dep.Automation != nil {
 					s.dep.Automation.StopScheduler()
 				}
@@ -622,7 +622,7 @@ func renderSettingsAutomation(c *ui.Context, s *Shell, t *ui.Theme, settings Set
 		metaRow(c, t, "预算", orUnknown(settings.Budget), ui.Color{})
 		metaRow(c, t, "通知", orUnknown(settings.Notifications), ui.Color{})
 		ui.Row(c).Gap(8).Children(func() {
-			if ui.PrimaryButton(c, "打开自动化").Clicked() {
+			if primaryButton(c, "打开自动化").Clicked() {
 				s.NavTo(PanelAutomation)
 			}
 			if ui.Button(c, "刷新状态").Clicked() {

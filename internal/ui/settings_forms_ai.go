@@ -108,7 +108,7 @@ func renderSettingsAI(c *ui.Context, s *Shell, t *ui.Theme) {
 			if s.aiBackend == 2 {
 				choices = append(choices, "未识别")
 			}
-			if ui.Segmented(c, &s.aiBackend, choices...).Label("AI 后端").Changed() {
+			if segmented(c, &s.aiBackend, choices...).Label("AI 后端").Changed() {
 				if s.aiBackend == 1 {
 					s.aiDraft.Backend = string(ai.BackendOllama)
 				} else {
@@ -132,7 +132,7 @@ func renderSettingsAI(c *ui.Context, s *Shell, t *ui.Theme) {
 		settingsNote(c, "配置仅保存在本机 ai-config.json（0600）。切换向量模型后需重建文档向量。", t.TextMuted)
 	}, func() {
 		draft, problem := s.aiDraftConfig()
-		if ui.PrimaryButton(c, "保存 AI 配置").Disabled(busy || problem != "").Clicked() {
+		if primaryButton(c, "保存 AI 配置").Disabled(busy || problem != "").Clicked() {
 			s.submitAISettings(c, draft, false)
 		}
 		testable := draft.EmbeddingReady() || draft.ChatReady() || draft.RerankReady()

@@ -274,7 +274,7 @@ func (s *Shell) renderAIChatSessions(c *ui.Context, t *ui.Theme, site Site, comp
 		Border(1, hairlineColor(t).Alpha(0.55)).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, "对话").FontSize(14).FontWeight(600).Grow(1)
-			if ui.PrimaryButton(c, "新建对话").Disabled(len(chat.profiles) == 0).Clicked() {
+			if primaryButton(c, "新建对话").Disabled(len(chat.profiles) == 0).Clicked() {
 				s.newAIChat(site)
 			}
 		})
@@ -495,7 +495,7 @@ func (s *Shell) renderAIChatPanel(c *ui.Context, t *ui.Theme, site Site) {
 				s.openAIChatRefs(site)
 			}
 			ui.Spacer(c)
-			if ui.PrimaryButton(c, "发送消息").Disabled(chat.sending || strings.TrimSpace(chat.draft) == "" || chat.profile == "").Clicked() {
+			if primaryButton(c, "发送消息").Disabled(chat.sending || strings.TrimSpace(chat.draft) == "" || chat.profile == "").Clicked() {
 				s.sendAIChat(c, site)
 			}
 		})
@@ -611,7 +611,7 @@ func (s *Shell) renderAIChatRefs(c *ui.Context, t *ui.Theme, site Site) {
 		}
 		settingsNote(c, "引用只读取本机已有的缓存和已保存体检摘要；这里不会发起抓取、排名或付费研究。", t.TextMuted)
 	}, func() {
-		if ui.PrimaryButton(c, "应用引用").Clicked() {
+		if primaryButton(c, "应用引用").Clicked() {
 			refs := make([]aiChatRef, 0, len(chat.pickerRefs)+1)
 			if chat.pickerSite {
 				refs = append(refs, aiChatRef{Kind: "site", Label: "本站汇总"})

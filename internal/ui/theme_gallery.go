@@ -23,7 +23,7 @@ func renderThemeGallery(c *ui.Context, s *Shell, dark bool) {
 					if selected {
 						label = "当前主题"
 					}
-					if ui.PrimaryButton(c, label).FontSize(13).Padding(4, 8).
+					if primaryButton(c, label).FontSize(13).Padding(4, 8).
 						Role(ui.RoleToggleButton).Checked(selected).Label(label+"："+pack.Name).
 						Clicked() && !selected {
 						s.setThemeID(pack.ID)

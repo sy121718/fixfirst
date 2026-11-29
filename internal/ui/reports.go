@@ -355,7 +355,7 @@ var reportCategoryLabels = map[string]string{
 // renderReportCenter 绘制分析中心：默认浏览目录，参数只出现在主动打开的操作层。
 func renderReportCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
-	if ui.Segmented(c, &s.research.tab, "报告目录", "研究历史", "研究项目").Label("分析中心类型").Changed() {
+	if segmented(c, &s.research.tab, "报告目录", "研究历史", "研究项目").Label("分析中心类型").Changed() {
 		s.expireAction()
 	}
 	if s.research.tab == 2 {
@@ -365,7 +365,7 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 	if s.currentSite == nil {
 		emptyState(c, t, StatusDependencyMissing, "先选择一个站点",
 			"报告和历史按站点作用域执行；研究项目不需要 GSC，可以直接从「研究项目」进入。", func() {
-				if ui.PrimaryButton(c, "去站点组合").Clicked() {
+				if primaryButton(c, "去站点组合").Clicked() {
 					s.NavTo(PanelSites)
 				}
 				if ui.Button(c, "打开研究项目").Clicked() {
@@ -396,7 +396,7 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 		if ui.Button(c, "查 URL").Clicked() {
 			s.openAudit(urlAuditAction)
 		}
-		if ui.PrimaryButton(c, "全站体检").Clicked() {
+		if primaryButton(c, "全站体检").Clicked() {
 			s.openAudit(fullAuditAction)
 		}
 	})
@@ -507,7 +507,7 @@ func (s *Shell) renderReportResult(c *ui.Context, t *ui.Theme, req auditReportRe
 		return
 	}
 	retry := func() {
-		if ui.PrimaryButton(c, "重试").Clicked() {
+		if primaryButton(c, "重试").Clicked() {
 			s.startBoundReport(c, req)
 		}
 	}

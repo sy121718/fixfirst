@@ -45,7 +45,7 @@ func (s *Shell) renderResearchHistory(c *ui.Context, t *ui.Theme, site Site) {
 			ui.Text(c, "研究历史").FontSize(18).FontWeight(600)
 			ui.Text(c, "当前站点："+site.Label).FontSize(13).TextColor(t.TextMuted)
 		})
-		if ui.PrimaryButton(c, "去站点研究").Label("去当前站点研究动作台").Clicked() {
+		if primaryButton(c, "去站点研究").Label("去当前站点研究动作台").Clicked() {
 			s.openSiteDetail(site)
 			s.selectDetailTab(detailResearchTab)
 		}
@@ -137,7 +137,7 @@ func (s *Shell) renderResearchProjects(c *ui.Context, t *ui.Theme) {
 			ui.Text(c, "任意公开域名都可以作为本地研究对象；不需要 GSC，流量只显示 DataForSEO 估算。").
 				FontSize(13).TextColor(t.TextMuted)
 		})
-		if ui.PrimaryButton(c, "新建研究项目").Label("新建本地研究项目").Clicked() {
+		if primaryButton(c, "新建研究项目").Label("新建本地研究项目").Clicked() {
 			s.research.projectDomain = ""
 			s.research.projectNotice = ""
 			s.openAction(researchProjectCreateAction)
@@ -163,7 +163,7 @@ func (s *Shell) renderResearchProjects(c *ui.Context, t *ui.Theme) {
 					tintedBadge(c, "本地研究", t.Accent)
 				})
 				ui.Text(c, "最近使用："+researchdata.TimeLabel(project.LastUsedAt)).FontSize(11).TextColor(t.TextMuted)
-				if ui.PrimaryButton(c, "进入 "+project.Domain).Label("进入研究项目 " + project.Domain).Clicked() {
+				if primaryButton(c, "进入 "+project.Domain).Label("进入研究项目 " + project.Domain).Clicked() {
 					s.enterResearchProject(project)
 				}
 			})
@@ -260,7 +260,7 @@ func (s *Shell) renderResearchProjectCreateDrawer(c *ui.Context, t *ui.Theme) {
 		}
 	}, func() {
 		domain := strings.TrimSpace(s.research.projectDomain)
-		if ui.PrimaryButton(c, "创建并进入").Disabled(domain == "").Clicked() {
+		if primaryButton(c, "创建并进入").Disabled(domain == "").Clicked() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			project, err := s.dep.Research.CreateProject(ctx, researchWorkspaceID(s), domain)

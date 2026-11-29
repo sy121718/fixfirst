@@ -54,7 +54,7 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 		if len(view.Sites) == 0 {
 			title, detail := friendlyError(view.Err)
 			emptyState(c, t, StatusError, title, detail, func() {
-				if ui.PrimaryButton(c, "重试").Clicked() {
+				if primaryButton(c, "重试").Clicked() {
 					s.beginSiteLoad(c)
 				}
 				if s.dep.AuthLogin != nil && ui.Button(c, "登录 Google").Clicked() {
@@ -80,7 +80,7 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 		emptyState(c, t, StatusDependencyMissing, "尚未连接 Google",
 			"需要一次 Search Console 只读授权才能读取站点。", func() {
 				if s.dep.AuthLogin != nil {
-					if ui.PrimaryButton(c, "登录 Google").Clicked() {
+					if primaryButton(c, "登录 Google").Clicked() {
 						s.beginLogin(c)
 					}
 				}
@@ -135,7 +135,7 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 			ui.Divider(c)
 			s.renderGA4Binding(c, t, *current, nil)
 			ui.Row(c).Gap(8).Children(func() {
-				if ui.PrimaryButton(c, "运行快速收益").Label("运行 快速收益").Clicked() {
+				if primaryButton(c, "运行快速收益").Label("运行 快速收益").Clicked() {
 					s.panel = PanelReports
 					s.startReport(c, "quick-wins")
 				}
@@ -294,7 +294,7 @@ func (s *Shell) renderGA4Binding(c *ui.Context, t *ui.Theme, site Site, properti
 			apply("")
 		}
 		selected := ids[s.ga4Choice]
-		if ui.PrimaryButton(c, "绑定所选属性").Disabled(!canBind || selected == "" || selected == site.GA4Property).Clicked() {
+		if primaryButton(c, "绑定所选属性").Disabled(!canBind || selected == "" || selected == site.GA4Property).Clicked() {
 			apply(selected)
 		}
 	})

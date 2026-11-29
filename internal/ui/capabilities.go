@@ -95,7 +95,7 @@ func renderCommandConsole(c *ui.Context, s *Shell, t *ui.Theme, output string, r
 			ui.Text(c, "执行后会在这里显示退出码与输出。").TextColor(t.TextMuted)
 		}
 	}, func() {
-		if ui.PrimaryButton(c, "运行命令").Disabled(running || strings.TrimSpace(s.commandDraft) == "").Clicked() {
+		if primaryButton(c, "运行命令").Disabled(running || strings.TrimSpace(s.commandDraft) == "").Clicked() {
 			s.runCommand(c)
 		}
 	})

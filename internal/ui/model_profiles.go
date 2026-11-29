@@ -133,7 +133,7 @@ func (s *Shell) renderProfileEdit(c *ui.Context, t *ui.Theme, busy bool) {
 			idx = 1
 		}
 		formField(c, t, "连接后端", func() {
-			if ui.Segmented(c, &idx, "OpenAI 兼容", "Ollama").Label("连接后端").Changed() {
+			if segmented(c, &idx, "OpenAI 兼容", "Ollama").Label("连接后端").Changed() {
 				d.Backend = []ai.Backend{ai.BackendOpenAI, ai.BackendOllama}[idx]
 			}
 		})
@@ -158,7 +158,7 @@ func (s *Shell) renderProfileEdit(c *ui.Context, t *ui.Theme, busy bool) {
 			settingsNote(c, s.profileCheck.result, t.TextMuted)
 		}
 	}, func() {
-		if ui.PrimaryButton(c, "保存模型连接").Disabled(busy || s.profileDraft.Validate() != nil).Clicked() {
+		if primaryButton(c, "保存模型连接").Disabled(busy || s.profileDraft.Validate() != nil).Clicked() {
 			if _, err := s.profileDraft.Save(); err != nil {
 				s.profileNotice = err.Error()
 				return

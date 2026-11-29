@@ -202,7 +202,7 @@ func (s *Shell) renderAIWorkspace(c *ui.Context) {
 		}
 		return
 	}
-	if ui.Segmented(c, &s.aiWork.mode, "对话", "分析运行").Label("AI 工作台视图").Changed() {
+	if segmented(c, &s.aiWork.mode, "对话", "分析运行").Label("AI 工作台视图").Changed() {
 		s.aiWork.chat.notice = ""
 	}
 	if s.aiWork.mode != 1 {
@@ -263,7 +263,7 @@ func (s *Shell) renderAIHistory(c *ui.Context) {
 		if p.historyFindings {
 			mode = 1
 		}
-		if ui.Segmented(c, &mode, "运行记录", "跨运行发现").Label("浏览内容").Changed() {
+		if segmented(c, &mode, "运行记录", "跨运行发现").Label("浏览内容").Changed() {
 			p.historyFindings, p.page, p.find = mode == 1, 0, aiFindingFilter{}
 			s.resetAIRead()
 		}
@@ -271,7 +271,7 @@ func (s *Shell) renderAIHistory(c *ui.Context) {
 			s.resetAIRead()
 		}
 		site, allowed := s.aiSite(p.filter)
-		if ui.PrimaryButton(c, "准备本站分析").Disabled(!allowed).Clicked() && allowed {
+		if primaryButton(c, "准备本站分析").Disabled(!allowed).Clicked() && allowed {
 			s.openSiteAI(site, "site", "")
 		}
 	})

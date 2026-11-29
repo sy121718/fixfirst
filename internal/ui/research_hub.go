@@ -129,7 +129,7 @@ func (s *Shell) renderResearchHub(c *ui.Context, t *ui.Theme, site Site) {
 				ui.Text(c, preset.Label).FontSize(14).FontWeight(600)
 				ui.Text(c, preset.Description).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
 				ui.Text(c, "包含："+researchPresetActionsText(preset)).FontSize(10).TextColor(t.TextMuted).MaxLines(2)
-				if ui.PrimaryButton(c, "选择 "+preset.Label).Label("选择方案 " + preset.Label).
+				if primaryButton(c, "选择 "+preset.Label).Label("选择方案 " + preset.Label).
 					Disabled(!status.Configured || s.research.batchRunning).Clicked() {
 					s.openResearchBatch(site, preset)
 				}
@@ -400,7 +400,7 @@ func (s *Shell) renderResearchBatchDrawer(c *ui.Context, t *ui.Theme, site Site)
 		disabled := !status.Configured || previewErr != nil || !s.research.batchConfirm ||
 			s.research.batchRunning || preview.Problems() > 0 || len(preview.Items) == 0
 		label := fmt.Sprintf("确认付费并运行 %d 项", len(preview.Items))
-		if ui.PrimaryButton(c, label).Disabled(disabled).Clicked() {
+		if primaryButton(c, label).Disabled(disabled).Clicked() {
 			s.startResearchBatch(c, site)
 		}
 	})

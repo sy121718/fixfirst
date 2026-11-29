@@ -116,7 +116,7 @@ func renderSettingsNotify(c *ui.Context, s *Shell, t *ui.Theme) {
 		settingsNote(c, "凭据仅保存在本机 notifications.json（0600）。邮件支持 SMTP STARTTLS，推荐使用 587 端口。", t.TextMuted)
 	}, func() {
 		draft, problem := s.notifyDraftConfig()
-		if ui.PrimaryButton(c, "保存通知设置").Disabled(busy || problem != "").Clicked() {
+		if primaryButton(c, "保存通知设置").Disabled(busy || problem != "").Clicked() {
 			s.submitNotifySettings(c, draft, false)
 		}
 		if ui.Button(c, "保存并发送测试通知").Disabled(busy || problem != "" || !draft.Enabled || !hasChannel(draft)).Clicked() {

@@ -150,7 +150,7 @@ func (s *Shell) renderAuditForm(c *ui.Context, t *ui.Theme, reportBusy bool) {
 				s.startAuditRead(c, f)
 			}
 			emptyList := discovery != nil && len(discovery.URLs) == 0
-			if ui.PrimaryButton(c, "开始体检").Disabled(busy || reportBusy || emptyList || s.dep.Reports == nil || s.dep.Sitemap == nil).Clicked() {
+			if primaryButton(c, "开始体检").Disabled(busy || reportBusy || emptyList || s.dep.Reports == nil || s.dep.Sitemap == nil).Clicked() {
 				s.submitAuditReport(c, f, discovery)
 			}
 			return
@@ -163,7 +163,7 @@ func (s *Shell) renderAuditForm(c *ui.Context, t *ui.Theme, reportBusy bool) {
 		if own && !busy && job.err != nil {
 			label = "重试索引检查"
 		}
-		if ui.PrimaryButton(c, label).Disabled(busy || !canInspect).Clicked() {
+		if primaryButton(c, label).Disabled(busy || !canInspect).Clicked() {
 			s.startAuditRead(c, f)
 		}
 	})

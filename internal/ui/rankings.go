@@ -68,7 +68,7 @@ func renderRankings(c *ui.Context, s *Shell) {
 			tintedBadge(c, "检查中", t.Accent)
 		}
 		ui.Spacer(c)
-		if ui.PrimaryButton(c, "新增关键词").Clicked() {
+		if primaryButton(c, "新增关键词").Clicked() {
 			s.rankPhrase, s.rankNotice = "", ""
 			s.rankCountry, s.rankDevice = 0, 0
 			s.openAction(rankKeywordAction)
@@ -113,16 +113,16 @@ func renderRankKeywordAction(c *ui.Context, s *Shell, t *ui.Theme, site Site) {
 			for _, country := range rankCountries {
 				labels = append(labels, country.Label)
 			}
-			ui.Segmented(c, &s.rankCountry, labels...).Label("国家/地区")
+			segmented(c, &s.rankCountry, labels...).Label("国家/地区")
 		})
 		formField(c, t, "设备", func() {
-			ui.Segmented(c, &s.rankDevice, rankDevices[0].Label, rankDevices[1].Label).Label("设备")
+			segmented(c, &s.rankDevice, rankDevices[0].Label, rankDevices[1].Label).Label("设备")
 		})
 		if s.rankNotice != "" {
 			ui.Text(c, s.rankNotice).TextColor(t.Danger)
 		}
 	}, func() {
-		if ui.PrimaryButton(c, "保存关键词").Clicked() {
+		if primaryButton(c, "保存关键词").Clicked() {
 			phrase := strings.TrimSpace(s.rankPhrase)
 			if phrase == "" {
 				s.rankNotice = "关键词不能为空"
@@ -168,7 +168,7 @@ func renderRankCheckAction(c *ui.Context, s *Shell, t *ui.Theme, site Site, coun
 			}
 		}
 	}, func() {
-		if ui.PrimaryButton(c, "确认付费并检查").Disabled(status.running || count == 0 || !s.rankConfirmCost).Clicked() {
+		if primaryButton(c, "确认付费并检查").Disabled(status.running || count == 0 || !s.rankConfirmCost).Clicked() {
 			s.startRankCheck(c)
 		}
 	})

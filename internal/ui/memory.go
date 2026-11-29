@@ -28,7 +28,7 @@ func renderMemoryCenter(c *ui.Context, s *Shell) {
 				s.memoryNotice = fmt.Sprintf("新增 %d 条任务记忆", added)
 			}
 		}
-		if ui.PrimaryButton(c, "写笔记").Clicked() {
+		if primaryButton(c, "写笔记").Clicked() {
 			s.openKnowledgeForm(actionAddNote)
 		}
 	})

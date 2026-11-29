@@ -293,7 +293,7 @@ func (s *Shell) renderReportParams(c *ui.Context, t *ui.Theme) {
 		}
 	}, func() {
 		problem := draft.validate()
-		if ui.PrimaryButton(c, "运行报告").Disabled(problem != "" || s.reportIsRunning() || s.dep.Reports == nil).Clicked() {
+		if primaryButton(c, "运行报告").Disabled(problem != "" || s.reportIsRunning() || s.dep.Reports == nil).Clicked() {
 			params, err := draft.params()
 			if err != nil {
 				draft.Err = err.Error()

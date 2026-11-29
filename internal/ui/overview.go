@@ -41,7 +41,7 @@ func renderOverview(c *ui.Context, s *Shell) {
 		if s.errText != "" {
 			title, detail := friendlyError(s.errText)
 			emptyState(c, t, StatusError, title, detail, func() {
-				if ui.PrimaryButton(c, "重试").Clicked() {
+				if primaryButton(c, "重试").Clicked() {
 					s.beginSiteLoad(c)
 				}
 				if s.dep.AuthLogin != nil && ui.Button(c, "登录 Google").Clicked() {
@@ -94,7 +94,7 @@ func renderOverview(c *ui.Context, s *Shell) {
 			ui.Text(c, "搜索表现与站点流量").FontSize(12).TextColor(t.TextMuted)
 		}
 		ui.Spacer(c)
-		if ui.Segmented(c, &choice, "7 天", "28 天", "90 天").Label("日期范围").Changed() {
+		if segmented(c, &choice, "7 天", "28 天", "90 天").Label("日期范围").Changed() {
 			s.SetOverviewDays(c, overviewDayOptions[choice])
 		}
 		if ui.Button(c, "刷新").Clicked() {
@@ -110,7 +110,7 @@ func renderOverview(c *ui.Context, s *Shell) {
 	if errText != "" && overview == nil {
 		title, detail := friendlyError(errText)
 		emptyState(c, t, StatusError, title, detail, func() {
-			if ui.PrimaryButton(c, "重试").Clicked() {
+			if primaryButton(c, "重试").Clicked() {
 				s.ReloadOverview(c)
 			}
 			if s.dep.AuthLogin != nil && ui.Button(c, "登录 Google").Clicked() {
@@ -173,7 +173,7 @@ func (s *Shell) renderOverviewComparison(c *ui.Context, sites []Site) {
 		ui.Text(c, fmt.Sprintf("对比 %d 个站点", len(sites))).FontSize(13).FontWeight(600)
 		ui.Text(c, "数据优先读取本机缓存，每 15 分钟后台刷新").FontSize(11).TextColor(t.TextMuted)
 		ui.Spacer(c)
-		if ui.Segmented(c, &choice, "7 天", "28 天", "90 天").Label("日期范围").Changed() {
+		if segmented(c, &choice, "7 天", "28 天", "90 天").Label("日期范围").Changed() {
 			s.SetOverviewDays(c, overviewDayOptions[choice])
 		}
 		if ui.Button(c, "刷新").Clicked() {
@@ -250,7 +250,7 @@ func (s *Shell) renderOverviewComparison(c *ui.Context, sites []Site) {
 	}
 	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 		ui.Text(c, "趋势对比").FontSize(13).FontWeight(600)
-		ui.Segmented(c, &s.compareMetric, metricLabels...).Label("对比指标")
+		segmented(c, &s.compareMetric, metricLabels...).Label("对比指标")
 	})
 	renderCompareChart(c, t, sites, states, s.compareMetric)
 

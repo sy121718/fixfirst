@@ -301,6 +301,9 @@ func cardShadow(t *ui.Theme) ui.Color { return PaletteFor(t).Shadow }
 // tintedBadge 是状态胶囊：淡色底、同色文字。
 func tintedBadge(c *ui.Context, text string, color ui.Color) ui.Element {
 	t := c.Theme()
+	if isBrutal(t) {
+		return nbTag(c, t, text, color, false)
+	}
 	fill, size := color.Alpha(0.13), float32(11)
 	legacy := themePackByID["vermilion"]
 	if p, ok := paletteByTheme[t]; ok && t != legacy.Light && t != legacy.Dark {

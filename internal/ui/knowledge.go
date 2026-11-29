@@ -29,7 +29,7 @@ func renderKnowledgeCenter(c *ui.Context, s *Shell) {
 		if s.knowledgeTab >= len(tabs) {
 			s.knowledgeTab = 0
 		}
-		if ui.Segmented(c, &s.knowledgeTab, tabs...).Label("知识库类型").Changed() {
+		if segmented(c, &s.knowledgeTab, tabs...).Label("知识库类型").Changed() {
 			s.leaveKnowledgePage()
 		}
 		switch s.knowledgeTab {
@@ -134,7 +134,7 @@ func renderKnowledgeQA(c *ui.Context, s *Shell) {
 				ui.TextInput(c, &s.docQuestion).Placeholder("例如：品牌词在标题中的使用规则是什么？").
 					Label("问题").Grow(1)
 				_, _, asking := s.docAnswerSnapshot()
-				if ui.PrimaryButton(c, "提问").Disabled(asking).Clicked() {
+				if primaryButton(c, "提问").Disabled(asking).Clicked() {
 					question := strings.TrimSpace(s.docQuestion)
 					if question == "" {
 						s.setDocAnswerError("问题不能为空")
