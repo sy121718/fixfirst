@@ -87,7 +87,7 @@ func nbTag(c *ui.Context, t *ui.Theme, text string, fill ui.Color, onYellow bool
 	ink := tokens.Stroke(onYellow)
 	textColor := ink
 	if onYellow {
-		textColor = ui.Hex("#111111")
+		textColor = brutalInkColor
 	}
 	return ui.Row(c).Padding(5, 12).Radius(999).Shrink(0).Gap(8).
 		Background(fill).Border(2, ink).Shadow(brutalShadowTag, brutalShadowTag, 0, 0, ink).
@@ -104,7 +104,7 @@ func nbHighlight(c *ui.Context, t *ui.Theme, text string) ui.Element {
 	return ui.Row(c).Key("nb-highlight").Padding(0, 4).Radius(14).
 		Background(tokens.Yellow).Border(3, ink).Shadow(brutalShadowCard, brutalShadowCard, 0, 0, ink).
 		Transform(ui.Rotation(brutalHighlightAngle)).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, text).FontSize(15).FontWeight(700).TextColor(ui.Hex("#111111"))
+		ui.Text(c, text).FontSize(15).FontWeight(700).TextColor(brutalInkColor)
 	})
 }
 
@@ -154,7 +154,7 @@ func nbNavActive(c *ui.Context, t *ui.Theme, e ui.Element, active bool) ui.Eleme
 	if !active {
 		return e
 	}
-	ink := ui.Hex("#111111")
+	ink := brutalInkColor
 	return e.Background(brutalTokensOf(t).Yellow).TextColor(ink).InsetShadow(0, 0, 0, 2, ink)
 }
 
@@ -181,7 +181,7 @@ func nbDotsBackground(p *ui.Painter, r ui.Rect, t *ui.Theme, style BrutalStyle) 
 	}
 	dot := ui.NewCanvas(int(brutalDotSpacing), int(brutalDotSpacing))
 	dot.Draw(p, func(cp *ui.Painter) {
-		cp.FillPath((&ui.Path{}).Circle(brutalDotRadius, brutalDotRadius, brutalDotRadius), ui.Hex("#11111121"))
+		cp.FillPath((&ui.Path{}).Circle(brutalDotRadius, brutalDotRadius, brutalDotRadius), brutalDotColor)
 	})
 	bitmap := dot.Bitmap()
 	for y := float32(0); y < r.H; y += brutalDotSpacing {

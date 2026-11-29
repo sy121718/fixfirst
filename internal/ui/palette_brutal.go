@@ -42,8 +42,48 @@ type BrutalTokens struct {
 	DeltaBad         ui.Color
 }
 
-// BrutalTokensFor 返回明暗两套 token。暗色只改变墨色、纸色与需要提亮的图表/涨跌色。
+// nb 主题色值缓存：ui.Color 是值类型，返回副本不会被绘制引擎改写，
+// 因此可以安全共享；所有 ui.Hex 只在首次访问时解析一次。
+var (
+	brutalCacheOnce   sync.Once
+	brutalLight       BrutalTokens
+	brutalDark        BrutalTokens
+	brutalWorkLight   Palette
+	brutalWorkDark    Palette
+	brutalPosterLight Palette
+	brutalPosterDark  Palette
+)
+
+// 黄底元素的固定墨黑描边/文字色与亮色海报点阵色，在包初始化时各解析一次。
+var (
+	brutalInkColor = ui.Hex("#111111")
+	brutalDotColor = ui.Hex("#11111121")
+)
+
+// initBrutalCache 一次性解析明暗 token 与四组调色板。
+// 构建调色板时直接传入已解析的 token，避免回调导出函数造成 sync.Once 重入。
+func initBrutalCache() {
+	brutalCacheOnce.Do(func() {
+		brutalLight = parseBrutalTokens(false)
+		brutalDark = parseBrutalTokens(true)
+		brutalWorkLight = buildBrutalPalette(false, BrutalWorkbench, brutalLight)
+		brutalWorkDark = buildBrutalPalette(true, BrutalWorkbench, brutalDark)
+		brutalPosterLight = buildBrutalPalette(false, BrutalPoster, brutalLight)
+		brutalPosterDark = buildBrutalPalette(true, BrutalPoster, brutalDark)
+	})
+}
+
+// BrutalTokensFor 返回明暗两套 token 的副本。暗色只改变墨色、纸色与需要提亮的图表/涨跌色。
 func BrutalTokensFor(dark bool) BrutalTokens {
+	initBrutalCache()
+	if dark {
+		return brutalDark
+	}
+	return brutalLight
+}
+
+// parseBrutalTokens 按明暗解析一套 token，只在缓存初始化时调用。
+func parseBrutalTokens(dark bool) BrutalTokens {
 	if dark {
 		return BrutalTokens{
 			Ink: ui.Hex("#ECECEC"), Ink2: ui.Hex("#9E9E9E"), Ink3: ui.Hex("#9E9E9E"),
@@ -79,15 +119,29 @@ func (b BrutalTokens) CanvasFor(style BrutalStyle) ui.Color {
 // 避免 #111 描边在 #121212 底上消失。
 func (b BrutalTokens) Stroke(onYellow bool) ui.Color {
 	if onYellow {
-		return ui.Hex("#111111")
+		return brutalInkColor
 	}
 	return b.Ink
 }
 
-// BrutalPalette 把 token 翻译成现有 Palette 字段，使原有 helper 自动跟随主题。
+// BrutalPalette 返回缓存的调色板副本，使原有 helper 自动跟随主题。
 // 注册的主题包固定使用工作台弱风格；海报页单独取 BrutalPoster 调色板。
 func BrutalPalette(dark bool, style BrutalStyle) Palette {
-	b := BrutalTokensFor(dark)
+	initBrutalCache()
+	switch {
+	case style == BrutalPoster && dark:
+		return brutalPosterDark
+	case style == BrutalPoster:
+		return brutalPosterLight
+	case dark:
+		return brutalWorkDark
+	default:
+		return brutalWorkLight
+	}
+}
+
+// buildBrutalPalette 把 token 翻译成现有 Palette 字段，只在缓存初始化时调用。
+func buildBrutalPalette(dark bool, style BrutalStyle, b BrutalTokens) Palette {
 	stroke := b.Stroke(false)
 	subtle := ui.Hex("#F5F5F5")
 	control := ui.Hex("#F0F0F0")
@@ -103,7 +157,7 @@ func BrutalPalette(dark bool, style BrutalStyle) Palette {
 		Sidebar: b.Paper, SidebarDeep: b.Paper, Subtle: subtle,
 		Hairline: stroke, Shadow: ui.Transparent,
 		Text: b.Ink, Muted: b.Ink3,
-		Accent: b.Yellow, AccentText: ui.Hex("#111111"), Secondary: b.ChartImpressions,
+		Accent: b.Yellow, AccentText: brutalInkColor, Secondary: b.ChartImpressions,
 		Success: b.DeltaGood, Warning: warning, Danger: b.DeltaBad,
 		Control: control, ControlHover: hover, ControlPressed: pressed,
 		Border: stroke,

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -62,6 +63,133 @@ func TestBrutalTokens(t *testing.T) {
 	}
 	if dark.Stroke(false) != ui.Hex("#ECECEC") {
 		t.Error("暗色纸面描边应为 #ECECEC")
+	}
+}
+
+// parseTokensUncached 按改造前的字面量重新解析一套 token，用作零行为变化的基准。
+func parseTokensUncached(dark bool) BrutalTokens {
+	if dark {
+		return BrutalTokens{
+			Ink: ui.Hex("#ECECEC"), Ink2: ui.Hex("#9E9E9E"), Ink3: ui.Hex("#9E9E9E"),
+			Cream: ui.Hex("#121212"), Paper: ui.Hex("#121212"),
+			Yellow: ui.Hex("#FFD60A"), Blue: ui.Hex("#3D5AFE"), Pink: ui.Hex("#FF7AC6"), Green: ui.Hex("#00C27A"),
+			ChartClicks: ui.Hex("#4285F4"), ChartImpressions: ui.Hex("#B37CF7"),
+			ChartCTR: ui.Hex("#F59E0B"), ChartPosition: ui.Hex("#22C55E"),
+			PrevClicks: ui.Hex("#93C5FD"), PrevImpressions: ui.Hex("#C4B5FD"), ChartAxis: ui.Hex("#808080"),
+			DeltaGood: ui.Hex("#34D399"), DeltaBad: ui.Hex("#F87171"),
+		}
+	}
+	return BrutalTokens{
+		Ink: ui.Hex("#111111"), Ink2: ui.Hex("#3B3B3B"), Ink3: ui.Hex("#6B6456"),
+		Cream: ui.Hex("#FFF4DC"), Paper: ui.Hex("#FFFFFF"),
+		Yellow: ui.Hex("#FFD60A"), Blue: ui.Hex("#3D5AFE"), Pink: ui.Hex("#FF7AC6"), Green: ui.Hex("#00C27A"),
+		ChartClicks: ui.Hex("#4285F4"), ChartImpressions: ui.Hex("#9333EA"),
+		ChartCTR: ui.Hex("#F59E0B"), ChartPosition: ui.Hex("#22C55E"),
+		PrevClicks: ui.Hex("#93C5FD"), PrevImpressions: ui.Hex("#C4B5FD"), ChartAxis: ui.Hex("#969696"),
+		DeltaGood: ui.Hex("#059669"), DeltaBad: ui.Hex("#EF4444"),
+	}
+}
+
+// parsePaletteUncached 按改造前的字面量重新构建 Palette，用作零行为变化的基准。
+func parsePaletteUncached(dark bool, style BrutalStyle) Palette {
+	b := parseTokensUncached(dark)
+	stroke := b.Stroke(false)
+	subtle, control, hover, pressed, warning :=
+		ui.Hex("#F5F5F5"), ui.Hex("#F0F0F0"), ui.Hex("#E8E8E8"), ui.Hex("#DEDEDE"), ui.Hex("#764B12")
+	if dark {
+		subtle, control, hover, pressed = ui.Hex("#1C1C1C"), ui.Hex("#1C1C1C"), ui.Hex("#262626"), ui.Hex("#303030")
+		warning = ui.Hex("#F0C789")
+	}
+	return Palette{
+		Dark: dark, Canvas: b.CanvasFor(style), Card: b.Paper,
+		Sidebar: b.Paper, SidebarDeep: b.Paper, Subtle: subtle,
+		Hairline: stroke, Shadow: ui.Transparent,
+		Text: b.Ink, Muted: b.Ink3,
+		Accent: b.Yellow, AccentText: ui.Hex("#111111"), Secondary: b.ChartImpressions,
+		Success: b.DeltaGood, Warning: warning, Danger: b.DeltaBad,
+		Control: control, ControlHover: hover, ControlPressed: pressed,
+		Border: stroke,
+	}
+}
+
+// TestBrutalCacheMatchesUncached 验证缓存命中的值与改造前逐次解析的结果完全一致（零行为变化）。
+func TestBrutalCacheMatchesUncached(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		label := "浅色"
+		if dark {
+			label = "暗色"
+		}
+		if got, want := BrutalTokensFor(dark), parseTokensUncached(dark); got != want {
+			t.Errorf("%s token 缓存与逐次解析不一致：%+v / %+v", label, got, want)
+		}
+		for _, style := range []BrutalStyle{BrutalWorkbench, BrutalPoster} {
+			if got, want := BrutalPalette(dark, style), parsePaletteUncached(dark, style); got != want {
+				t.Errorf("%s style=%d 调色板缓存与逐次解析不一致：%+v / %+v", label, style, got, want)
+			}
+		}
+	}
+	// 黄底描边例外：明暗都必须固定墨黑，与 token 墨色解耦。
+	for _, dark := range []bool{false, true} {
+		if got := BrutalTokensFor(dark).Stroke(true); got != ui.Hex("#111111") {
+			t.Errorf("dark=%v 黄底描边应为 #111111，实际 %v", dark, got)
+		}
+	}
+}
+
+// TestBrutalCacheIsolation 验证缓存返回的是值副本：调用方改写自己的副本不会污染缓存，
+// 且亮暗两组 token、工作台/海报四组调色板互不串色。
+func TestBrutalCacheIsolation(t *testing.T) {
+	light, dark := BrutalTokensFor(false), BrutalTokensFor(true)
+	if light == dark {
+		t.Fatal("亮暗 token 不应相同")
+	}
+	light.Ink = ui.Hex("#000000")
+	if BrutalTokensFor(false).Ink != ui.Hex("#111111") {
+		t.Error("改写调用方副本污染了亮色 token 缓存")
+	}
+	colors := []ui.Color{}
+	for _, dark := range []bool{false, true} {
+		for _, style := range []BrutalStyle{BrutalWorkbench, BrutalPoster} {
+			colors = append(colors, BrutalPalette(dark, style).Canvas)
+		}
+	}
+	// 亮色：奶油底与纸白；暗色两层同色，整体必须四组齐全且亮暗不混。
+	if colors[0] != ui.Hex("#FFFFFF") || colors[1] != ui.Hex("#FFF4DC") ||
+		colors[2] != ui.Hex("#121212") || colors[3] != ui.Hex("#121212") {
+		t.Errorf("四组调色板画布串色：%v", colors)
+	}
+	p := BrutalPalette(false, BrutalWorkbench)
+	p.Accent = ui.Hex("#000000")
+	if BrutalPalette(false, BrutalWorkbench).Accent != ui.Hex("#FFD60A") {
+		t.Error("改写调用方副本污染了调色板缓存")
+	}
+}
+
+// TestBrutalCacheConcurrent 并发读写缓存，配合 go test -race 验证同步安全。
+func TestBrutalCacheConcurrent(t *testing.T) {
+	const goroutines = 16
+	var wg sync.WaitGroup
+	for i := 0; i < goroutines; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			dark := i%2 == 0
+			style := BrutalStyle(i % 2)
+			for j := 0; j < 100; j++ {
+				tokens := BrutalTokensFor(dark)
+				tokens.Ink = ui.Hex("#000000") // 仅改写本地副本
+				p := BrutalPalette(dark, style)
+				p.Canvas = ui.Hex("#000000")
+				_ = tokens.Stroke(true)
+			}
+		}(i)
+	}
+	wg.Wait()
+	if got, want := BrutalTokensFor(false), parseTokensUncached(false); got != want {
+		t.Error("并发访问后 token 缓存被污染")
+	}
+	if got, want := BrutalPalette(true, BrutalPoster), parsePaletteUncached(true, BrutalPoster); got != want {
+		t.Error("并发访问后调色板缓存被污染")
 	}
 }
 
