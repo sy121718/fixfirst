@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/egoist/mygo/ui"
 
@@ -9,22 +10,31 @@ import (
 )
 
 func renderPreviews(dir string, deps appui.Deps, runID string) error {
-	for _, scene := range []struct {
+	scenes := []struct {
 		name string
 		run  func(*preview)
 	}{
 		{"知识库", knowledgePreviews}, {"站点选择", sitePreviews}, {"主题", themePreviews},
 		{"工作台", workspacePreviews}, {"设置", settingsPreviews}, {"单站工作区", singleSitePreviews},
-		{"波动拆解", contributionPreviews},
+		{"波动拆解", contributionPreviews}, {"改动回看", changeReviewPreviews},
 		{"AI 工作台", func(p *preview) { teamPreviews(p, runID) }},
 		{"研究数据", researchPreviews},
-	} {
+	}
+	// 指定单个场景时跳过其余场景与失败态，便于复核单个页面而不覆盖已有截图。
+	only := os.Getenv("MYGO_SEO_PREVIEW_SCENE")
+	for _, scene := range scenes {
+		if only != "" && only != scene.name {
+			continue
+		}
 		p := newPreview(dir, appui.NewShell(deps).Render)
 		p.wait("点击次数") // 等待首次站点读取与概览加载，而不是直接设置当前页或数据。
 		scene.run(p)
 		if p.err != nil {
 			return fmt.Errorf("%s：%w", scene.name, p.err)
 		}
+	}
+	if only != "" {
+		return nil
 	}
 	p := newPreview(dir, appui.NewShell(appui.Deps{Sites: failingSites{}, Overview: overviewFake{}}).Render)
 	p.shot("error", "无法连接 Google")
@@ -283,6 +293,21 @@ func contributionPreviews(p *preview) {
 	p.click("档案波动拆解")
 	p.wait("主要拉低项")
 	p.shot("site-contribution", "主要拉低项")
+	p.click("返回站点组合")
+}
+
+// changeReviewPreviews 展示站点档案里的"改动回看"标签：时间轴、drift 与 7/14/28 天对比。
+func changeReviewPreviews(p *preview) {
+	p.nav("站点组合")
+	p.click("查看档案 " + previewSiteKey + " · 工作区 1")
+	p.wait("本站总览")
+	p.click("档案改动回看")
+	p.wait("7 天后")
+	p.shot("site-change-review", "改动回看")
+	p.click("登记改动")
+	p.wait("保存改动")
+	p.shot("site-change-review-form", "保存改动")
+	p.close("取消")
 	p.click("返回站点组合")
 }
 

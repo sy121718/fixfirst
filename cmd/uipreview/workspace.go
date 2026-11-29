@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
+	"mygo-seo/internal/localdb"
 	"mygo-seo/internal/seoteam"
 	"mygo-seo/internal/sitefile"
 	appui "mygo-seo/internal/ui"
@@ -77,6 +79,22 @@ func seedWorkspace(ctx context.Context, db *sql.DB) (string, error) {
 		Requested: true, Checked: true, Crawled: true, HTTPStatus: 200, CanonicalStatus: "未声明",
 		Evidence: []sitefile.Issue{{RuleID: "canonical_missing", Severity: "low", Category: "canonical", Title: "缺少规范链接", Detail: "演示指南未声明首选地址。"}},
 	}}); err != nil {
+		return "", err
+	}
+	// 改动回看演示数据：一条登记改动 + 一条字段级 drift，数值都是合成数据。
+	manualDetail, _ := json.Marshal(map[string]string{"kind": "title", "note": "把标题改成更具体的产品描述（离线演示）"})
+	if err := localdb.AppendChange(db, site.Key, "manual", previewPageURL,
+		time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC).Unix(), string(manualDetail)); err != nil {
+		return "", err
+	}
+	if err := localdb.AppendChange(db, site.Key, "drift:title", previewPageURL,
+		time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC).Unix(),
+		`{"kind":"title","severity":"high","before":"旧标题 · 演示站点 A","after":"产品使用指南 · 演示站点 A"}`); err != nil {
+		return "", err
+	}
+	if err := localdb.AppendChange(db, site.Key, "drift:baseline", previewPageURL,
+		time.Date(2026, 10, 28, 9, 0, 0, 0, time.UTC).Unix(),
+		`{"title":"旧标题 · 演示站点 A","description":"旧摘要","canonical":"https://demo-a.example/guide","robots":"","sitemaps":[],"h1":["产品使用指南"]}`); err != nil {
 		return "", err
 	}
 	team, err := seoteam.Open(db)

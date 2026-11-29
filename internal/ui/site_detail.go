@@ -12,7 +12,7 @@ const detailDrawerAction = "site-detail-row"
 
 var detailTabs = [...]struct{ kind, label string }{
 	{"overview", "总览"}, {"queries", "关键词"}, {"ranks", "排名"}, {"pages", "页面"}, {"audits", "体检"},
-	{"research", "研究"}, {"contribution", "波动拆解"}, {"activity", "操作记录"},
+	{"research", "研究"}, {"contribution", "波动拆解"}, {"changes", "改动回看"}, {"activity", "操作记录"},
 }
 
 // detailResearchTab 是站点动作台所在标签，不读取 GSC 明细。
@@ -33,13 +33,14 @@ type detailPane struct {
 
 // 整个档案只在 UI 线程上更新。各标签和逐层下钻拥有独立列表，返回不重置查询和页码。
 type siteDetailState struct {
-	site      Site
-	days, tab int
-	roots     [len(detailTabs)]*detailPane
-	drawers   []*detailPane
-	local     *detailLocal
+	site         Site
+	days, tab    int
+	roots        [len(detailTabs)]*detailPane
+	drawers      []*detailPane
+	local        *detailLocal
 	contribution contributionState
-	portfolio detailList
+	changeReview changeReviewState
+	portfolio    detailList
 }
 
 func (d *siteDetailState) root() *detailPane {
@@ -69,6 +70,7 @@ func (s *Shell) leaveSiteDetail() {
 		}
 	}
 	d.local = nil
+	s.resetChangeReview()
 }
 
 func (s *Shell) clearSiteDetail() {
@@ -100,6 +102,7 @@ func (s *Shell) syncSiteDetail() {
 func (s *Shell) reloadDetailLocal() {
 	d := &s.siteDetail
 	d.local = nil
+	s.resetChangeReview()
 	for _, p := range d.roots {
 		if p != nil {
 			p.ready = false
@@ -249,6 +252,10 @@ func (s *Shell) renderSiteDetail(c *ui.Context) {
 	}
 	if d.tab == detailContributionTab {
 		s.renderContribution(c, t, site)
+		return
+	}
+	if detailTabs[d.tab].kind == "changes" {
+		s.renderChangeReview(c, t, site)
 		return
 	}
 	if d.local == nil {

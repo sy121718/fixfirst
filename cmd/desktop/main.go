@@ -62,13 +62,14 @@ func main() {
 		Deps: appui.Deps{
 			Sites:        siteSource,
 			Contribution: reportService,
+			ChangeImpact: reportService,
 			Portfolio:    reportService,
 			TaskCtl:      DesktopTaskController{Store: taskStore},
-			Content:     DesktopContentSource{Tasks: taskStore, Sites: siteSource},
-			Skills:      appui.LiveSkillSource{},
-			Settings:    appui.LiveSettingsSource{},
-			Overview:    &appui.LiveOverviewRunner{},
-			SkillRunner: appui.NewLiveSkillRunner(reportService),
+			Content:      DesktopContentSource{Tasks: taskStore, Sites: siteSource},
+			Skills:       appui.LiveSkillSource{},
+			Settings:     appui.LiveSettingsSource{},
+			Overview:     &appui.LiveOverviewRunner{},
+			SkillRunner:  appui.NewLiveSkillRunner(reportService),
 		},
 	})
 

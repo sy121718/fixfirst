@@ -280,7 +280,7 @@ type runner struct{}
 func (runner) PortfolioCompare(context.Context, contracts.Scope, json.RawMessage) (contracts.Result, error) {
 	data := map[string]any{
 		"status": "complete",
-		"total": map[string]any{"site": "全部", "clicks": 320, "previousClicks": 360, "change": -40, "changePct": -11.1},
+		"total":  map[string]any{"site": "全部", "clicks": 320, "previousClicks": 360, "change": -40, "changePct": -11.1},
 		"sites": []map[string]any{
 			{"site": "演示站点 A", "clicks": 128, "change": -52, "changePct": -28.9, "impressions": 4210, "impressionsChangePct": -12.3, "ctr": 3.0, "position": 8.4},
 			{"site": "演示站点 B", "clicks": 96, "change": 12, "changePct": 14.3, "impressions": 3320, "impressionsChangePct": 8.1, "ctr": 2.9, "position": 11.2},
@@ -306,8 +306,26 @@ func (runner) Contribution(context.Context, contracts.Scope, json.RawMessage) (c
 				{"key": "AI 引用基线", "current": 7, "previous": 2, "change": 5, "share": 0.29},
 			},
 			"netChange": -8,
-			"summary": "前 2 个下跌项合计 -25，占已载入同向总跌幅 97%。",
+			"summary":   "前 2 个下跌项合计 -25，占已载入同向总跌幅 97%。",
 		},
+	}
+	raw, _ := json.Marshal(data)
+	return contracts.Result{Status: contracts.StatusComplete, Data: raw}, nil
+}
+
+// ChangeImpact 返回离线演示的 7/14/28 天对比；数字均为合成数据，界面同时显示口径声明。
+func (runner) ChangeImpact(_ context.Context, _ contracts.Scope, _ json.RawMessage) (contracts.Result, error) {
+	data := map[string]any{
+		"site": previewSiteKey, "date": "2026-11-12", "url": previewPageURL,
+		"windows": []map[string]any{
+			{"days": 7, "before": map[string]any{"start": "2026-11-05", "end": "2026-11-11", "days": 7, "clicks": 168, "impressions": 5600, "ctr": 3.0, "hasData": true},
+				"after": map[string]any{"start": "2026-11-12", "end": "2026-11-18", "days": 7, "clicks": 213, "impressions": 5900, "ctr": 3.6, "hasData": true}, "complete": true},
+			{"days": 14, "before": map[string]any{"start": "2026-10-29", "end": "2026-11-11", "days": 14, "clicks": 330, "impressions": 11000, "ctr": 3.0, "hasData": true},
+				"after": map[string]any{"start": "2026-11-12", "end": "2026-11-18", "days": 7, "clicks": 213, "impressions": 5900, "ctr": 3.6, "hasData": true}, "complete": false},
+			{"days": 28, "before": map[string]any{"start": "2026-10-15", "end": "2026-11-11", "days": 28, "clicks": 640, "impressions": 22000, "ctr": 2.9, "hasData": true},
+				"after": map[string]any{"start": "2026-11-12", "end": "2026-11-18", "days": 7, "clicks": 213, "impressions": 5900, "ctr": 3.6, "hasData": true}, "complete": false},
+		},
+		"summary": "改动日期 2026-11-12；时间相关不等于因果，不代表改动造成了变化。",
 	}
 	raw, _ := json.Marshal(data)
 	return contracts.Result{Status: contracts.StatusComplete, Data: raw}, nil
@@ -418,6 +436,7 @@ func previewDeps(db *sql.DB, docs appui.DocumentSource) appui.Deps {
 		Audit: appui.LocalAuditSource{Automation: auto}, Approvals: appui.LocalApprovals{},
 		Memory: memoryFake{}, Rankings: rankFake{}, Research: researchFake{}, Notifications: notificationFake{}, Documents: docs, Sitemap: sitemapFake{},
 		Cache: fakes{}, Preferences: appui.LivePreferences{},
+		ChangeImpact:    runner{},
 		OpenWorkspaceDB: func() (*sql.DB, error) { return db, nil }, DetailSearch: previewSearch{db},
 	}
 }
