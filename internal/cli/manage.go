@@ -690,13 +690,16 @@ func runMCP(storeCfg *localcfg.Store, words []string, args []string, stdout, std
 		if hasFlag(args, "--json") || hasFlag(args, "--test") {
 			return managedResult(args, stdout, stderr, contracts.StatusComplete, map[string]any{
 				"protocol": "stdio-jsonrpc", "protocolVersion": "2024-11-05",
-				"tools": 15,
+				"tools": len(mcp.New(contracts.NewRegistryWithExtensions(), nil).ListTools()),
 				"note":  "运行 `seoapp mcp serve`（不带 --json）启动 stdio 服务；作用域用 arguments.workspaceId/siteId 或环境变量提供",
 			}, nil)
 		}
-		registry := contracts.NewRegistry()
+		registry := contracts.NewRegistryWithExtensions()
 		dispatcher := app.New(registry)
-		mcp.RegisterReportHandlers(dispatcher, reports.NewService(reports.ProductionDepsFromEnv()))
+		productionDeps := reports.ProductionDepsFromEnv()
+		reportService := reports.NewService(productionDeps)
+		mcp.RegisterReportHandlersWithDeps(dispatcher, reportService, productionDeps, mcp.ProductionToolDeps())
+		mcp.RegisterExtendedHandlers(dispatcher, reportService, productionDeps)
 		server := mcp.New(registry, dispatcher)
 		if err := mcp.Serve(context.Background(), os.Stdin, os.Stdout, server); err != nil {
 			fmt.Fprintf(stderr, "mcp_serve_failed: %v\n", err)

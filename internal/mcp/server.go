@@ -15,6 +15,21 @@ type Tool struct {
 	Description   string               `json:"description"`
 	RequiredScope contracts.ScopeLevel `json:"requiredScope"`
 	Permissions   []string             `json:"permissions"`
+	InputSchema   json.RawMessage      `json:"inputSchema"`
+}
+
+// extendedDescriptions 是阶段 3 新增工具的中文说明；冻结的 15 个工具描述不变。
+var extendedDescriptions = map[string]string{
+	"seo_portfolio_summary":        "汇总全盘点击/展示变化，按站点或标签过滤。",
+	"seo_portfolio_rank_tracking":  "全盘排名追踪：分档、涨跌 Top 与换页告警。",
+	"seo_portfolio_notes":          "全盘变更笔记与到期提醒，默认不消耗 GSC 配额。",
+	"seo_portfolio_decay_overview": "全盘页面衰退概览，扫描站点上限 50。",
+	"seo_site_sparkline":           "单站每日点击/展示与上一周期对应日，默认 91 天。",
+	"seo_query_changes":            "查询词按点击分类为 gained/lost/rising/falling/stable。",
+	"seo_striking_distance":        "平均排名 3–20 的查询词，按展示排序。",
+	"seo_cannibalization":          "多个页面竞争同一查询词的蚕食报告。",
+	"seo_core_update_impact":       "Google 更新前后 14 天的页面涨跌。",
+	"seo_query_detail":             "按精确查询词过滤的页面与每日数据。",
 }
 
 var toolDescriptions = map[string]string{
@@ -42,19 +57,26 @@ type Server struct {
 }
 
 // New 创建 MCP 服务器门面；dispatcher 可为 nil，仅用于列出工具。
+// registry 为 nil 时使用含扩展工具的目录。
 func New(registry *contracts.ManifestRegistry, dispatcher contracts.Dispatcher) *Server {
+	if registry == nil {
+		registry = contracts.NewRegistryWithExtensions()
+	}
 	return &Server{registry: registry, dispatcher: dispatcher}
 }
 
-// ListTools 返回冻结的 15 个标准工具。
+// ListTools 返回 15 个冻结工具与阶段 3 新增工具（只增不删）。
 func (s *Server) ListTools() []Tool {
 	specs := s.registry.Catalog()
-	tools := make([]Tool, 0, 15)
+	tools := make([]Tool, 0, len(specs))
 	for _, spec := range specs {
 		if spec.Surface != contracts.SurfaceMCP {
 			continue
 		}
 		description := toolDescriptions[spec.Operation]
+		if description == "" {
+			description = extendedDescriptions[spec.Operation]
+		}
 		if description == "" {
 			description = spec.Operation
 		}
@@ -63,6 +85,7 @@ func (s *Server) ListTools() []Tool {
 			Description:   description,
 			RequiredScope: spec.RequiredScope,
 			Permissions:   spec.Permissions,
+			InputSchema:   toolInputSchema(spec.Operation),
 		})
 	}
 	return tools

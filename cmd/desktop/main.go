@@ -42,11 +42,13 @@ func openDesktopTaskStore() *automation.Store {
 func main() {
 	// 默认启用自动代理，必须在任何网络客户端发起请求前安装到默认 Transport。
 	netproxy.Bootstrap()
-	registry := contracts.NewRegistry()
+	registry := contracts.NewRegistryWithExtensions()
 	dispatcher := app.New(registry)
-	// 报告经统一 Dispatcher；生产数据依赖尚未注入时显式 dependency_missing。
-	reportService := reports.NewService(reports.ProductionDepsFromEnv())
-	mcp.RegisterReportHandlers(dispatcher, reportService)
+	// 报告经统一 Dispatcher；生产数据依赖缺失时显式 dependency_missing。
+	productionDeps := reports.ProductionDepsFromEnv()
+	reportService := reports.NewService(productionDeps)
+	mcp.RegisterReportHandlersWithDeps(dispatcher, reportService, productionDeps, mcp.ProductionToolDeps())
+	mcp.RegisterExtendedHandlers(dispatcher, reportService, productionDeps)
 	mcp.RegisterAllReportOperations(dispatcher, reportService)
 	// 六个提交动作与 CLI/MCP 共用同一份 operation 注册；桌面无数据库时显式降级。
 	indexing.RegisterSubmitActions(dispatcher, indexing.NewSubmitter(nil))
