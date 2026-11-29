@@ -20,7 +20,8 @@ const (
 type Binder struct {
 	// Registry 是统一契约注册表；为 nil 时拒绝所有绑定。
 	Registry OperationLookup
-	// Packages 是可接受的 Skill 包名集合；为空表示按冻结清单 19 包。
+	// Packages 是可接受的 Skill 包名集合；nil 表示按冻结清单 19 包校验。
+	// 非 nil 的空集合表示拒绝所有包。
 	Packages map[string]bool
 }
 
@@ -112,11 +113,19 @@ func (b *Binder) Validate(bindings []Binding) (*BindingTable, error) {
 	}
 	table := &BindingTable{byPackage: make(map[string][]Binding)}
 	seen := make(map[string]map[string]bool)
+	// nil 按冻结清单校验，不能静默跳过包名校验；显式集合按调用方集合校验。
+	allowed := b.Packages
+	if allowed == nil {
+		allowed = make(map[string]bool)
+		for _, pkg := range contracts.FrozenSkillPackages() {
+			allowed[pkg] = true
+		}
+	}
 	for _, binding := range bindings {
 		if strings.TrimSpace(binding.Package) == "" {
 			return nil, &contracts.Error{Code: CodeSkillPackageUnknown, Message: "绑定缺少 Skill 包名"}
 		}
-		if b.Packages != nil && !b.Packages[binding.Package] {
+		if !allowed[binding.Package] {
 			return nil, &contracts.Error{
 				Code:    CodeSkillPackageUnknown,
 				Message: "绑定引用了不在冻结清单中的 Skill 包: " + binding.Package,

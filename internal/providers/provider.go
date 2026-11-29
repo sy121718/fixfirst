@@ -326,6 +326,9 @@ type OAuthCredentials struct {
 
 // OAuthTokenConfig 配置连接级令牌刷新。Credentials 按连接 ID 查找凭据，
 // 找不到时返回 false，刷新请求不会发出。
+//
+// 生产环境可改用 Refresh + Seed 直接接入已有的 OAuth 客户端与本地令牌文件：
+// Refresh 负责实际刷新与持久化，Seed 提供初始令牌与过期时间。
 type OAuthTokenConfig struct {
 	// Endpoint 是 OAuth 令牌端点，默认 Google token endpoint。
 	Endpoint string
@@ -335,19 +338,28 @@ type OAuthTokenConfig struct {
 	Now func() time.Time
 	// Credentials 按连接 ID 解析凭据。
 	Credentials func(connectionID int64) (OAuthCredentials, bool)
+	// Refresh 刷新指定连接并持久化结果；设置后优先于 Credentials + Endpoint 请求。
+	Refresh func(ctx context.Context, connectionID int64) (string, time.Time, error)
+	// Seed 返回连接的初始令牌与过期时间；只在 Refresh 模式下使用。
+	Seed func(connectionID int64) (string, time.Time, bool)
 }
+
+// tokenRefreshBuffer 是提前刷新缓冲：令牌剩余寿命不足该值时主动刷新。
+const tokenRefreshBuffer = 60 * time.Second
 
 // connToken 保存单个连接的令牌状态。
 type connToken struct {
 	mu         sync.Mutex
 	token      string
 	expiresAt  time.Time
+	seeded     bool
 	lastErr    error
 	generation atomic.Uint64
 }
 
+// valid 判断令牌是否仍有足够寿命，剩余不足提前刷新缓冲时视为需要刷新。
 func (c *connToken) valid(now time.Time) bool {
-	return c.token != "" && now.Before(c.expiresAt)
+	return c.token != "" && now.Add(tokenRefreshBuffer).Before(c.expiresAt)
 }
 
 // OAuthTokenStore 是进程内连接级令牌缓存；同一连接的并发刷新合并为一次请求。
@@ -356,12 +368,11 @@ type OAuthTokenStore struct {
 	client   *http.Client
 	now      func() time.Time
 	creds    func(int64) (OAuthCredentials, bool)
+	refresh  func(context.Context, int64) (string, time.Time, error)
+	seed     func(int64) (string, time.Time, bool)
 
 	states sync.Map // map[int64]*connToken
 }
-
-// 令牌提前刷新缓冲。
-const tokenRefreshBuffer = 60 * time.Second
 
 // NewOAuthTokenStore 创建令牌缓存。未配置凭据解析函数时所有连接均视为缺失。
 func NewOAuthTokenStore(cfg OAuthTokenConfig) *OAuthTokenStore {
@@ -381,15 +392,25 @@ func NewOAuthTokenStore(cfg OAuthTokenConfig) *OAuthTokenStore {
 	if creds == nil {
 		creds = func(int64) (OAuthCredentials, bool) { return OAuthCredentials{}, false }
 	}
-	return &OAuthTokenStore{endpoint: endpoint, client: client, now: now, creds: creds}
+	store := &OAuthTokenStore{
+		endpoint: endpoint, client: client, now: now, creds: creds,
+		refresh: cfg.Refresh, seed: cfg.Seed,
+	}
+	return store
 }
 
 func (s *OAuthTokenStore) stateFor(connectionID int64) *connToken {
 	if value, ok := s.states.Load(connectionID); ok {
 		return value.(*connToken)
 	}
-	state, _ := s.states.LoadOrStore(connectionID, &connToken{})
-	return state.(*connToken)
+	state := &connToken{}
+	if s.seed != nil {
+		if token, expiresAt, ok := s.seed(connectionID); ok {
+			state.token, state.expiresAt, state.seeded = token, expiresAt, true
+		}
+	}
+	actual, _ := s.states.LoadOrStore(connectionID, state)
+	return actual.(*connToken)
 }
 
 // Refresh 强制刷新连接令牌；并发调用只发出一次上游请求，并共享结果。
@@ -404,6 +425,10 @@ func (s *OAuthTokenStore) AccessToken(ctx context.Context, connectionID int64) (
 }
 
 func (s *OAuthTokenStore) token(ctx context.Context, connectionID int64, force bool) (string, error) {
+	// Refresh 模式直接接管刷新与持久化；无种子且未注册刷新器时按缺凭据降级。
+	if s.refresh != nil {
+		return s.refreshToken(ctx, connectionID, force)
+	}
 	creds, ok := s.creds(connectionID)
 	if !ok || creds.ClientID == "" || creds.RefreshToken == "" {
 		return "", Error(CodeDependencyMissing, "连接缺少 OAuth 凭据", false,
@@ -433,6 +458,38 @@ func (s *OAuthTokenStore) token(ctx context.Context, connectionID int64, force b
 	}
 	state.token = token
 	state.expiresAt = expiresAt
+	state.lastErr = nil
+	state.generation.Add(1)
+	return token, nil
+}
+
+// refreshToken 在 Refresh 模式下取值：连接级单飞，命中种子或缓存时不发刷新请求。
+// 初始种子仅对已注册刷新的连接生效；未注册的连接直接 dependency_missing。
+func (s *OAuthTokenStore) refreshToken(ctx context.Context, connectionID int64, force bool) (string, error) {
+	state := s.stateFor(connectionID)
+	observed := state.generation.Load()
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.generation.Load() != observed {
+		if state.lastErr != nil {
+			return state.token, state.lastErr
+		}
+		return state.token, nil
+	}
+	if !force && state.token != "" && state.valid(s.now()) {
+		return state.token, nil
+	}
+	if !state.seeded && state.token == "" {
+		return "", Error(CodeDependencyMissing, "连接缺少 OAuth 凭据", false,
+			map[string]any{"connectionId": connectionID})
+	}
+	token, expiresAt, err := s.refresh(ctx, connectionID)
+	if err != nil {
+		state.lastErr = err
+		state.generation.Add(1)
+		return "", err
+	}
+	state.token, state.expiresAt = token, expiresAt
 	state.lastErr = nil
 	state.generation.Add(1)
 	return token, nil

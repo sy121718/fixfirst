@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -55,33 +56,157 @@ func ProductionDeps(cfg ProductionConfig) DataDeps {
 	return deps
 }
 
+// productionConnectionID 是本机单连接场景下 GSC/GA4 共用的连接标识。
+// OAuthTokenStore 按该 ID 隔离状态，未来多账号通过不同 ID 扩展。
+const productionConnectionID int64 = 1
+
+// productionGoogleConfig 构造 GSC/GA4 的生产配置，统一注入连接级 OAuthTokenStore。
+// 静态访问令牌环境变量优先；缺少本地客户端配置时保持 TokenStore 为 nil，显式降级。
+func productionGoogleConfig(storeCfg *localcfg.Store) struct {
+	GSC google.GSCConfig
+	GA4 google.GA4Config
+} {
+	var result struct {
+		GSC google.GSCConfig
+		GA4 google.GA4Config
+	}
+	result.GSC.Property = os.Getenv("SEO_GSC_PROPERTY")
+	result.GA4.Property = os.Getenv("SEO_GA4_PROPERTY")
+	if token := os.Getenv("SEO_GSC_ACCESS_TOKEN"); token != "" {
+		result.GSC.TokenStore = staticTokenStore{token: token}
+	}
+	if token := os.Getenv("SEO_GA4_ACCESS_TOKEN"); token != "" {
+		result.GA4.TokenStore = staticTokenStore{token: token}
+	}
+	if result.GSC.TokenStore != nil && result.GA4.TokenStore != nil {
+		return result
+	}
+	tokenStore := newProductionTokenStore(storeCfg, productionOAuthConfig(storeCfg), nil)
+	if tokenStore == nil {
+		return result
+	}
+	if result.GSC.TokenStore == nil {
+		result.GSC.TokenStore = tokenStore
+		result.GSC.ConnectionID = productionConnectionID
+	}
+	if result.GA4.TokenStore == nil {
+		result.GA4.TokenStore = tokenStore
+		result.GA4.ConnectionID = productionConnectionID
+	}
+	return result
+}
+
+// productionOAuthConfig 从本地设置构造 OAuth 客户端配置；缺凭据时返回零值。
+func productionOAuthConfig(storeCfg *localcfg.Store) oauth.Config {
+	settings, err := storeCfg.Settings()
+	if err != nil {
+		return oauth.Config{}
+	}
+	tokens, err := storeCfg.LoadTokens()
+	if err != nil {
+		return oauth.Config{}
+	}
+	clientID := settings.Auth.ClientID
+	if clientID == "" {
+		clientID = tokens.ClientID
+	}
+	if clientID == "" {
+		return oauth.Config{}
+	}
+	secret, err := oauth.ResolveSecret(settings.Auth.CredentialRef)
+	if err != nil {
+		return oauth.Config{}
+	}
+	cfg := oauth.DefaultConfig(clientID, secret)
+	if tokens.TokenURL != "" {
+		cfg.TokenURL = tokens.TokenURL
+	}
+	if value := os.Getenv("SEO_OAUTH_TOKEN_URL"); value != "" {
+		cfg.TokenURL = value
+	}
+	return cfg
+}
+
+// newProductionTokenStore 用 OAuthTokenStore 包装本地令牌文件，提供 connectionID 隔离、
+// 单飞刷新与提前刷新。Refresh 仍在 oauth.Config 内完成并写回 tokens.json。
+// 缺刷新令牌或缺 OAuth 客户端配置时返回 nil，调用方显式降级。
+func newProductionTokenStore(storeCfg *localcfg.Store, cfg oauth.Config, httpClient *http.Client, now ...func() time.Time) providers.TokenStore {
+	if storeCfg == nil || cfg.ClientID == "" || cfg.ClientSecret == "" {
+		return nil
+	}
+	tokens, err := storeCfg.LoadTokens()
+	if err != nil || (tokens.AccessToken == "" && tokens.RefreshToken == "") {
+		return nil
+	}
+	client := httpClient
+	if client == nil {
+		client = &http.Client{Timeout: 30 * time.Second}
+	}
+	clock := func() time.Time { return time.Now() }
+	if len(now) > 0 && now[0] != nil {
+		clock = now[0]
+	}
+	return providers.NewOAuthTokenStore(providers.OAuthTokenConfig{
+		HTTP: client,
+		Now:  clock,
+		Seed: func(connectionID int64) (string, time.Time, bool) {
+			// 本机只有 productionConnectionID 一个受支持连接；未知 ID 不得共享令牌。
+			if connectionID != productionConnectionID {
+				return "", time.Time{}, false
+			}
+			tokens, err := storeCfg.LoadTokens()
+			if err != nil {
+				return "", time.Time{}, false
+			}
+			var expiry time.Time
+			if tokens.Expiry != "" {
+				expiry, _ = time.Parse(time.RFC3339, tokens.Expiry)
+			}
+			return tokens.AccessToken, expiry, true
+		},
+		Refresh: func(ctx context.Context, _ int64) (string, time.Time, error) {
+			tokens, err := storeCfg.LoadTokens()
+			if err != nil {
+				return "", time.Time{}, err
+			}
+			if tokens.RefreshToken == "" {
+				return "", time.Time{}, fmt.Errorf("缺少 refresh token，请重新 auth login")
+			}
+			refreshed, err := cfg.Refresh(ctx, client, tokens.RefreshToken)
+			if err != nil {
+				return "", time.Time{}, err
+			}
+			if refreshed.RefreshToken == "" {
+				refreshed.RefreshToken = tokens.RefreshToken
+			}
+			tokens.AccessToken = refreshed.AccessToken
+			tokens.RefreshToken = refreshed.RefreshToken
+			tokens.TokenType = refreshed.TokenType
+			tokens.Scope = refreshed.Scope
+			if !refreshed.Expiry.IsZero() {
+				tokens.Expiry = refreshed.Expiry.UTC().Format(time.RFC3339)
+			}
+			if err := storeCfg.SaveTokens(tokens); err != nil {
+				return "", time.Time{}, err
+			}
+			return refreshed.AccessToken, refreshed.Expiry, nil
+		},
+	})
+}
+
 // ProductionDepsFromEnv 从受控环境构造最小可用依赖：
 // SEO_GSC_ACCESS_TOKEN/SEO_GSC_PROPERTY、SEO_GA4_ACCESS_TOKEN/SEO_GA4_PROPERTY、SEO_BING_API_KEY。
 // 未配置的提供方保持 nil，不伪造数据。
 func ProductionDepsFromEnv() DataDeps {
 	cfg := ProductionConfig{}
-	localTokens := localOAuthTokenStore()
-	if token := os.Getenv("SEO_GSC_ACCESS_TOKEN"); token != "" {
-		cfg.GSC = google.NewGSC(google.GSCConfig{
-			Property:   os.Getenv("SEO_GSC_PROPERTY"),
-			TokenStore: staticTokenStore{token: token},
-		})
-	} else if localTokens != nil {
-		cfg.GSC = google.NewGSC(google.GSCConfig{
-			Property:   os.Getenv("SEO_GSC_PROPERTY"),
-			TokenStore: localTokens,
-		})
-	}
-	if token := os.Getenv("SEO_GA4_ACCESS_TOKEN"); token != "" {
-		cfg.GA4 = google.NewGA4(google.GA4Config{
-			Property:   os.Getenv("SEO_GA4_PROPERTY"),
-			TokenStore: staticTokenStore{token: token},
-		})
-	} else if localTokens != nil {
-		cfg.GA4 = google.NewGA4(google.GA4Config{
-			Property:   os.Getenv("SEO_GA4_PROPERTY"),
-			TokenStore: localTokens,
-		})
+	if storeCfg, err := localcfg.Open(); err == nil {
+		googleCfg := productionGoogleConfig(storeCfg)
+		if googleCfg.GSC.TokenStore != nil {
+			cfg.GSC = google.NewGSC(googleCfg.GSC)
+		}
+		if googleCfg.GA4.TokenStore != nil {
+			cfg.GA4 = google.NewGA4(googleCfg.GA4)
+		}
 	}
 	if key := os.Getenv("SEO_BING_API_KEY"); key != "" {
 		cfg.Bing = bing.New(bing.Config{APIKey: key})
@@ -305,36 +430,4 @@ func bingAdapter(provider DatasetProvider) func(context.Context, contracts.Scope
 		}
 		return data, nil
 	}
-}
-
-// localOAuthTokenStore 复用 auth login 保存的本地令牌；没有令牌或客户端配置时返回 nil。
-func localOAuthTokenStore() *oauth.LocalTokenStore {
-	storeCfg, err := localcfg.Open()
-	if err != nil {
-		return nil
-	}
-	tokens, _ := storeCfg.LoadTokens()
-	if tokens.AccessToken == "" && tokens.RefreshToken == "" {
-		return nil
-	}
-	settings, _ := storeCfg.Settings()
-	clientID := settings.Auth.ClientID
-	if clientID == "" {
-		clientID = tokens.ClientID
-	}
-	if clientID == "" {
-		return nil
-	}
-	secret, err := oauth.ResolveSecret(settings.Auth.CredentialRef)
-	if err != nil {
-		return nil
-	}
-	config := oauth.DefaultConfig(clientID, secret)
-	if tokens.TokenURL != "" {
-		config.TokenURL = tokens.TokenURL
-	}
-	if value := os.Getenv("SEO_OAUTH_TOKEN_URL"); value != "" {
-		config.TokenURL = value
-	}
-	return &oauth.LocalTokenStore{Store: storeCfg, Config: config}
 }

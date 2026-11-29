@@ -112,6 +112,12 @@ func FrozenBaseline() Baseline {
 	return frozenManifest.Baseline
 }
 
+// FrozenSkillPackages 返回冻结的 Skill 包清单副本；调用方可安全修改。
+// 供 Binder 在 Packages 为 nil 时按冻结清单校验包名。
+func FrozenSkillPackages() []string {
+	return append([]string(nil), frozenManifest.SkillPackages...)
+}
+
 // ManifestRegistry 是只读的冻结操作目录。
 type ManifestRegistry struct {
 	specs    []OperationSpec
