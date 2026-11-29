@@ -195,6 +195,24 @@ func migrate(db *sql.DB) error {
 			payload BLOB NOT NULL,
 			fetched_at INTEGER NOT NULL
 		)`,
+		// gsc_quota 记录每个站点每天的 URL Inspection 用量，供检查器在本地熔断。
+		`CREATE TABLE IF NOT EXISTS gsc_quota (
+			site_key TEXT NOT NULL,
+			day TEXT NOT NULL,
+			used INTEGER NOT NULL DEFAULT 0,
+			exhausted_at INTEGER,
+			PRIMARY KEY(site_key, day)
+		)`,
+		// change_log 是跨报告的变更事件流，基线静默由调用方在首次采集时不写事件来保证。
+		`CREATE TABLE IF NOT EXISTS change_log (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			site_key TEXT NOT NULL,
+			kind TEXT NOT NULL,
+			ref_id TEXT NOT NULL DEFAULT '',
+			detected_at INTEGER NOT NULL,
+			detail TEXT NOT NULL DEFAULT '{}'
+		)`,
+		`CREATE INDEX IF NOT EXISTS change_log_site_kind ON change_log(site_key, kind, detected_at DESC)`,
 		`CREATE TABLE IF NOT EXISTS research_runs (
 			workspace_id INTEGER NOT NULL,
 			site_key TEXT NOT NULL,
