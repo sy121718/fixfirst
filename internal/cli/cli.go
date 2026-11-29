@@ -15,6 +15,7 @@ const productVersion = "0.1.0-dev"
 // Run 执行一次 CLI 调用并返回退出码；stdout 只放结果，stderr 只放诊断。
 func Run(args []string, stdout, stderr io.Writer) int {
 	registry := contracts.NewRegistry()
+	warnDeprecated(args, stderr, registry)
 	if len(args) == 0 {
 		printHelp(stdout, registry)
 		return 0
@@ -66,6 +67,25 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stderr, "unknown_command: %s\n", strings.Join(args, " "))
 	fmt.Fprintf(stderr, "运行 seoapp help 查看冻结命令目录。\n")
 	return 2
+}
+
+// warnDeprecated 在 CLI 分发前统一打印弃用提示，只写 stderr，不改变执行行为与退出码。
+// 命令名来自冻结契约的 cli.<name>；export 的子命令同样按顶层命令名判断。
+func warnDeprecated(args []string, stderr io.Writer, registry *contracts.ManifestRegistry) {
+	words := commandWords(args)
+	if len(words) == 0 {
+		return
+	}
+	names := []string{words[0]}
+	if words[0] == "export" && len(words) > 1 {
+		names = append(names, words[1])
+	}
+	for _, name := range names {
+		spec, ok := registry.Lookup("cli." + strings.ReplaceAll(name, " ", "."))
+		if ok && spec.Deprecated && !spec.Removed {
+			fmt.Fprintln(stderr, spec.Migration)
+		}
+	}
 }
 
 func runVersion(args []string, stdout, stderr io.Writer, registry *contracts.ManifestRegistry) int {

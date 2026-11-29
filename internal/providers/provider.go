@@ -54,8 +54,8 @@ const (
 	BingSource = "bing"
 	// ClickySource 是 Clicky 的提供方标识。
 	ClickySource = "clicky"
-	// SimpleAnalyticsSource 是 Simple Analytics 的提供方标识。
-	SimpleAnalyticsSource = "simpleanalytics"
+	// SimpleAnalyticsSource 是 Simple Analytics 的提供方标识，与冻结契约名一致。
+	SimpleAnalyticsSource = "simple-analytics"
 )
 
 // DateRange 是报告日期窗口，日期格式为 YYYY-MM-DD。

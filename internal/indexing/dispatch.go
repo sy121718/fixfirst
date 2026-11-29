@@ -3,6 +3,7 @@ package indexing
 import (
 	"context"
 
+	"mygo-seo/internal/app"
 	"mygo-seo/internal/contracts"
 )
 
@@ -39,4 +40,11 @@ func RegisterActions(register func(string, func(context.Context, contracts.Reque
 	for _, action := range Actions {
 		register(Operation(action), s.Handler(action))
 	}
+}
+
+// RegisterSubmitActions 把六个提交动作登记到统一分发器，供 CLI 与桌面共用。
+func RegisterSubmitActions(dispatcher *app.Dispatcher, s *Submitter) {
+	RegisterActions(func(op string, handler func(context.Context, contracts.Request) (contracts.Result, error)) {
+		dispatcher.Register(op, app.Handler(handler))
+	}, s)
 }

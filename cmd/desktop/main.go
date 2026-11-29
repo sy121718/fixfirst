@@ -8,12 +8,36 @@ import (
 	"github.com/egoist/mygo"
 
 	"mygo-seo/internal/app"
+	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/indexing"
+	"mygo-seo/internal/localcfg"
+	"mygo-seo/internal/localdb"
 	"mygo-seo/internal/mcp"
 	"mygo-seo/internal/netproxy"
 	"mygo-seo/internal/reports"
 	appui "mygo-seo/internal/ui"
 )
+
+// openDesktopTaskStore 打开桌面任务存储；失败时返回 nil，界面显式降级。
+func openDesktopTaskStore() *automation.Store {
+	storeCfg, err := localcfg.Open()
+	if err != nil {
+		log.Printf("打开本地配置失败: %v", err)
+		return nil
+	}
+	db, err := localdb.OpenDefault()
+	if err != nil {
+		log.Printf("打开本地数据库失败: %v", err)
+		return nil
+	}
+	store, err := automation.OpenSQLite(db, storeCfg.Path("automation-tasks.json"))
+	if err != nil {
+		log.Printf("打开任务存储失败: %v", err)
+		return nil
+	}
+	return store
+}
 
 func main() {
 	// 默认启用自动代理，必须在任何网络客户端发起请求前安装到默认 Transport。
@@ -24,10 +48,19 @@ func main() {
 	reportService := reports.NewService(reports.ProductionDepsFromEnv())
 	mcp.RegisterReportHandlers(dispatcher, reportService)
 	mcp.RegisterAllReportOperations(dispatcher, reportService)
+	// 六个提交动作与 CLI/MCP 共用同一份 operation 注册；桌面无数据库时显式降级。
+	indexing.RegisterSubmitActions(dispatcher, indexing.NewSubmitter(nil))
+
+	// 任务控制与内容面板共用本机任务存储：SQLite 读操作每次直接查库，多个 Store 实例不产生陈旧缓存。
+	taskStore := openDesktopTaskStore()
+	siteSource := appui.LiveSiteSource{}
+
 	shell := appui.NewDesktopShell(appui.DesktopOptions{
 		Dispatcher: dispatcher,
 		Deps: appui.Deps{
-			Sites:       appui.LiveSiteSource{},
+			Sites:       siteSource,
+			TaskCtl:     DesktopTaskController{Store: taskStore},
+			Content:     DesktopContentSource{Tasks: taskStore, Sites: siteSource},
 			Skills:      appui.LiveSkillSource{},
 			Settings:    appui.LiveSettingsSource{},
 			Overview:    &appui.LiveOverviewRunner{},

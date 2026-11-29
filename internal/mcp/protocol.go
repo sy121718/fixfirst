@@ -150,28 +150,13 @@ func handleToolCall(ctx context.Context, server *Server, request rpcRequest) rpc
 	if err := json.Unmarshal(request.Params, &params); err != nil || params.Name == "" {
 		return rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32602, Message: "tools/call 缺少工具名"}}
 	}
-	arguments := map[string]json.RawMessage{}
-	if len(params.Arguments) > 0 {
-		if err := json.Unmarshal(params.Arguments, &arguments); err != nil {
-			return rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32602, Message: "arguments 必须是 JSON 对象"}}
-		}
+	// 参数错误在 stdio 层保持 -32602；执行错误才包装为 isError。
+	// prepareToolCall 与 CallTool 共用同一份映射，避免两条通路语义漂移。
+	callRequest, prepareErr := server.prepareToolCall(params.Name, params.Arguments)
+	if prepareErr != nil {
+		return rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32602, Message: prepareErr.Error()}}
 	}
-	scopeLevel, ok := server.requiredScope(params.Name)
-	if !ok {
-		return rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32602, Message: "未知工具: " + params.Name}}
-	}
-	scope, err := resolveScope(scopeLevel, arguments)
-	if err != nil {
-		return rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32602, Message: err.Error()}}
-	}
-	delete(arguments, "workspaceId")
-	delete(arguments, "siteId")
-	delete(arguments, "workspace_id")
-	delete(arguments, "site_id")
-	rawArguments, _ := json.Marshal(arguments)
-	result, callErr := server.Call(ctx, contracts.Request{
-		Scope: scope, Operation: "mcp." + params.Name, Params: rawArguments,
-	})
+	result, callErr := server.Call(ctx, callRequest)
 	if callErr != nil {
 		return rpcResponse{JSONRPC: "2.0", Result: callToolResult{
 			Content: []contentItem{{Type: "text", Text: callErr.Error()}},

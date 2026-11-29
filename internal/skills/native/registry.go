@@ -6,11 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"time"
 
 	"mygo-seo/internal/contracts"
-	"mygo-seo/internal/crawl"
 	"mygo-seo/internal/performance"
 	"mygo-seo/internal/reports"
 	"mygo-seo/internal/research"
@@ -25,15 +23,6 @@ var SkillPackages = []string{
 	"avoid-ai-writing", "relay-image-generation", "namecheap-dns", "alidns-dns",
 }
 
-// Browser 是受控浏览器桥的最小接口，用于 SEMrush 等需要登录会话的工作流。
-// 未注入时相关步骤必须返回 dependency_missing，不得回退到旧 Node 脚本。
-type Browser interface {
-	Navigate(ctx context.Context, url string) error
-	CurrentURL(ctx context.Context) (string, error)
-	Content(ctx context.Context) (string, error)
-	Evaluate(ctx context.Context, script string) (json.RawMessage, error)
-}
-
 // ResearchRunner 是研究服务的最小接口；*research.Service 实现该接口。
 type ResearchRunner interface {
 	Execute(context.Context, research.Request) (research.Result, error)
@@ -41,14 +30,11 @@ type ResearchRunner interface {
 }
 
 // Deps 是原生工作流的全部外部依赖；nil 依赖必须显式降级。
+// 仅保留有实际消费者的依赖，避免注入无人使用的假依赖。
 type Deps struct {
 	Reports     *reports.Service
 	Research    ResearchRunner
-	Crawl       func(context.Context, contracts.Scope, crawl.CrawlOptions) (crawl.CrawlResult, error)
-	FetchPage   func(context.Context, string, crawl.CrawlOptions) (crawl.PageEvidence, error)
 	Performance func(context.Context, string) (performance.PerformanceResult, error)
-	Browser     Browser
-	HTTPClient  *http.Client
 	WorkDir     string
 	Now         func() time.Time
 }
@@ -59,14 +45,6 @@ func (d Deps) NowOr() time.Time {
 		return d.Now()
 	}
 	return time.Now()
-}
-
-// HTTP 返回注入的 HTTP 客户端，未注入时使用带超时的默认客户端。
-func (d Deps) HTTP() *http.Client {
-	if d.HTTPClient != nil {
-		return d.HTTPClient
-	}
-	return &http.Client{Timeout: 30 * time.Second}
 }
 
 // Input 是一次 Skill 工作流输入。

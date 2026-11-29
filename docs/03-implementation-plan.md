@@ -161,7 +161,7 @@ Status 固定为 complete/partial/empty/dependency_missing/failed；任务生命
 
 ## T05：全部报告、主报告与兼容出口
 
-**文件：** internal/reports/{registry,overview,opportunities,diagnosis,monitoring,crawl,workflows}.go；internal/mcp/server.go；cmd/seoapp/commands.go；tests/contract/report_parity_test.go。
+**文件：** internal/reports/{register,main_sections,opportunities,diagnosis,monitoring,technical,weekly}.go；internal/mcp/server.go；internal/cli/；tests/contract/report_parity_test.go。
 **接口：** Run(ctx context.Context,scope Scope,id string,params json.RawMessage) (Result,error)；Describe(id string) (ReportSpec,error)；Registry.Operations() []OperationSpec。
 
 - [ ] 每次只选择矩阵的一项报告写 golden 测试：TestReportParity/<id> 比较上游离线证据夹具；排序、浮点容差和时间字段归一化写入比较器，不忽略实质差异。
@@ -208,7 +208,7 @@ Status 固定为 complete/partial/empty/dependency_missing/failed；任务生命
 
 ## T09：ARTEX 记忆机制与资料知识库
 
-**文件：** migrations/0002_knowledge.sql；internal/knowledge/{documents,chunks,embeddings,recall,memory,ingest}.go；tests/integration/knowledge_test.go。
+**文件：** migrations/0003_knowledge.sql；internal/knowledge/{documents,chunks,embeddings,recall,memory,ingest}.go；tests/integration/knowledge_test.go。
 **接口：** Ingest(ctx context.Context,scope Scope,source Source) (DocumentVersion,error)；Retrieve(ctx context.Context,scope Scope,query Query) ([]Citation,error)；RecordConclusion(ctx context.Context,scope Scope,nodeID string,conclusion Conclusion) error。
 
 - [ ] 读 04-artex-knowledge-reference.md 指向的四个模块与测试，保留关键词自动召回、主动语义检索、终态沉淀三条路径。

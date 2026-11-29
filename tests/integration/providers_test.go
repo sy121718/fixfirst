@@ -19,6 +19,21 @@ import (
 	"mygo-seo/internal/store"
 )
 
+// TestSimpleAnalyticsSourceNameMatchesContract 确保提供方标识与冻结契约的 simple-analytics 一致。
+func TestSimpleAnalyticsSourceNameMatchesContract(t *testing.T) {
+	if providers.SimpleAnalyticsSource != "simple-analytics" {
+		t.Fatalf("提供方标识 = %q，期望契约名 simple-analytics", providers.SimpleAnalyticsSource)
+	}
+	registry := contracts.NewRegistry()
+	spec, ok := registry.Lookup("cli.analytics.simple-analytics.report")
+	if !ok {
+		t.Fatal("契约中应存在 analytics simple-analytics report")
+	}
+	if spec.ID != "cli.analytics.simple-analytics.report" {
+		t.Fatalf("契约 ID 不符: %s", spec.ID)
+	}
+}
+
 // t03Server 启动一个测试替身 HTTP 服务，测试结束时自动关闭。
 func t03Server(t *testing.T, handler http.HandlerFunc) *httptest.Server {
 	t.Helper()

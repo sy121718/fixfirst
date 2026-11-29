@@ -3,6 +3,8 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 
 	"mygo-seo/internal/contracts"
 )
@@ -64,6 +66,42 @@ func (s *Server) ListTools() []Tool {
 		})
 	}
 	return tools
+}
+
+// prepareToolCall 把 tools/call 的工具名与参数映射为统一请求；
+// stdio 与非 UI 入口共用这一份映射，避免两条通路产生语义漂移。
+func (s *Server) prepareToolCall(name string, arguments json.RawMessage) (contracts.Request, error) {
+	level, ok := s.requiredScope(name)
+	if !ok {
+		return contracts.Request{}, fmt.Errorf("未知工具: %s", name)
+	}
+	args := map[string]json.RawMessage{}
+	if len(arguments) > 0 {
+		if err := json.Unmarshal(arguments, &args); err != nil {
+			return contracts.Request{}, fmt.Errorf("arguments 必须是 JSON 对象: %w", err)
+		}
+	}
+	scope, err := resolveScope(level, args)
+	if err != nil {
+		return contracts.Request{}, err
+	}
+	for _, key := range []string{"workspaceId", "siteId", "workspace_id", "site_id"} {
+		delete(args, key)
+	}
+	params, _ := json.Marshal(args)
+	return contracts.Request{Scope: scope, Operation: "mcp." + name, Params: params}, nil
+}
+
+// CallTool 在非 UI 层提供 tools/call 的能力入口：把工具名与 arguments 映射为
+// 统一 contracts.Request 后经同一 Dispatcher 执行，不另开执行通路。
+// TODO(阶段4): UI 工具页接线；当前 UI 以 mcp.New(registry, nil) 构造，
+// 需注入真实 dispatcher 后调用本方法，不能为 UI 另造执行分支。
+func (s *Server) CallTool(ctx context.Context, name string, arguments json.RawMessage) (contracts.Result, error) {
+	request, err := s.prepareToolCall(name, arguments)
+	if err != nil {
+		return contracts.Result{}, err
+	}
+	return s.Call(ctx, request)
 }
 
 // Call 通过统一 Dispatcher 执行 MCP 工具。

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -311,6 +312,17 @@ func TestNativeAvoidAIWriting(t *testing.T) {
 	normal := native.AnalyzeAIWriting("The page lists three product limits and links to the official documentation.")
 	if normal.Score != 0 {
 		t.Fatalf("正常文本不应被判为 AI 套话: %+v", normal)
+	}
+}
+
+// TestNativeDepsNoUnusedFields 确保原生工作流依赖表不保留未消费的注入字段。
+// Browser/Crawl/FetchPage/HTTPClient 未被任何工作流使用，保留只会制造可注入的假象。
+func TestNativeDepsNoUnusedFields(t *testing.T) {
+	typ := reflect.TypeOf(native.Deps{})
+	for _, name := range []string{"Browser", "Crawl", "FetchPage", "HTTPClient"} {
+		if _, ok := typ.FieldByName(name); ok {
+			t.Errorf("native.Deps.%s 已无消费者，应删除", name)
+		}
 	}
 }
 

@@ -92,8 +92,6 @@ func runManaged(args []string, stdout, stderr io.Writer) (int, bool) {
 		return runResearch(words, "", "", args, stdout, stderr), true
 	case "submit":
 		return runSubmit(words, args, stdout, stderr), true
-	case "crawl-queue":
-		return managedMissing(args, stdout, stderr, "持久抓取队列"), true
 	}
 	return 0, false
 }
@@ -1198,6 +1196,12 @@ func runResearch(words []string, provider, action string, args []string, stdout,
 	return managedResult(args, stdout, stderr, status, result, warnings)
 }
 
+// registerSubmitActions 把六个提交动作经 indexing.RegisterActions 注册到统一分发器。
+// 这样 CLI、桌面与 MCP 共用同一份 operation 注册，而不是各自直接调用 Submitter。
+func registerSubmitActions(dispatcher *app.Dispatcher, submitter *indexing.Submitter) {
+	indexing.RegisterSubmitActions(dispatcher, submitter)
+}
+
 func runSubmit(words []string, args []string, stdout, stderr io.Writer) int {
 	if len(words) < 2 {
 		return groupHelp(args, stdout, stderr, "submit", []string{
@@ -1248,16 +1252,20 @@ func runSubmit(words []string, args []string, stdout, stderr io.Writer) int {
 		params["all"] = true
 	}
 	raw, _ := json.Marshal(params)
-	result, submitErr := submitter.Submit(context.Background(), indexing.Request{
-		Scope: scope, Action: action, Params: raw,
+	registry := contracts.NewRegistry()
+	operation := indexing.Operation(action)
+	if _, ok := registry.Lookup(operation); !ok {
+		return managedErr(args, stdout, stderr, "unknown_submit_action", "未知提交动作: "+action, 2)
+	}
+	dispatcher := app.New(registry)
+	registerSubmitActions(dispatcher, submitter)
+	result, submitErr := dispatcher.Execute(context.Background(), contracts.Request{
+		Scope: scope, Operation: operation, Params: raw,
 	})
 	if submitErr != nil {
 		return managedErr(args, stdout, stderr, "submit_failed", submitErr.Error(), 3)
 	}
-	return writeResult(args, stdout, stderr, contracts.Result{
-		Data: result.Data, Text: result.Text, Status: result.Status,
-		Evidence: result.Evidence, Warnings: result.Warnings,
-	})
+	return writeResult(args, stdout, stderr, result)
 }
 
 func commaFlag(args []string, name string) []string {
