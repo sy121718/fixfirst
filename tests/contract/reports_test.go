@@ -117,6 +117,19 @@ func TestReportSectionsCatalog(t *testing.T) {
 	if _, ok := reports.GetSection("updates"); ok {
 		t.Fatalf("不应接受 updates section")
 	}
+	// ai-queries 说明不得沿用"GSC 完全不标记 AI"的过期口径，须提示官方 AI 报告与启发式区别。
+	aiSection, ok := reports.GetSection("ai-queries")
+	if !ok {
+		t.Fatal("缺少 ai-queries section")
+	}
+	if strings.Contains(aiSection.Description, "GSC 不标记 AI Mode") {
+		t.Fatalf("ai-queries 说明仍含过期口径: %s", aiSection.Description)
+	}
+	for _, fact := range []string{"启发式", "尚未接入"} {
+		if !strings.Contains(aiSection.Description, fact) {
+			t.Fatalf("ai-queries 说明缺少关键事实 %q: %s", fact, aiSection.Description)
+		}
+	}
 	hosted := reports.HostedSections()
 	if len(hosted) != 1 || hosted[0].ID != "weekly-audit" || !hosted[0].Hosted {
 		t.Fatalf("托管 section 不符: %+v", hosted)

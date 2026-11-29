@@ -764,7 +764,9 @@ func mainsecAIQueriesHandler(deps DataDeps) Handler {
 				},
 				map[string]any{"dataStatus": dataStatus, "summary": summary},
 				[]string{
-					"GSC 不标记 AI Mode 或 AI Overviews，这是基于查询文本的启发式，用户也会输入类似查询。",
+					"本报告仍为查询文本启发式：按 GSC 标准报告的查询形态归类，用户也会输入类似查询，不是 Google 确认的 AI 会话。",
+					"口径已更新：Google 自 2026-08-31 起向全球所有网站提供独立的 Generative AI performance report，覆盖 AI Overviews 与 AI Mode 的展示次数（impressions），没有点击数据，并沿用 1,000 行限制。",
+					"本产品尚未接入上述官方报告；官方 AI 展示数据已包含在 GSC 总体报告中，与本报告的查询行会重复计数，不能相加。",
 					"结果是下限：GSC 隐藏罕见查询，这类查询本身也较少。",
 					"pronoun 仅统计不足十个单词且未指明对象的代词；时间、天气与距离等无先行词的 it 不计入。",
 					"分组按命中的查询形态归类，不是 Google 确认的 AI 会话。",

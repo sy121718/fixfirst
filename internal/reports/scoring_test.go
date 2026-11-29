@@ -63,13 +63,32 @@ func TestCheckWeightsMatchDocument(t *testing.T) {
 	if len(CheckWeights) != 22 {
 		t.Fatalf("权重项数 = %d，期望 22", len(CheckWeights))
 	}
-	// 文档写"合计 100"，但逐项实际为 132（上游 generate_report.py 亦如此）——
-	// 上游按权重归一到组份额，本实现保留原始常量并除以 TotalCheckWeight。
+	// 上游文档写"合计 100"，但逐项实际为 132（上游 generate_report.py 亦如此）；
+	// 代码注释已按真实值 132 修正，并由 TestCheckWeightsCommentMatchesTotal 守护。
+	// 本实现保留原始常量并按可用项归一，不按 100 缩放。
 	if fromDoc != 132 {
 		t.Fatalf("文档权重合计 = %d，期望与上游一致的 132", fromDoc)
 	}
 	if total := TotalCheckWeight(); total != 132 {
 		t.Fatalf("代码权重合计 = %d，期望 132", total)
+	}
+}
+
+// TestCheckWeightsCommentMatchesTotal 守护 scoring.go 注释里的"合计 N"与常量逐项和一致，
+// 防止注释再次漂移回上游文档写错的 100。
+func TestCheckWeightsCommentMatchesTotal(t *testing.T) {
+	raw, err := os.ReadFile("scoring.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`CheckWeights[^\n]*合计\s*(\d+)`)
+	match := re.FindStringSubmatch(string(raw))
+	if match == nil {
+		t.Fatal("CheckWeights 注释未标注合计数字")
+	}
+	want := strconv.Itoa(TotalCheckWeight())
+	if match[1] != want {
+		t.Fatalf("CheckWeights 注释合计 %s，与常量逐项和 %s 不一致", match[1], want)
 	}
 }
 
@@ -233,6 +252,13 @@ func TestScoreExplainabilityIncludesCategories(t *testing.T) {
 	for _, key := range []string{"categories", "notScored", "displayOnly", "disclaimer"} {
 		if _, ok := output[key]; !ok {
 			t.Fatalf("可解释输出缺少 %s: %+v", key, output)
+		}
+	}
+	// 报告输出必须明确标注权重是启发式、非官方指标，避免被当作排名承诺。
+	disclaimer, _ := output["disclaimer"].(string)
+	for _, fact := range []string{"启发式", "非官方", "132"} {
+		if !strings.Contains(disclaimer, fact) {
+			t.Fatalf("disclaimer 缺少关键事实 %q: %s", fact, disclaimer)
 		}
 	}
 }

@@ -262,8 +262,27 @@ func init() {
 				t.Fatalf("缺少 %s 分组: %v", kind, kinds)
 			}
 		}
-		if caveats := mainCaveats(t, data); !strings.Contains(caveats, "GSC 不标记 AI Mode") {
-			t.Fatalf("caveats 必须说明 GSC 不标记 AI Mode: %s", caveats)
+		// 口径必须跟上 2026-08-31 全量的官方 Generative AI performance report：
+		// 仅展示、1,000 行限制、与总体报告重复计数，且本产品仍是查询文本启发式、未接入官方数据。
+		caveats := mainCaveats(t, data)
+		if strings.Contains(caveats, "GSC 不标记 AI Mode 或 AI Overviews") {
+			t.Fatalf("caveats 仍含过期口径（GSC 完全不标记 AI）: %s", caveats)
+		}
+		for _, fact := range []string{
+			"2026-08-31",
+			"Generative AI performance report",
+			"AI Overviews",
+			"AI Mode",
+			"展示次数",
+			"没有点击",
+			"1,000 行",
+			"重复计数",
+			"尚未接入",
+			"查询文本启发式",
+		} {
+			if !strings.Contains(caveats, fact) {
+				t.Fatalf("ai-queries caveats 缺少关键事实 %q: %s", fact, caveats)
+			}
 		}
 	})
 

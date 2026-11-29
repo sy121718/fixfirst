@@ -8,9 +8,10 @@ import (
 	"mygo-seo/internal/contracts"
 )
 
-// CheckWeights 是 22 项加权检查的唯一真源，合计 100，由 scoring_test.go
-// 对照 docs/integration/03-audit-geo-mapping.md 的权重行守护一致性。
-// 权重阈值是上游作者设定，属启发式配置，不是官方规则或统计结论。
+// CheckWeights 是 22 项加权检查的唯一真源，逐项合计 132（上游文档误写为 100），
+// 由 scoring_test.go 对照 docs/integration/03-audit-geo-mapping.md 的权重行守护一致性。
+// 权重阈值是上游作者设定，属启发式配置，不是官方规则或统计结论；
+// 计算按可用项权重归一（见 ScoreChecklist），不按 100 缩放。
 var CheckWeights = map[string]int{
 	"security":          8,
 	"social":            5,
@@ -159,7 +160,7 @@ func ExplainScore(results []CheckResult, competitive bool) map[string]any {
 		"categories":   categories,
 		"displayOnly":  displayOnly,
 		"notScored":    !ok,
-		"disclaimer":   "权重为启发式配置；站外因素不在范围内；分数不等于排名承诺",
+		"disclaimer":   "22 项权重为启发式配置、非官方指标，逐项合计 132 并按可用项归一；站外因素不在范围内；分数不等于排名承诺",
 		"excludeNotes": "llms.txt 被 Google 忽略，永不进权重；GEO 伪精确数字仅作内容建议",
 	}
 }

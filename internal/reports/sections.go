@@ -60,7 +60,7 @@ var sections = []SectionSpec{
 	},
 	{
 		ID:            "ai-queries",
-		Description:   "具有 AI 对话或代理搜索形态的查询分组与后续轨迹；这是启发式，GSC 不标记 AI Mode。",
+		Description:   "具有 AI 对话或代理搜索形态的查询分组与后续轨迹；这是查询文本启发式，Google 自 2026-08-31 提供官方 AI 展示报告（仅展示次数），本产品尚未接入。",
 		SourceLocator: "packages/core/src/commands/report.ts:78-106",
 	},
 	{

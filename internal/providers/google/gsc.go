@@ -267,6 +267,10 @@ func (g *GSC) fetchSearch(ctx context.Context, params map[string]json.RawMessage
 	} else {
 		dimensions = []string{"query", "page"}
 	}
+	// searchType 直接透传（无枚举白名单），当前仅使用 web/image 等标准报告类型。
+	// 生成式 AI 报告（AI Overviews / AI Mode）尚未接入：Google 自 2026-08-31 全球全量提供，
+	// 只有 impressions、无 clicks，且数据已计入总体报告，接入时需单独命名并提示重复计数，
+	// 在此之前不伪造 AI 展示数据，也不把启发式查询形态伪装成官方 AI 类型。
 	var searchType string
 	if raw, ok := params["type"]; ok {
 		if err := json.Unmarshal(raw, &searchType); err != nil || searchType == "" {
