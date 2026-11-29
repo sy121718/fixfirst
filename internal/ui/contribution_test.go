@@ -38,3 +38,19 @@ func TestContributionSourceLoadsResult(t *testing.T) {
 		t.Fatalf("调用次数 = %d", runner.calls)
 	}
 }
+
+func TestContributionChoiceIndex(t *testing.T) {
+	if got := contributionChoiceIndex(contributionDimensions[:], "page"); got != 1 {
+		t.Fatalf("页面维度位置 = %d，期望 1", got)
+	}
+	if got := contributionChoiceIndex(contributionMetrics[:], "impressions"); got != 1 {
+		t.Fatalf("展示指标位置 = %d，期望 1", got)
+	}
+	if got := contributionChoiceIndex(contributionDimensions[:], "unknown"); got != 0 {
+		t.Fatalf("未知维度应回退到 0，实际 %d", got)
+	}
+	labels := contributionLabels(contributionDimensions[:])
+	if len(labels) != 4 || labels[0] != "查询词" || labels[3] != "设备" {
+		t.Fatalf("维度标签 = %v", labels)
+	}
+}

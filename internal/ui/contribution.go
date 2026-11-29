@@ -43,14 +43,37 @@ type contributionData struct {
 	} `json:"result"`
 }
 
-// contributionState 缓存一次拆解结果，避免每次渲染重复读 GSC。
+// contributionState 缓存当前维度与指标的一次拆解结果，避免每次渲染重复读 GSC。
+// 切换维度或指标会重置缓存并重新读取对应维度的 GSC 明细。
 type contributionState struct {
-	siteKey string
-	days    int
-	loaded  bool
-	loading bool
-	data    contributionData
-	err     string
+	siteKey   string
+	days      int
+	dimension string
+	metric    string
+	loaded    bool
+	loading   bool
+	data      contributionData
+	err       string
+}
+
+// 拆解维度的界面标签与内部取值一一对应。
+var contributionDimensions = [...]struct{ label, value string }{
+	{"查询词", "query"}, {"页面", "page"}, {"国家", "country"}, {"设备", "device"},
+}
+
+// 拆解指标的界面标签与内部取值一一对应。
+var contributionMetrics = [...]struct{ label, value string }{
+	{"点击", "clicks"}, {"展示", "impressions"},
+}
+
+// contributionChoiceIndex 返回当前取值在选项中的位置，找不到时为 0。
+func contributionChoiceIndex(options []struct{ label, value string }, value string) int {
+	for i, option := range options {
+		if option.value == value {
+			return i
+		}
+	}
+	return 0
 }
 
 // renderContribution 绘制波动贡献拆解面板：左右并列涨跌 Top5。
@@ -60,8 +83,24 @@ func (s *Shell) renderContribution(c *ui.Context, t *ui.Theme, site Site) {
 		FontSize(12).TextColor(t.TextMuted)
 
 	state := &s.siteDetail.contribution
+	if state.dimension == "" {
+		state.dimension = contributionDimensions[0].value
+	}
+	if state.metric == "" {
+		state.metric = contributionMetrics[0].value
+	}
 	if state.siteKey != site.Key || state.days != s.siteDetail.days {
 		state.siteKey, state.days = site.Key, s.siteDetail.days
+		state.loaded, state.loading, state.err = false, false, ""
+	}
+	dimIndex := contributionChoiceIndex(contributionDimensions[:], state.dimension)
+	if segmented(c, &dimIndex, contributionLabels(contributionDimensions[:])...).Label("拆解维度").Changed() {
+		state.dimension = contributionDimensions[dimIndex].value
+		state.loaded, state.loading, state.err = false, false, ""
+	}
+	metricIndex := contributionChoiceIndex(contributionMetrics[:], state.metric)
+	if segmented(c, &metricIndex, contributionLabels(contributionMetrics[:])...).Label("拆解指标").Changed() {
+		state.metric = contributionMetrics[metricIndex].value
 		state.loaded, state.loading, state.err = false, false, ""
 	}
 	if s.dep.Contribution == nil {
@@ -71,7 +110,8 @@ func (s *Shell) renderContribution(c *ui.Context, t *ui.Theme, site Site) {
 	}
 	if !state.loaded && !state.loading {
 		state.loading = true
-		params := fmt.Sprintf(`{"site":%q,"days":%d,"dimension":"query","metric":"clicks"}`, site.Key, s.siteDetail.days)
+		params := fmt.Sprintf(`{"site":%q,"days":%d,"dimension":%q,"metric":%q}`,
+			site.Key, s.siteDetail.days, state.dimension, state.metric)
 		result, err := s.dep.Contribution.Contribution(context.Background(), site.Scope(), json.RawMessage(params))
 		state.loading = false
 		if err != nil {
@@ -120,4 +160,13 @@ func renderContributionColumn(c *ui.Context, t *ui.Theme, title string, entries 
 			})
 		}
 	})
+}
+
+// contributionLabels 返回界面标签列表，供分段控件使用。
+func contributionLabels(options []struct{ label, value string }) []string {
+	labels := make([]string, 0, len(options))
+	for _, option := range options {
+		labels = append(labels, option.label)
+	}
+	return labels
 }
