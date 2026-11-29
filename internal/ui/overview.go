@@ -76,6 +76,12 @@ func renderOverview(c *ui.Context, s *Shell) {
 	overview, errText, loading := s.overviewSnapshot()
 	cacheAt, refreshing := s.overviewMeta()
 
+	// 首屏一句话结论：只陈述数字与日期，不猜原因。
+	if overview != nil {
+		renderVerdict(c, t, buildOverviewVerdict(overview))
+	} else if errText != "" {
+		renderVerdict(c, t, overviewVerdict{Unknown: true, Headline: "本期数据尚未就绪", Detail: errText})
+	}
 	// 日期范围与刷新入口。
 	choice := 1
 	for i, days := range overviewDayOptions {
