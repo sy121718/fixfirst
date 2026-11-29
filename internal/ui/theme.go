@@ -142,6 +142,8 @@ func registerThemePacks() {
 		{"celadon", "冷杉", "瓷白纸面与森林绿，适合长时间阅读文档。", lightFir, darkFir},
 		{"deep-sea", "群青", "冷灰底色与群青线条，让图表与趋势更清晰。", lightUltramarine, darkUltramarine},
 		{"vermilion", "朱砂", "宣纸底色与朱砂强调，东方但不复古。", lightPaper, darkPaper},
+		{"nb-brutal", "新粗野主义", "墨黑粗框与荧光黄选中，适合需要强视觉锚点的演示与空状态；密集表格请切回石墨。",
+			BrutalPalette(false, BrutalWorkbench), BrutalPalette(true, BrutalWorkbench)},
 	}
 	for _, item := range packs {
 		light := buildPackTheme(item.ID, item.Light)
@@ -187,7 +189,18 @@ func buildPackTheme(id string, p Palette) *ui.Theme {
 	t.ScrollbarWidth = 8
 	t.FocusRingWidth = 3
 	t.FocusRingOffset = 2
-	if id != "vermilion" {
+	if id == "nb-brutal" {
+		// 工作台弱风格：8px 圆角、6px 滚动条、墨黑焦点环，不铺点阵。
+		// 2px 墨黑边由 nbCard/nbControl helper 在组件层施加，不改控件默认值。
+		t.Radius, t.FontSize = 8, 15
+		t.ScrollbarWidth = 6
+		t.Focus, t.Scrollbar = p.Border, p.Border
+		t.ScrollbarStyle = ui.ScrollbarStyle{Thumb: ui.Hex("#111111").Alpha(0.16), Hover: ui.Hex("#111111").Alpha(0.30)}
+		t.Selection = ui.Hex("#FFD60A").Alpha(0.35)
+		if p.Dark {
+			t.Selection = ui.Hex("#FFD60A").Alpha(0.25)
+		}
+	} else if id != "vermilion" {
 		t.Radius, t.FontSize = 6, 15
 		t.Focus, t.Scrollbar = p.Accent, p.Border
 		// 输入选区既要与中性输入底区分，也不能遮掉选区里的正文。

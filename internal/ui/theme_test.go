@@ -13,6 +13,7 @@ func TestThemePacks(t *testing.T) {
 	want := []struct{ id, name, accent string }{
 		{"ink-gold", "石墨", "#333B46"}, {"celadon", "冷杉", "#17604E"},
 		{"deep-sea", "群青", "#254C8A"}, {"vermilion", "朱砂", "#B34A32"},
+		{"nb-brutal", "新粗野主义", "#FFD60A"},
 	}
 	options := ThemeOptions()
 	if len(options) != len(want) {
