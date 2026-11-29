@@ -105,11 +105,6 @@ type SkillSource interface {
 	ListSkills(ctx context.Context) ([]Skill, LoadStatus, error)
 }
 
-// KnowledgeSource 提供资料知识库条目与引用。
-type KnowledgeSource interface {
-	ListKnowledge(ctx context.Context, scope contracts.Scope) ([]KnowledgeEntry, LoadStatus, error)
-}
-
 // SettingsSource 提供设置与连接状态。
 type SettingsSource interface {
 	LoadSettings(ctx context.Context) (Settings, LoadStatus, error)

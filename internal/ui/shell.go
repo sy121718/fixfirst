@@ -42,7 +42,6 @@ type Deps struct {
 	Approvals     ApprovalSource
 	Content       ContentSource
 	Skills        SkillSource
-	Knowledge     KnowledgeSource
 	Settings      SettingsSource
 	Audit         AuditSource
 	AuthLogin     AuthLoginSource
