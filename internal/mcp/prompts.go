@@ -91,7 +91,7 @@ var promptSpecs = []promptSpec{
 			{Name: "days", Description: "前后各取的天数", Required: false},
 		},
 		steps: []string{
-			"调用 seo_report，section=notes，site=site，读取笔记及其日期",
+			"调用 seo_portfolio_notes 读取本机变更笔记及其日期；该工具没有 site 参数，笔记为本机全盘记录",
 			"按 note_date 推算前后两段等长日期（笔记当天不属于任一段），调用 seo_compare 传入两段日期",
 			"若需页面级涨跌，调用 seo_data，dimensions=page，分别读取两段日期",
 		},
@@ -130,7 +130,7 @@ var promptSpecs = []promptSpec{
 	},
 	{
 		name:        "multi_engine_summary",
-		description: "Multi-engine summary 三引擎数据汇总：分别读取 Google、Bing、Yandex 的数据，按引擎并列陈述。",
+		description: "Multi-engine summary 双引擎数据汇总：分别读取 Google、Bing 的数据，按引擎并列陈述。",
 		arguments: []PromptArgument{
 			{Name: "site", Description: "站点 URL", Required: true},
 			{Name: "start_date", Description: "起始日期 YYYY-MM-DD", Required: true},
@@ -140,7 +140,7 @@ var promptSpecs = []promptSpec{
 			"调用 seo_list_providers 与 seo_describe_provider 确认可用引擎与动作 schema",
 			"调用 seo_data，source=google，site/日期按参数，读取 Google 行",
 			"调用 seo_report，section=bing，site/日期按参数，读取 Bing 数据；未连接则如实写明未连接",
-			"调用 seo_run_provider，provider=yandex，action=search_analytics，site/日期按参数；未连接则如实写明未连接",
+			"调用 seo_run_provider，provider=bing，action=queries，site/日期按参数；未连接则如实写明未连接",
 		},
 		output: "按引擎逐节列出数据日期、点击与展示；依赖缺失或未连接写 dependency_missing/未连接，不用其他引擎数字代替",
 	},

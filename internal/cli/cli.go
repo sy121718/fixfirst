@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"mygo-seo/internal/contracts"
@@ -170,10 +171,17 @@ func positionalWords(args []string) []string {
 	return words
 }
 
+// hasFlag 识别 --flag 与 --flag=true 两种写法；--flag=false 视为未启用。
 func hasFlag(args []string, flag string) bool {
 	for _, arg := range args {
 		if arg == flag {
 			return true
+		}
+		if value, ok := strings.CutPrefix(arg, flag+"="); ok {
+			enabled, err := strconv.ParseBool(value)
+			if err == nil && enabled {
+				return true
+			}
 		}
 	}
 	return false

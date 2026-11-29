@@ -109,6 +109,11 @@ func (s *Server) prepareToolCall(name string, arguments json.RawMessage) (contra
 		return contracts.Request{}, err
 	}
 	for _, key := range []string{"workspaceId", "siteId", "workspace_id", "site_id"} {
+		// workspace 级工具的作用域里 SiteID 强制为 0；保留 siteId 供
+		// 需要派生站点作用域的 handler 读取（如 portfolio 工具），不写死为 1。
+		if level == contracts.ScopeWorkspace && (key == "siteId" || key == "site_id") {
+			continue
+		}
 		delete(args, key)
 	}
 	params, _ := json.Marshal(args)

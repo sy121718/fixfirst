@@ -95,8 +95,8 @@ func TestCLIManagementLocal(t *testing.T) {
 	}
 
 	code, stdout, _ = runCLI("lint", "--text", "We delve into this comprehensive tapestry.", "--json")
-	if code != 0 || !strings.Contains(stdout, `"hits"`) {
-		t.Fatalf("lint 未返回命中: %s", stdout)
+	if code != 3 || !strings.Contains(stdout, `"hits"`) {
+		t.Fatalf("lint 命中应为 partial 并退出 3: %s", stdout)
 	}
 
 	code, stdout, _ = runCLI("skill", "list", "--json")

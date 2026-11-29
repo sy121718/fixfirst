@@ -119,8 +119,8 @@ func TestOAuthCLIRefreshAndLoginGuard(t *testing.T) {
 	emptyHome := t.TempDir()
 	t.Setenv("MYGO_SEO_HOME", emptyHome)
 	code, stdout, _ = runCLI("auth", "login", "--json")
-	if code != 0 {
-		t.Fatalf("缺客户端时 auth login 应显式降级，得到 %d", code)
+	if code != 3 {
+		t.Fatalf("缺客户端时 auth login 应显式降级并退出 3，得到 %d", code)
 	}
 	var payload struct {
 		Status string `json:"status"`

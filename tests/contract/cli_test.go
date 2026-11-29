@@ -104,8 +104,8 @@ func TestCLIJSON(t *testing.T) {
 	code, stdout, stderr = runCLI("reports", "run", "quick-wins",
 		"--params", `{"site":"example.com"}`,
 		"--workspace-id", "1", "--site-id", "2", "--json")
-	if code != 0 {
-		t.Fatalf("报告执行应成功返回依赖状态，得到 %d（stderr=%s）", code, stderr)
+	if code != 3 {
+		t.Fatalf("依赖缺失应退出 3，得到 %d（stderr=%s）", code, stderr)
 	}
 	var result struct {
 		Status   string   `json:"status"`
@@ -120,8 +120,8 @@ func TestCLIJSON(t *testing.T) {
 
 	code, stdout, stderr = runCLI("report", "--section", "quick-wins", "--site", "example.com",
 		"--workspace-id", "1", "--site-id", "2", "--json")
-	if code != 0 {
-		t.Fatalf("主报告 section 应成功返回依赖状态，得到 %d（stderr=%s）", code, stderr)
+	if code != 3 {
+		t.Fatalf("主报告依赖缺失应退出 3，得到 %d（stderr=%s）", code, stderr)
 	}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
 		t.Fatalf("主报告结果不是合法 JSON: %v\n%s", err, stdout)
@@ -141,8 +141,8 @@ func TestCLIJSON(t *testing.T) {
 
 	code, stdout, stderr = runCLI("quick-wins", "--site", "example.com",
 		"--workspace-id", "1", "--site-id", "2", "--json")
-	if code != 0 {
-		t.Fatalf("报告快捷命令应路由成功，得到 %d（stderr=%s）", code, stderr)
+	if code != 3 {
+		t.Fatalf("快捷命令依赖缺失应退出 3，得到 %d（stderr=%s）", code, stderr)
 	}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil || result.Status != "dependency_missing" {
 		t.Fatalf("快捷命令缺数据依赖时应 dependency_missing: %v / %+v", err, result)

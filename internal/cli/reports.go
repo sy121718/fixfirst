@@ -376,6 +376,38 @@ type resultEnvelope struct {
 	Warnings []string        `json:"warnings,omitempty"`
 }
 
+// statusExitCode 固定数据完整性状态到退出码的映射：
+// complete=0，partial/empty/dependency_missing=3，failed=2。
+// 未知状态按 failed 处理，不静默放行。
+func statusExitCode(status string) int {
+	switch status {
+	case contracts.StatusComplete:
+		return 0
+	case contracts.StatusPartial, contracts.StatusEmpty, contracts.StatusDependencyMissing:
+		return 3
+	default:
+		return 2
+	}
+}
+
+// failOnTargets 是 --fail-on 允许的取值；命中目标状态时将退出码收紧为 1。
+var failOnTargets = map[string]bool{
+	"partial":            true,
+	"empty":              true,
+	"dependency_missing": true,
+	"failed":             true,
+}
+
+// failOnValue 读取 --fail-on 的值；显式空值视为未设置。
+func failOnValue(args []string) (string, bool) {
+	if value, ok := flagValue(args, "--fail-on"); ok {
+		return strings.TrimSpace(value), true
+	}
+	return "", false
+}
+
+// writeResult 统一输出结果，并按状态返回稳定退出码。
+// stdout 只放结果，stderr 只放诊断；--json 与文本模式共用同一份判定。
 func writeResult(args []string, stdout, stderr io.Writer, result contracts.Result) int {
 	envelope := resultEnvelope{
 		Status:   result.Status,
@@ -383,12 +415,29 @@ func writeResult(args []string, stdout, stderr io.Writer, result contracts.Resul
 		Text:     result.Text,
 		Warnings: result.Warnings,
 	}
+	code := statusExitCode(result.Status)
+
+	// --fail-on 只收紧退出码，不改变输出内容；非法取值显式报错。
+	if target, ok := failOnValue(args); ok && target != "" {
+		if !failOnTargets[target] {
+			if hasFlag(args, "--json") {
+				writeJSONError(stdout, "INVALID_INPUT", "--fail-on 取值非法: "+target)
+			} else {
+				fmt.Fprintf(stderr, "invalid_fail_on: --fail-on 取值非法: %s\n", target)
+			}
+			return 2
+		}
+		if result.Status == target {
+			code = 1
+		}
+	}
+
 	if hasFlag(args, "--json") {
 		if err := encodeJSON(stdout, envelope); err != nil {
 			fmt.Fprintf(stderr, "json_encode_failed: %v\n", err)
 			return 1
 		}
-		return 0
+		return code
 	}
 	fmt.Fprintf(stdout, "status: %s\n", envelope.Status)
 	for _, warning := range envelope.Warnings {
@@ -403,7 +452,7 @@ func writeResult(args []string, stdout, stderr io.Writer, result contracts.Resul
 		enc.SetEscapeHTML(false)
 		_ = enc.Encode(envelope.Data)
 	}
-	return 0
+	return code
 }
 
 func writeResultError(args []string, stdout, stderr io.Writer, err error) int {

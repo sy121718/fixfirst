@@ -19,8 +19,8 @@ func TestCLIDeprecationWarning(t *testing.T) {
 
 	code, stdout, stderr := runCLI("quick-wins", "--site", "example.com",
 		"--workspace-id", "1", "--site-id", "2", "--json")
-	if code != 0 {
-		t.Fatalf("弃用命令仍应正常执行，退出码 = %d，stderr=%s", code, stderr)
+	if code != 3 {
+		t.Fatalf("弃用命令的依赖缺失应按状态退出 3，退出码 = %d，stderr=%s", code, stderr)
 	}
 	if !strings.Contains(stderr, spec.Migration) {
 		t.Fatalf("stderr 缺少弃用提示 %q，得到 %q", spec.Migration, stderr)

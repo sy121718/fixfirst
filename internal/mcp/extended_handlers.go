@@ -3,9 +3,11 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"mygo-seo/internal/app"
@@ -97,10 +99,35 @@ func extSites(params reports.Params) []string {
 	return values
 }
 
-// extTags 读取标签过滤；当前仅作过滤条件透传，不臆造标签数据。
-func extTags(params reports.Params) []string {
-	values, _ := params.Strings("tags")
-	return values
+// extTags 读取标签过滤参数。当前没有真实的站点标签数据源与过滤实现，
+// 若调用方传入 tags 必须显式失败，不能静默回显成"已按标签过滤"。
+func extTags(params reports.Params) ([]string, error) {
+	values, err := params.Strings("tags")
+	if err != nil {
+		return nil, err
+	}
+	if len(values) > 0 {
+		return nil, fmt.Errorf("tags 过滤暂不支持：没有站点标签数据源，拒绝静默回显")
+	}
+	return nil, nil
+}
+
+// reportSiteID 为 workspace 级工具派生 site 作用域：优先取请求参数，
+// 其次取请求作用域（stdio 已把 arguments.siteId 解析到 scope），最后取环境变量。
+// 不再写死为 1；没有有效 ID 时返回 0，由报告服务的作用域校验显式拒绝。
+func reportSiteID(request contracts.Request, params reports.Params) int64 {
+	if id, err := params.Int("siteId", 0); err == nil && id > 0 {
+		return int64(id)
+	}
+	if request.Scope.SiteID > 0 {
+		return request.Scope.SiteID
+	}
+	if value := strings.TrimSpace(os.Getenv("MYGO_SEO_SITE_ID")); value != "" {
+		if parsed, err := strconv.ParseInt(value, 10, 64); err == nil && parsed > 0 {
+			return parsed
+		}
+	}
+	return 0
 }
 
 // portfolioSummaryHandler 汇总各站 GSC 点击/展示与变化，复用报告层 GSC 依赖。
@@ -114,6 +141,9 @@ func portfolioSummaryHandler(deps reports.DataDeps) app.Handler {
 		days, err := params.Int("days", 28)
 		if err != nil || days < 1 || days > 548 {
 			return invalidParams("days 必须在 1–548 之间")
+		}
+		if _, err := extTags(params); err != nil {
+			return invalidParams(err.Error())
 		}
 		sites := extSites(params)
 		if len(sites) == 0 {
@@ -168,7 +198,7 @@ func portfolioSummaryHandler(deps reports.DataDeps) app.Handler {
 				"clicks": total["clicks"], "impressions": total["impressions"],
 				"sites": len(sites), "days": days,
 			},
-			"sites": perSite, "tags": extTags(params),
+			"sites": perSite,
 		}, warnings)
 	}
 }
@@ -185,6 +215,9 @@ func portfolioRankingHandler() app.Handler {
 	return func(_ context.Context, request contracts.Request) (contracts.Result, error) {
 		params, err := reports.ParseParams(request.Params)
 		if err != nil {
+			return invalidParams(err.Error())
+		}
+		if _, err := extTags(params); err != nil {
 			return invalidParams(err.Error())
 		}
 		path := os.Getenv("MYGO_SEO_RANK_DB")
@@ -283,6 +316,9 @@ func portfolioNotesHandler() app.Handler {
 		if err != nil || limit < 1 || limit > 500 {
 			return invalidParams("limit 必须在 1–500 之间")
 		}
+		if _, err := extTags(params); err != nil {
+			return invalidParams(err.Error())
+		}
 		path := os.Getenv("MYGO_SEO_NOTES_DB")
 		if path == "" {
 			return reports.JSONResult(contracts.StatusEmpty, map[string]any{
@@ -326,6 +362,9 @@ func portfolioDecayHandler(service *reports.Service) app.Handler {
 		if err != nil || maxSites < 1 || maxSites > 50 {
 			return invalidParams("maxSites 必须在 1–50 之间")
 		}
+		if _, err := extTags(params); err != nil {
+			return invalidParams(err.Error())
+		}
 		sites := extSites(params)
 		if len(sites) == 0 {
 			sites = localSitesFromConfig()
@@ -342,11 +381,12 @@ func portfolioDecayHandler(service *reports.Service) app.Handler {
 		warnings := []string{}
 		for _, site := range sites {
 			raw, _ := json.Marshal(map[string]any{"site": site, "days": 180})
-			// workspace 级工具不持有 siteId；报告服务自行校验 site 作用域，
-			// 这里用工作区 ID 派生站点作用域，不绕过任何业务校验。
-			reportScope := contracts.Scope{Level: contracts.ScopeSite, WorkspaceID: request.Scope.WorkspaceID, SiteID: 1}
-			if id, err := params.Int("siteId", 0); err == nil && id > 0 {
-				reportScope.SiteID = int64(id)
+			// workspace 级工具按请求参数或作用域派生 site 作用域，不写死为 1。
+			// 没有有效 siteId 时交由报告服务的作用域校验显式拒绝。
+			reportScope := contracts.Scope{
+				Level:       contracts.ScopeSite,
+				WorkspaceID: request.Scope.WorkspaceID,
+				SiteID:      reportSiteID(request, params),
 			}
 			result, err := service.RunReport(ctx, reportScope, "decaying-pages", raw)
 			if err != nil {

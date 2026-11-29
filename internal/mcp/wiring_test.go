@@ -137,7 +137,7 @@ func TestExtendedToolsWired(t *testing.T) {
 		{"seo_portfolio_summary", workspaceScope, map[string]any{"sites": []string{"sc-domain:example.com"}, "days": 28}},
 		{"seo_portfolio_rank_tracking", workspaceScope, map[string]any{"sites": []string{"example.com"}}},
 		{"seo_portfolio_notes", workspaceScope, map[string]any{}},
-		{"seo_portfolio_decay_overview", workspaceScope, map[string]any{"sites": []string{"sc-domain:example.com"}, "maxSites": 20}},
+		{"seo_portfolio_decay_overview", workspaceScope, map[string]any{"siteId": 2, "sites": []string{"sc-domain:example.com"}, "maxSites": 20}},
 		{"seo_site_sparkline", siteScope, map[string]any{"site": "example.com", "days": 91}},
 		{"seo_query_changes", siteScope, map[string]any{"site": "example.com"}},
 		{"seo_striking_distance", siteScope, map[string]any{"site": "example.com"}},

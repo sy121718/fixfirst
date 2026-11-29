@@ -184,14 +184,36 @@ func handleToolCall(ctx context.Context, server *Server, request rpcRequest) rpc
 	if text == "" {
 		text = strings.Join(result.Warnings, "\n")
 	}
-	payload := callToolResult{Content: []contentItem{{Type: "text", Text: text}}}
+	// isError 必须携带数据完整性状态：dependency_missing/failed 不能伪装成功。
+	payload := callToolResult{Content: []contentItem{{Type: "text", Text: text}}, IsError: resultIsError(result.Status)}
 	if len(result.Data) > 0 {
 		var structured any
 		if err := json.Unmarshal(result.Data, &structured); err == nil {
+			// dependency_missing 等状态不一定有 Data；把 status 放入结构化内容，
+			// 让 Agent 能据此判定"没数据"与"工具坏了"。
+			if object, ok := structured.(map[string]any); ok {
+				if _, exists := object["status"]; !exists {
+					object["status"] = result.Status
+				}
+			}
 			payload.StructuredContent = structured
 		}
 	}
+	if payload.StructuredContent == nil {
+		payload.StructuredContent = map[string]any{"status": result.Status, "warnings": result.Warnings}
+	}
 	return rpcResponse{JSONRPC: "2.0", Result: payload}
+}
+
+// resultIsError 决定哪些数据完整性状态需要标记为工具错误。
+// complete/empty/partial 是正常数据结果；dependency_missing/failed 视为可判定错误。
+func resultIsError(status string) bool {
+	switch status {
+	case contracts.StatusDependencyMissing, contracts.StatusFailed:
+		return true
+	default:
+		return false
+	}
 }
 
 // handlePromptGet 解析 prompts/get 参数并生成模板正文；
