@@ -139,7 +139,7 @@ func (s *Shell) renderAIChat(c *ui.Context) {
 			s.openSiteAIForDays(site, "site", "", s.overviewDays)
 		}
 	})
-	aiNote(c, fmt.Sprintf("发送只会调用所选模型，可能产生费用；不会自动抓取、排名或研究。引用按最近 %d 天的本机聚合摘要发送，不发送原始 GSC/GA4 行。需要执行研究时，到站点研究页使用「AI 出方案」，仍需一次费用确认。", s.overviewDays))
+	aiNote(c, fmt.Sprintf("发送只会调用所选模型，可能产生费用；不会自动抓取、排名或研究。引用按最近 %d 天的本机聚合摘要发送，不发送原始 GSC/GA4 行。", s.overviewDays))
 	if s.aiWork.chat.notice != "" {
 		aiNote(c, s.aiWork.chat.notice)
 	}

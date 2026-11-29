@@ -312,9 +312,6 @@ func (s *Shell) renderResearchRunDrawer(c *ui.Context, t *ui.Theme, site Site, s
 				}
 			})
 		}
-		if status.Embedding {
-			ui.Checkbox(c, &s.research.semantic, "同时生成语义向量（会把研究摘要发送到 embedding 服务）")
-		}
 		if status.Configured {
 			ui.Checkbox(c, &s.research.confirm, "我确认本次运行会产生 DataForSEO 费用")
 		} else {
