@@ -1,7 +1,7 @@
 # ADR 0001：后端参考与许可边界
 
-- 状态：已接受（2026-11-19）
-- 决策依据：`docs/01-product-spec.md`、`docs/03-implementation-plan.md` T01
+- 状态：已接受（2026-11-19）；2026-11-29 修订第 2 条数据库口径
+- 决策依据：`docs/01-product-spec.md`、`docs/03-implementation-plan.md` T01、`docs/integration/00-go-seo-baseline.md` §8
 
 ## 背景
 
@@ -10,7 +10,7 @@
 ## 决策
 
 1. **桌面基座**：采用 MyGo v0.10.0（MIT）；桌面 UI 用 MyGo 原生控件重建，不搬 ARTEX 的 Next.js Web 壳。
-2. **唯一业务数据库**：PostgreSQL；使用 pgx 与版本化迁移，不自动降级到 SQLite。
+2. **按部署形态分层存储**（2026-11-29 修订，取代原"PG 唯一业务数据库"）：桌面单机使用 SQLite（`internal/localdb` 等，约 28 表），常驻服务可选 PostgreSQL（pgx + 版本化迁移）；两者不共享同一份业务数据，不自动互降。原决策与 `cmd/desktop/main.go` 的实际实现冲突，故修订。
 3. **统一入口**：桌面、CLI、MCP 与模型工具都调用同一 Dispatcher；业务状态来自持久化读回，不从模型文本解析。
 4. **ARTEX 模块映射**：每个模块先读真实源码、依赖与测试，再归入四类：
    - 可迁移代码：通用机制、无渗透领域耦合；
