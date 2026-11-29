@@ -6,6 +6,10 @@
 //  3. 终态沉淀：结论先落库并保留证据，embedding 经待补队列异步补齐。
 //
 // 原文、结论与证据先保存；无 embedding 服务时降级为 keyword_only，仍可检索。
+//
+// 能力边界：本包是可选的 PostgreSQL 知识库服务，不是桌面产品默认后端。
+// 默认知识栈是 SQLite docbase（internal/docbase）；只有常驻服务显式设置
+// MYGO_SEO_KNOWLEDGE_ENABLED=1 且配置 PG 时，Engine 才作为可选后端接入 agent 编排。
 package knowledge
 
 import (

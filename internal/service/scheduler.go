@@ -22,6 +22,8 @@ const (
 	KindWeeklyAudit = "weekly_audit"
 	// KindIndexSnapshot 是索引快照。
 	KindIndexSnapshot = "index_snapshot"
+	// KindAgentDAG 是显式的 agent 只读 DAG 编排计划。
+	KindAgentDAG = "agent_dag"
 )
 
 // ScheduleSpec 是一条持久计划；唯一键为工作区 + 站点 + 类型 + 计划键。
