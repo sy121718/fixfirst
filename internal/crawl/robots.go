@@ -68,7 +68,8 @@ func (c *robotsCache) lookup(ctx context.Context, e *engine, target *url.URL) (*
 		return nil, ctx.Err()
 	}
 	// 同样的 robots 文本对不同路径给出不同判定，逐次计算。
-	decision, matched := robotsEvaluate(entry.groups, e.opts.UserAgent, target)
+	// 按 RFC 9309 只遵守最特定的一个 UA 组（最长 UA 名匹配）。
+	decision, matched := robotsEvaluateRFC(entry.groups, e.opts.UserAgent, target)
 	decision.Status = entry.decision.Status
 	if !decision.Allowed {
 		decision.MatchedLine = matched
@@ -283,6 +284,116 @@ func robotsEvaluate(groups []robotsGroup, userAgent string, target *url.URL) (ro
 
 	decision := robotsDecision{Allowed: bestLen < 0 || bestAllow}
 	return decision, bestLine
+}
+
+// parseRobotsWithSitemaps 在分组解析之外额外收集 Sitemap 行，供健康审计使用。
+func parseRobotsWithSitemaps(text string) ([]robotsGroup, []string) {
+	groups, _ := parseRobots(text)
+	var sitemaps []string
+	for _, rawLine := range strings.Split(text, "\n") {
+		line := rawLine
+		if idx := strings.IndexByte(line, '#'); idx >= 0 {
+			line = line[:idx]
+		}
+		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if ok && strings.EqualFold(strings.TrimSpace(key), "Sitemap") {
+			sitemaps = append(sitemaps, strings.TrimSpace(value))
+		}
+	}
+	return groups, sitemaps
+}
+
+// isValidSitemapURL 判定 Sitemap 行是否为 Google 接受的绝对 http(s) 地址。
+func isValidSitemapURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// looksLikeHTMLRobots 检测 robots.txt 响应是否误返回 HTML 页面。
+func looksLikeHTMLRobots(body string) bool {
+	trimmed := strings.ToLower(strings.TrimSpace(body))
+	return strings.HasPrefix(trimmed, "<!doctype html") || strings.HasPrefix(trimmed, "<html")
+}
+
+// exceedsRobotsWarningLimit 判断是否超过 Google 的 500 KiB 截断阈值。
+func exceedsRobotsWarningLimit(size int) bool {
+	return size > 500*1024
+}
+
+// robotsEvaluateRFC 按 RFC 9309 选择一个最特定 UA 组后只应用该组规则。
+// 与 robotsEvaluate 的“合并所有匹配组”不同，此处严格按最长 UA 名匹配，
+// 命中多个组时合并同长度组；未命中任何具体组时回退到 *。
+func robotsEvaluateRFC(groups []robotsGroup, userAgent string, target *url.URL) (robotsDecision, string) {
+	ua := strings.ToLower(userAgent)
+	bestLen := 0
+	matched := map[string]bool{}
+	for _, group := range groups {
+		for _, agent := range group.agents {
+			if agent == "*" {
+				continue
+			}
+			if !strings.Contains(ua, agent) {
+				continue
+			}
+			if len(agent) > bestLen {
+				bestLen = len(agent)
+				matched = map[string]bool{agent: true}
+			} else if len(agent) == bestLen {
+				matched[agent] = true
+			}
+		}
+	}
+
+	path := target.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	if target.RawQuery != "" {
+		path += "?" + target.RawQuery
+	}
+	bestPattern := -1
+	allow := true
+	line := ""
+	consider := func(rule robotsRule) {
+		if !robotsMatch(rule.pattern, path) {
+			return
+		}
+		length := len(rule.pattern)
+		if length > bestPattern || (length == bestPattern && rule.allow && !allow) {
+			bestPattern = length
+			allow = rule.allow
+			verdict := "Disallow: "
+			if rule.allow {
+				verdict = "Allow: "
+			}
+			line = verdict + rule.pattern
+		}
+	}
+
+	considerGroup := func(want map[string]bool, wildcard bool) {
+		for _, group := range groups {
+			use := false
+			for _, agent := range group.agents {
+				if wildcard && agent == "*" {
+					use = true
+				}
+				if want[agent] {
+					use = true
+				}
+			}
+			if use {
+				for _, rule := range group.rules {
+					consider(rule)
+				}
+			}
+		}
+	}
+	if bestLen > 0 {
+		considerGroup(matched, false)
+	} else {
+		considerGroup(nil, true)
+	}
+	return robotsDecision{Allowed: bestPattern < 0 || allow}, line
 }
 
 // robotsMatch 按 robots.txt 规范做前缀匹配，支持 * 与 $。

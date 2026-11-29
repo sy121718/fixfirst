@@ -25,6 +25,9 @@ type parsedPage struct {
 	h1s             []string
 	headings        []heading
 	canonicalLinks  []canonicalCandidate
+	alternateLinks  []alternateCandidate
+	jsonLDBlocks    []string
+	titleAfterHead  bool
 	metaRobots      []string
 	viewportPresent bool
 	hasLang         bool
@@ -44,6 +47,12 @@ type heading struct {
 type canonicalCandidate struct {
 	source string
 	raw    string
+}
+
+// alternateCandidate 是一条 hreflang 声明。
+type alternateCandidate struct {
+	Lang string
+	Href string
 }
 
 // parseHTML 解析 HTML 并提取标题、描述、标题层级、canonical、robots 与链接。
@@ -68,13 +77,29 @@ func parseHTML(document, baseURL string) *parsedPage {
 			switch tag {
 			case "head":
 				inHead = true
+			case "body":
+				inHead = false
 			case "title":
 				page.titlePresent = true
 				page.title = textOf(node)
+				if !inHead {
+					page.titleAfterHead = true
+				}
 			case "meta":
 				page.handleMeta(node)
 			case "link":
 				page.handleLink(node, inHead)
+			case "script":
+				if strings.EqualFold(attr(node, "type"), "application/ld+json") {
+					var raw strings.Builder
+					for child := node.FirstChild; child != nil; child = child.NextSibling {
+						if child.Type == html.TextNode {
+							raw.WriteString(child.Data)
+						}
+					}
+					page.jsonLDBlocks = append(page.jsonLDBlocks, raw.String())
+				}
+				return
 			case "base":
 				if href := attr(node, "href"); href != "" {
 					if resolved, err := base.Parse(href); err == nil {
@@ -96,8 +121,6 @@ func parseHTML(document, baseURL string) *parsedPage {
 					}
 				}
 				textBuilder.WriteString(" " + text)
-			case "script":
-				return
 			case "style", "noscript", "template":
 				return
 			case "html":
@@ -150,7 +173,7 @@ func (p *parsedPage) handleMeta(node *html.Node) {
 	}
 }
 
-// handleLink 收集 canonical 候选；inHead 标识 link 是否位于文档 head 内。
+// handleLink 收集 canonical 与 hreflang 候选；inHead 标识 link 是否位于文档 head 内。
 func (p *parsedPage) handleLink(node *html.Node, inHead bool) {
 	rel := strings.ToLower(attr(node, "rel"))
 	isCanonical := false
@@ -160,6 +183,7 @@ func (p *parsedPage) handleLink(node *html.Node, inHead bool) {
 		}
 	}
 	if !isCanonical {
+		p.collectAlternates(node)
 		return
 	}
 	raw := strings.TrimSpace(attr(node, "href"))
@@ -168,6 +192,25 @@ func (p *parsedPage) handleLink(node *html.Node, inHead bool) {
 		source = "html-body"
 	}
 	p.canonicalLinks = append(p.canonicalLinks, canonicalCandidate{source: source, raw: raw})
+}
+
+// collectAlternates 收集 link[rel=alternate][hreflang] 声明。
+func (p *parsedPage) collectAlternates(node *html.Node) {
+	rel := strings.ToLower(attr(node, "rel"))
+	isAlternate := false
+	for _, token := range strings.Fields(rel) {
+		if token == "alternate" {
+			isAlternate = true
+		}
+	}
+	if !isAlternate {
+		return
+	}
+	lang := strings.ToLower(strings.TrimSpace(attr(node, "hreflang")))
+	if lang == "" {
+		return
+	}
+	p.alternateLinks = append(p.alternateLinks, alternateCandidate{Lang: lang, Href: strings.TrimSpace(attr(node, "href"))})
 }
 
 // handleAnchor 记录页面链接，并按主机划分内链与外链。
