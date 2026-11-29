@@ -276,6 +276,22 @@ func providersRange(start, end string) providers.DateRange {
 
 type runner struct{}
 
+// PortfolioCompare 返回演示用的跨站涨跌对比。
+func (runner) PortfolioCompare(context.Context, contracts.Scope, json.RawMessage) (contracts.Result, error) {
+	data := map[string]any{
+		"status": "complete",
+		"total": map[string]any{"site": "全部", "clicks": 320, "previousClicks": 360, "change": -40, "changePct": -11.1},
+		"sites": []map[string]any{
+			{"site": "演示站点 A", "clicks": 128, "change": -52, "changePct": -28.9, "impressions": 4210, "impressionsChangePct": -12.3, "ctr": 3.0, "position": 8.4},
+			{"site": "演示站点 B", "clicks": 96, "change": 12, "changePct": 14.3, "impressions": 3320, "impressionsChangePct": 8.1, "ctr": 2.9, "position": 11.2},
+			{"site": "演示站点 C", "clicks": 96, "change": 0, "changePct": 0, "impressions": 2870, "impressionsChangePct": 2.0, "ctr": 3.3, "position": 14.6},
+		},
+		"currentStart": "2026-11-02", "currentEnd": "2026-11-29",
+	}
+	raw, _ := json.Marshal(data)
+	return contracts.Result{Status: contracts.StatusComplete, Data: raw}, nil
+}
+
 // Contribution 返回演示用的波动贡献拆解，供主题与布局预览。
 func (runner) Contribution(context.Context, contracts.Scope, json.RawMessage) (contracts.Result, error) {
 	data := map[string]any{
@@ -397,7 +413,7 @@ func runPreview() error {
 func previewDeps(db *sql.DB, docs appui.DocumentSource) appui.Deps {
 	auto := automationFake{}
 	return appui.Deps{
-		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{}, Contribution: runner{}, Overview: overviewFake{},
+		Sites: fakes{}, Skills: fakes{}, Settings: fakes{}, Reports: runner{}, Contribution: runner{}, Portfolio: runner{}, Overview: overviewFake{},
 		Automation: auto, Tasks: appui.LocalTaskCenter{Automation: auto}, Events: appui.LocalTaskCenter{Automation: auto},
 		Audit: appui.LocalAuditSource{Automation: auto}, Approvals: appui.LocalApprovals{},
 		Memory: memoryFake{}, Rankings: rankFake{}, Research: researchFake{}, Notifications: notificationFake{}, Documents: docs, Sitemap: sitemapFake{},

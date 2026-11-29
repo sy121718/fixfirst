@@ -40,6 +40,7 @@ type Deps struct {
 	TaskCtl       TaskController
 	Reports       ReportRunner
 	Contribution  ContributionSource
+	Portfolio     PortfolioSource
 	Approvals     ApprovalSource
 	Content       ContentSource
 	Skills        SkillSource

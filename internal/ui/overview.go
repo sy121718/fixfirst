@@ -66,6 +66,7 @@ func renderOverview(c *ui.Context, s *Shell) {
 		return
 	}
 
+	s.renderPortfolioCompare(c, t, s.sites)
 	if compare := s.compareSites(); len(compare) > 1 {
 		s.renderOverviewComparison(c, compare)
 		return

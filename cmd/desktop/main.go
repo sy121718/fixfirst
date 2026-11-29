@@ -62,6 +62,7 @@ func main() {
 		Deps: appui.Deps{
 			Sites:        siteSource,
 			Contribution: reportService,
+			Portfolio:    reportService,
 			TaskCtl:      DesktopTaskController{Store: taskStore},
 			Content:     DesktopContentSource{Tasks: taskStore, Sites: siteSource},
 			Skills:      appui.LiveSkillSource{},
