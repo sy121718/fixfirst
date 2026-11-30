@@ -893,14 +893,18 @@ func mustJSON(v any) json.RawMessage {
 	return raw
 }
 
-// Panels 与宽屏侧栏共用同一顺序，避免窄窗导航遗漏或错排入口。
-func Panels() []struct{ ID, Label string } {
+// panels 与宽屏侧栏共用同一顺序，避免窄窗导航遗漏或错排入口。
+// 列表固定，构建一次后只读，避免每次绘制重新分配切片。
+var panels = func() []struct{ ID, Label string } {
 	var items []struct{ ID, Label string }
-	for _, group := range PanelGroups() {
+	for _, group := range panelGroups {
 		items = append(items, group.Items...)
 	}
 	return items
-}
+}()
+
+// Panels 返回与侧栏顺序一致的只读导航列表。
+func Panels() []struct{ ID, Label string } { return panels }
 
 // PanelGroup 是侧栏的一个分组。
 type PanelGroup struct {
@@ -908,35 +912,36 @@ type PanelGroup struct {
 	Items []struct{ ID, Label string }
 }
 
-// PanelGroups 返回桌面侧栏的分组导航；本地任务等高级页面不在其中。
-func PanelGroups() []PanelGroup {
-	return []PanelGroup{
-		{Title: "工作台", Items: []struct{ ID, Label string }{
-			{PanelOverview, "概览"},
-			{PanelSites, "站点组合"},
-			{PanelAI, "AI 工作台"},
-		}},
-		{Title: "运营", Items: []struct{ ID, Label string }{
-			{PanelRankings, "排名"},
-			{PanelReports, "分析中心"},
-			{PanelAlerts, "警报"},
-		}},
-		{Title: "自动化", Items: []struct{ ID, Label string }{
-			{PanelAutomation, "自动化"},
-			{PanelContent, "内容 / GEO"},
-		}},
-		{Title: "知识与能力", Items: []struct{ ID, Label string }{
-			{PanelKnowledge, "知识库"},
-			{PanelSkills, "Skills"},
-			{PanelTools, "工具"},
-		}},
-		{Title: "系统", Items: []struct{ ID, Label string }{
-			{PanelApprovals, "审批"},
-			{PanelCapabilities, "能力与命令"},
-			{PanelSettings, "设置 / 审计"},
-		}},
-	}
+// panelGroups 是桌面侧栏的分组导航；本地任务等高级页面不在其中。
+var panelGroups = []PanelGroup{
+	{Title: "工作台", Items: []struct{ ID, Label string }{
+		{PanelOverview, "概览"},
+		{PanelSites, "站点组合"},
+		{PanelAI, "AI 工作台"},
+	}},
+	{Title: "运营", Items: []struct{ ID, Label string }{
+		{PanelRankings, "排名"},
+		{PanelReports, "分析中心"},
+		{PanelAlerts, "警报"},
+	}},
+	{Title: "自动化", Items: []struct{ ID, Label string }{
+		{PanelAutomation, "自动化"},
+		{PanelContent, "内容 / GEO"},
+	}},
+	{Title: "知识与能力", Items: []struct{ ID, Label string }{
+		{PanelKnowledge, "知识库"},
+		{PanelSkills, "Skills"},
+		{PanelTools, "工具"},
+	}},
+	{Title: "系统", Items: []struct{ ID, Label string }{
+		{PanelApprovals, "审批"},
+		{PanelCapabilities, "能力与命令"},
+		{PanelSettings, "设置 / 审计"},
+	}},
 }
+
+// PanelGroups 返回桌面侧栏的分组导航。
+func PanelGroups() []PanelGroup { return panelGroups }
 
 // Render 绘制整个操作面：左侧全高 Sidebar，右侧标题栏与滚动内容区。
 // 布局遵循 MyGo 的 Row/Column 约束：Row 必须 Stretch，右列必须 Grow 且 MinWidth(0)。

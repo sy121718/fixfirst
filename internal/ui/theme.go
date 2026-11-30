@@ -134,6 +134,45 @@ func registerThemePacks() {
 		Control: ui.Hex("#2E2822"), ControlHover: ui.Hex("#383129"), ControlPressed: ui.Hex("#433A30"),
 		Border: ui.Hex("#3C332B"),
 	}
+	// 青橙取自 Motion Prompt #3-080 的实色规格：青色为底、橙色为强调，
+	// 强调色与 Danger/Warning 拉开色相，避免语义混淆。
+	lightTealAmber := Palette{
+		Canvas: ui.Hex("#F1F7F6"), Card: ui.Hex("#FFFFFF"), Sidebar: ui.Hex("#E4EFED"),
+		SidebarDeep: ui.Hex("#D8E7E5"), Subtle: ui.Hex("#EAF3F1"), Hairline: ui.Hex("#A9CDC9"),
+		Shadow: ui.RGBA(29, 78, 83, 0.08), Text: ui.Hex("#142F33"), Muted: ui.Hex("#4B7075"),
+		Accent: ui.Hex("#B45309"), AccentText: ui.Hex("#FFF8ED"), Secondary: ui.Hex("#3F8083"),
+		Success: ui.Hex("#17604E"), Warning: ui.Hex("#8A5A0B"), Danger: ui.Hex("#A9352D"),
+		Control: ui.Hex("#ECF4F2"), ControlHover: ui.Hex("#DDEAE7"), ControlPressed: ui.Hex("#CDDEDA"),
+		Border: ui.Hex("#7FA8A5"),
+	}
+	darkTealAmber := Palette{
+		Dark: true, Canvas: ui.Hex("#0D1C1F"), Card: ui.Hex("#152A2E"), Sidebar: ui.Hex("#102225"),
+		SidebarDeep: ui.Hex("#0B191C"), Subtle: ui.Hex("#1D3539"), Hairline: ui.Hex("#35585C"),
+		Shadow: ui.RGBA(0, 0, 0, 0.5), Text: ui.Hex("#E6F4F2"), Muted: ui.Hex("#A4C4C1"),
+		Accent: ui.Hex("#FF9248"), AccentText: ui.Hex("#261305"), Secondary: ui.Hex("#8CC1BE"),
+		Success: ui.Hex("#8ED4B8"), Warning: ui.Hex("#F0C789"), Danger: ui.Hex("#F2AAA6"),
+		Control: ui.Hex("#1E3438"), ControlHover: ui.Hex("#273F43"), ControlPressed: ui.Hex("#314A4E"),
+		Border: ui.Hex("#7FA8A5"),
+	}
+	// 靛金取自 Motion Prompt #4-024 青海波的实色规格：靛底配米白与金。
+	lightIndigoGold := Palette{
+		Canvas: ui.Hex("#F4F1E8"), Card: ui.Hex("#FFFCF5"), Sidebar: ui.Hex("#E9E6DA"),
+		SidebarDeep: ui.Hex("#DDD9CA"), Subtle: ui.Hex("#EFECDF"), Hairline: ui.Hex("#B9B8A6"),
+		Shadow: ui.RGBA(15, 36, 71, 0.08), Text: ui.Hex("#1B2740"), Muted: ui.Hex("#5A6478"),
+		Accent: ui.Hex("#8A6414"), AccentText: ui.Hex("#FFF9EA"), Secondary: ui.Hex("#2F4C87"),
+		Success: ui.Hex("#2F6B54"), Warning: ui.Hex("#8A6414"), Danger: ui.Hex("#9B3B33"),
+		Control: ui.Hex("#EAE7DA"), ControlHover: ui.Hex("#DBD8C9"), ControlPressed: ui.Hex("#CBC7B6"),
+		Border: ui.Hex("#9A9A88"),
+	}
+	darkIndigoGold := Palette{
+		Dark: true, Canvas: ui.Hex("#0F2447"), Card: ui.Hex("#152D53"), Sidebar: ui.Hex("#112A4D"),
+		SidebarDeep: ui.Hex("#0C1E3A"), Subtle: ui.Hex("#1C3860"), Hairline: ui.Hex("#3D5680"),
+		Shadow: ui.RGBA(0, 0, 0, 0.5), Text: ui.Hex("#E9E2D0"), Muted: ui.Hex("#AABAD2"),
+		Accent: ui.Hex("#F5D58A"), AccentText: ui.Hex("#231803"), Secondary: ui.Hex("#9EB8E8"),
+		Success: ui.Hex("#8ED4B8"), Warning: ui.Hex("#F0C789"), Danger: ui.Hex("#F2AAA6"),
+		Control: ui.Hex("#1B3459"), ControlHover: ui.Hex("#243F68"), ControlPressed: ui.Hex("#2E4B76"),
+		Border: ui.Hex("#8399BE"),
+	}
 	packs := []struct {
 		ID, Name, Description string
 		Light, Dark           Palette
@@ -144,6 +183,8 @@ func registerThemePacks() {
 		{"vermilion", "朱砂", "宣纸底色与朱砂强调，东方但不复古。", lightPaper, darkPaper},
 		{"nb-brutal", "新粗野主义", "墨黑粗框与荧光黄选中，适合需要强视觉锚点的演示与空状态；密集表格请切回石墨。",
 			BrutalPalette(false, BrutalWorkbench), BrutalPalette(true, BrutalWorkbench)},
+		{"teal-amber", "青橙", "青底橙色强调，冷底暖点，适合扫读趋势与警报。", lightTealAmber, darkTealAmber},
+		{"indigo-gold", "靛金", "深靛米白金线，适合报告与周报页面。", lightIndigoGold, darkIndigoGold},
 	}
 	for _, item := range packs {
 		light := buildPackTheme(item.ID, item.Light)

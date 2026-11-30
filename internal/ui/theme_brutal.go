@@ -9,7 +9,12 @@ import (
 // 本文件把主题规范里的 CSS 类翻译为 MyGo 即时模式的链式 Element 与 Painter 自绘。
 // 所有 helper 只依赖 token 与参数表，不在绘制时查询主题 ID，避免散落的分支判断。
 
-const brutalAnimation = 120 * time.Millisecond
+// 按压节奏取自 Motion Prompt #1-105：按下快、松开慢，避免生硬的等时长回弹。
+const (
+	brutalAnimation     = 120 * time.Millisecond
+	brutalPressDuration = 100 * time.Millisecond
+	brutalReleaseTime   = 250 * time.Millisecond
+)
 
 // brutalTokensOf 返回当前主题对应的 nb token。非 nb 主题回退到默认亮色 token，
 // 这些 helper 只在 nb 主题分支被调用。
@@ -21,7 +26,11 @@ func brutalTokensOf(t *ui.Theme) BrutalTokens { return BrutalTokensFor(t != nil 
 func nbButtonStyle(c *ui.Context, t *ui.Theme, b ui.Element, spec BrutalButtonSpec) ui.Element {
 	ink := brutalTokensOf(t).Stroke(true)
 	hover := b.AnimateWith("nbHover", boolFloat(b.Hovered()), brutalAnimation, ui.EaseOut)
-	active := b.AnimateWith("nbActive", boolFloat(b.Pressed()), brutalAnimation, ui.EaseOut)
+	pressDuration := brutalReleaseTime
+	if b.Pressed() {
+		pressDuration = brutalPressDuration
+	}
+	active := b.AnimateWith("nbActive", boolFloat(b.Pressed()), pressDuration, ui.EaseOut)
 	tx := -spec.Shift*hover + spec.Shift*active
 	shadow := spec.Shadow + (spec.HoverShadow-spec.Shadow)*hover
 	if b.Pressed() {

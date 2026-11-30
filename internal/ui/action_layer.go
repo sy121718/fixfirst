@@ -1,6 +1,10 @@
 package ui
 
-import "github.com/egoist/mygo/ui"
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // actionSpec 描述当前操作的外观；表单数据与提交逻辑仍由各页面负责。
 type actionSpec struct {
@@ -91,7 +95,12 @@ func (s *Shell) renderAction(c *ui.Context, spec actionSpec, body, actions func(
 		}
 	}
 	panel := ui.DialogBase(c.Key(spec.ID), &open, func(back, panel ui.Element) {
-		back.Background(ui.RGBA(0, 0, 0, 0.30)).Padding(top, right, bottom, left)
+		back.Background(ui.RGBA(0, 0, 0, 0.30)).Padding(top, right, bottom, left).Transition(ui.ElementTransition{
+			Duration: 200 * time.Millisecond,
+			Ease:     ui.EaseOut,
+			Enter:    &ui.Motion{Opacity: 0},
+			Exit:     &ui.Motion{Opacity: 0},
+		})
 		panel.Background(cardColor(t)).MinWidth(0).MinHeight(0).Clip()
 		if spec.Drawer {
 			panel.Absolute().Right(right).Top(top).Bottom(bottom).Width(min(available, float32(528))).

@@ -54,12 +54,16 @@ func TestThemeGallery(t *testing.T) {
 					label = "当前主题：" + pack.Name
 				}
 				r, ok := tt.Find(label)
-				if !ok || r.W <= 0 || r.X < 0 || r.X+r.W > float32(tc.width) {
-					t.Fatalf("%s 未在可用宽度内排版：%v", label, r)
+				if !ok {
+					t.Fatalf("%s 未在画廊中找到：%v", label, r)
 				}
+				// 完全滚出视口的卡片宽高为 0，必须先滚动再校验排版宽度。
 				if r.Y+r.H >= float32(tc.height) {
 					tt.Scroll(float32(tc.width)/2, float32(tc.height-60), 0, r.Y+r.H/2-float32(tc.height)/2)
 					r, _ = tt.Find(label)
+				}
+				if r.W <= 0 || r.X < 0 || r.X+r.W > float32(tc.width) {
+					t.Fatalf("%s 未在可用宽度内排版：%v", label, r)
 				}
 				tt.Move(1, 1)
 				// 取按钮内边距的实色像素，防止预览错误地借用当前窗口主题。

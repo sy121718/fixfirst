@@ -14,6 +14,8 @@ func TestThemePacks(t *testing.T) {
 		{"ink-gold", "石墨", "#333B46"}, {"celadon", "冷杉", "#17604E"},
 		{"deep-sea", "群青", "#254C8A"}, {"vermilion", "朱砂", "#B34A32"},
 		{"nb-brutal", "新粗野主义", "#FFD60A"},
+		{"teal-amber", "青橙", "#B45309"},
+		{"indigo-gold", "靛金", "#8A6414"},
 	}
 	options := ThemeOptions()
 	if len(options) != len(want) {
