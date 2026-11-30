@@ -9,9 +9,10 @@ import (
 	"strings"
 
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/version"
 )
 
-const productVersion = "0.1.0-dev"
+const productVersion = version.Current
 
 // Run 执行一次 CLI 调用并返回退出码；stdout 只放结果，stderr 只放诊断。
 func Run(args []string, stdout, stderr io.Writer) int {
@@ -109,7 +110,7 @@ func runVersion(args []string, stdout, stderr io.Writer, registry *contracts.Man
 		}
 		return 0
 	}
-	fmt.Fprintf(stdout, "mygo-seo %s\n", productVersion)
+	fmt.Fprintf(stdout, "fixfirst %s\n", productVersion)
 	fmt.Fprintf(stdout, "上游基线 %s (%s)\n", baseline.Tag, baseline.Commit)
 	fmt.Fprintf(stdout, "冻结契约 %d 项\n", len(registry.Catalog()))
 	return 0

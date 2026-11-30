@@ -14,6 +14,7 @@ import (
 	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/automation"
 	"mygo-seo/internal/dashboard"
+	"mygo-seo/internal/version"
 )
 
 // Settings 是设置面板的只读快照。
@@ -672,6 +673,29 @@ func renderSettingsAdvanced(c *ui.Context, s *Shell, t *ui.Theme, settings Setti
 		metaRow(c, t, "数据库", orUnknown(settings.Database), ui.Color{})
 		metaRow(c, t, "浏览器", orUnknown(settings.Browser), ui.Color{})
 		metaRow(c, t, "提供方", orUnknown(settings.Provider), ui.Color{})
+		metaRow(c, t, "当前版本", version.Current, ui.Color{})
+		ui.Row(c).Gap(8).Wrap().Children(func() {
+			if ui.Button(c, "检查更新").Disabled(s.updateCheck.busy()).Clicked() {
+				s.updateCheck.start(c, 10*time.Second, func(ctx context.Context) string {
+					result, err := (version.Checker{}).Check(ctx)
+					s.updateURL = result.URL
+					switch {
+					case err != nil:
+						return "检查失败：" + err.Error()
+					case result.Available:
+						return fmt.Sprintf("发现新版本 %s，可在 GitHub 下载。", result.Latest)
+					default:
+						return "已是最新版本。"
+					}
+				})
+			}
+			if s.updateCheck.result != "" {
+				ui.Text(c, s.updateCheck.result).FontSize(11).TextColor(t.TextMuted)
+				if s.updateURL != "" {
+					ui.Link(c, "打开下载页", s.updateURL).FontSize(11)
+				}
+			}
+		})
 		ui.Row(c).Gap(8).Children(func() {
 			if ui.Button(c, "刷新站点").Clicked() {
 				s.beginSiteLoad(c)
