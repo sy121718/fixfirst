@@ -17,6 +17,27 @@ var rankCountries = []struct{ Code, Label string }{
 
 var rankDevices = []struct{ Code, Label string }{{"mobile", "移动"}, {"desktop", "桌面"}}
 
+// rankPairs 一次取该站所有关键词的最近两次检查；数据源不支持批量时回退到逐词查询。
+func rankPairs(source RankSource, siteKey string, keywords []rank.Keyword) map[string][2]rank.Check {
+	if bulk, ok := source.(RankPairsSource); ok {
+		return bulk.RecentPairs(siteKey)
+	}
+	out := make(map[string][2]rank.Check, len(keywords))
+	for _, kw := range keywords {
+		latest, hasLatest := source.Latest(kw.ID)
+		previous, hasPrevious := source.Previous(kw.ID)
+		var pair [2]rank.Check
+		if hasLatest {
+			pair[0] = latest
+		}
+		if hasPrevious {
+			pair[1] = previous
+		}
+		out[kw.ID] = pair
+	}
+	return out
+}
+
 // renderRankings 绘制独立关键词排名与历史变化。
 func renderRankings(c *ui.Context, s *Shell) {
 	t := c.Theme()
@@ -35,10 +56,11 @@ func renderRankings(c *ui.Context, s *Shell) {
 		return
 	}
 	keywords := s.dep.Rankings.ListKeywords(s.currentSite.Key)
+	pairs := rankPairs(s.dep.Rankings, s.currentSite.Key, keywords)
 	tracked, top10, improved, missing := 0, 0, 0, 0
 	for _, kw := range keywords {
 		tracked++
-		latest, hasLatest := s.dep.Rankings.Latest(kw.ID)
+		latest, hasLatest := pairs[kw.ID][0], !pairs[kw.ID][0].At.IsZero()
 		if !hasLatest || !latest.Found {
 			missing++
 			continue
@@ -46,8 +68,8 @@ func renderRankings(c *ui.Context, s *Shell) {
 		if latest.Position <= 10 && latest.Position > 0 {
 			top10++
 		}
-		if previous, hasPrevious := s.dep.Rankings.Previous(kw.ID); !hasPrevious || !previous.Found ||
-			latest.Position < previous.Position {
+		previous, hasPrevious := pairs[kw.ID][1], !pairs[kw.ID][1].At.IsZero()
+		if !hasPrevious || !previous.Found || latest.Position < previous.Position {
 			improved++
 		}
 	}
@@ -89,7 +111,7 @@ func renderRankings(c *ui.Context, s *Shell) {
 		emptyState(c, t, StatusEmpty, "还没有跟踪关键词",
 			"添加关键词后手动检查，位置与费用会保存在本机。", nil)
 	} else {
-		renderRankTable(c, s, t, keywords)
+		renderRankTable(c, s, t, keywords, pairs)
 	}
 	renderRankKeywordAction(c, s, t, site)
 	renderRankCheckAction(c, s, t, site, len(keywords), status)
@@ -174,7 +196,7 @@ func renderRankCheckAction(c *ui.Context, s *Shell, t *ui.Theme, site Site, coun
 	})
 }
 
-func renderRankTable(c *ui.Context, s *Shell, t *ui.Theme, keywords []rank.Keyword) {
+func renderRankTable(c *ui.Context, s *Shell, t *ui.Theme, keywords []rank.Keyword, pairs map[string][2]rank.Check) {
 	ui.Column(c).FillWidth().Clip().Radius(12).Background(cardColor(t)).
 		Border(1, hairlineColor(t).Alpha(0.55)).Children(func() {
 		ui.Row(c).FillWidth().Padding(8, 12).Gap(10).Background(subtleColor(t)).Children(func() {
@@ -189,8 +211,8 @@ func renderRankTable(c *ui.Context, s *Shell, t *ui.Theme, keywords []rank.Keywo
 		})
 		for _, kw := range keywords {
 			kw := kw
-			latest, hasLatest := s.dep.Rankings.Latest(kw.ID)
-			previous, hasPrevious := s.dep.Rankings.Previous(kw.ID)
+			latest, hasLatest := pairs[kw.ID][0], !pairs[kw.ID][0].At.IsZero()
+			previous, hasPrevious := pairs[kw.ID][1], !pairs[kw.ID][1].At.IsZero()
 			ui.Divider(c)
 			ui.Row(c).FillWidth().Padding(8, 12).Gap(10).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Grow(2.2).MinWidth(0).Gap(1).Children(func() {

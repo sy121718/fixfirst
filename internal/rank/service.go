@@ -53,6 +53,11 @@ func (s *Service) Latest(keywordID string) (Check, bool) { return s.store.Latest
 // Previous 返回上一次检查。
 func (s *Service) Previous(keywordID string) (Check, bool) { return s.store.Previous(keywordID) }
 
+// RecentPairs 一次返回该站每个关键词最近两次检查。
+func (s *Service) RecentPairs(siteKey string) map[string][2]Check {
+	return s.store.RecentPairs(siteKey)
+}
+
 // History 只读指定站点所属关键词的全部检查，最新在前；不会触发 SERP 请求。
 func (s *Service) History(siteKey, keywordID string) ([]Check, error) {
 	if strings.TrimSpace(siteKey) == "" || strings.TrimSpace(keywordID) == "" {

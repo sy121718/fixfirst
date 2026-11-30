@@ -154,6 +154,75 @@ func (s *Store) checkAtSQL(keywordID string, offset int) (Check, bool, error) {
 	return check, true, nil
 }
 
+// recentPairsSQL 一次查询取该站所有关键词最近两次检查，替代对每个关键词
+// 各查 Latest/Previous 的 N+1 模式。rank_checks_keyword 索引覆盖排序。
+func (s *Store) recentPairsSQL(siteKey string) map[string][2]Check {
+	keywordIDs := s.keywordIDsForSiteSQL(siteKey)
+	out := make(map[string][2]Check, len(keywordIDs))
+	if len(keywordIDs) == 0 {
+		return out
+	}
+	query := `SELECT keyword_id,at,position,url,found,cost,rn FROM (
+		SELECT keyword_id,at,position,url,found,cost,
+			ROW_NUMBER() OVER (PARTITION BY keyword_id ORDER BY at DESC) AS rn
+		FROM rank_checks WHERE keyword_id IN (` + placeholders(len(keywordIDs)) + `)) WHERE rn<=2`
+	args := make([]any, len(keywordIDs))
+	for i, id := range keywordIDs {
+		args[i] = id
+	}
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var check Check
+		var at int64
+		var found int
+		var rn int
+		if rows.Scan(&check.KeywordID, &at, &check.Position, &check.URL, &found, &check.Cost, &rn) != nil {
+			continue
+		}
+		check.At = time.Unix(0, at).UTC()
+		check.Found = found != 0
+		pair := out[check.KeywordID]
+		if rn == 1 {
+			pair[0] = check
+		} else {
+			pair[1] = check
+		}
+		out[check.KeywordID] = pair
+	}
+	return out
+}
+
+func (s *Store) keywordIDsForSiteSQL(siteKey string) []string {
+	rows, err := s.db.Query(`SELECT id FROM rank_keywords WHERE site_key=?`, siteKey)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func placeholders(n int) string {
+	out := ""
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			out += ","
+		}
+		out += "?"
+	}
+	return out
+}
+
 func (s *Store) historySQL(keywordID string, n int) []Check {
 	query := `SELECT keyword_id,at,position,url,found,cost FROM rank_checks WHERE keyword_id=? ORDER BY at DESC`
 	if n > 0 {

@@ -19,6 +19,11 @@ type RankSource interface {
 	CheckSite(ctx context.Context, siteKey string) ([]rank.Check, string, error)
 }
 
+// RankPairsSource 可一次读取该站所有关键词最近两次检查，替代逐词 N+1 查询。
+type RankPairsSource interface {
+	RecentPairs(siteKey string) map[string][2]rank.Check
+}
+
 // RankHistorySource 可按完整站点键和关键词 ID 读取全部已存检查；缺少该能力时不以最近两次代替历史。
 type RankHistorySource interface {
 	History(siteKey, keywordID string) ([]rank.Check, error)
@@ -108,6 +113,15 @@ func (l *LiveRankings) Previous(keywordID string) (rank.Check, bool) {
 		return rank.Check{}, false
 	}
 	return service.Previous(keywordID)
+}
+
+// RecentPairs 一次返回该站每个关键词的最近两次检查。
+func (l *LiveRankings) RecentPairs(siteKey string) map[string][2]rank.Check {
+	service, err := l.serviceOrError()
+	if err != nil {
+		return nil
+	}
+	return service.RecentPairs(siteKey)
 }
 
 // History 只返回相应完整站点键下该关键词的所有已存检查，不启动付费检查。

@@ -55,7 +55,19 @@ func TestSQLiteRankStore(t *testing.T) {
 	if history := store.History(kws[0].ID, 10); len(history) != 2 {
 		t.Fatalf("历史记录 = %d", len(history))
 	}
+	// 批量读取一次给出最新与上次，且与单独查询一致。
+	pairs := service.RecentPairs("demo")
+	pair, ok := pairs[kws[0].ID]
+	if !ok {
+		t.Fatal("批量读取缺少关键词")
+	}
+	if pair[0].Position != 3 || pair[1].Position != 3 || pair[0].At.Before(pair[1].At) {
+		t.Fatalf("批量最近两次检查错误：%+v", pair)
+	}
 	if !service.RemoveKeyword(kws[0].ID) {
 		t.Fatal("删除关键词失败")
+	}
+	if len(service.RecentPairs("demo")) != 0 {
+		t.Fatal("删除后批量读取仍返回关键词")
 	}
 }

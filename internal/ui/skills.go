@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"sort"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -47,7 +48,9 @@ func renderSkillsCenter(c *ui.Context, s *Shell) {
 			"无法读取本机安装的 Skill 包。", nil)
 		return
 	}
-	skills, status, err := s.dep.Skills.ListSkills(context.Background())
+	skills, status, err := s.skillsCache.get(time.Now(), func() ([]Skill, LoadStatus, error) {
+		return s.dep.Skills.ListSkills(context.Background())
+	})
 	status = normalizeStatus(status, err, len(skills))
 	switch status {
 	case StatusError:

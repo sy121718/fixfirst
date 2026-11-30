@@ -201,6 +201,38 @@ func (s *Store) Previous(keywordID string) (Check, bool) {
 	return previous, !previous.At.IsZero()
 }
 
+// RecentPairs 一次返回该站每个关键词最近两次检查（最新、上次）。
+// 文件存储按检查时间归并；数据库存储用窗口查询替代逐词 N+1。
+func (s *Store) RecentPairs(siteKey string) map[string][2]Check {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db != nil {
+		return s.recentPairsSQL(siteKey)
+	}
+	ids := make(map[string]bool)
+	for _, kw := range s.keywords {
+		if kw.SiteKey == siteKey {
+			ids[kw.ID] = true
+		}
+	}
+	byID := make(map[string][]Check)
+	for _, check := range s.checks {
+		if ids[check.KeywordID] {
+			byID[check.KeywordID] = append(byID[check.KeywordID], check)
+		}
+	}
+	out := make(map[string][2]Check, len(ids))
+	for id, checks := range byID {
+		sort.SliceStable(checks, func(i, j int) bool { return checks[i].At.After(checks[j].At) })
+		pair := [2]Check{checks[0], Check{}}
+		if len(checks) > 1 {
+			pair[1] = checks[1]
+		}
+		out[id] = pair
+	}
+	return out
+}
+
 // History 返回关键词最近 n 次检查，最新在前。
 func (s *Store) History(keywordID string, n int) []Check {
 	s.mu.Lock()

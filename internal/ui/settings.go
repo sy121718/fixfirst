@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -216,7 +217,9 @@ func renderSettingsCenter(c *ui.Context, s *Shell) {
 		emptyState(c, t, StatusDependencyMissing, "设置来源未接入", "无法读取账号与运行环境状态。", nil)
 		return
 	}
-	settings, status, err := s.dep.Settings.LoadSettings(context.Background())
+	settings, status, err := s.settingsCache.get(time.Now(), func() (Settings, LoadStatus, error) {
+		return s.dep.Settings.LoadSettings(context.Background())
+	})
 	status = normalizeStatus(status, err, 1)
 	switch status {
 	case StatusError:

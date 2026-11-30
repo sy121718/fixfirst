@@ -134,6 +134,10 @@ type Shell struct {
 	siteDetail siteDetailState
 	aiWork     aiWorkspaceState
 
+	// 本机只读数据每帧读盘代价高，按面板缓存并在进入时失效。
+	skillsCache   panelCache[[]Skill]
+	settingsCache panelCache[Settings]
+
 	sites          []Site
 	sitesStatus    LoadStatus
 	siteLoading    bool
@@ -341,6 +345,9 @@ func (s *Shell) Deps() Deps { return s.dep }
 // NavTo 切换当前分区；未知分区回退到站点工作区。
 func (s *Shell) NavTo(panel string) {
 	defer s.expireAction()
+	// 导航即失效本机只读快照，不等下一帧的 renderPanel 观察中间态。
+	s.skillsCache.invalidate()
+	s.settingsCache.invalidate()
 	if panel == PanelTasks || panel == PanelSiteDetail {
 		// 二级页面由真实的对象入口进入，不出现在全局导航中。
 		s.panel = panel
@@ -1089,6 +1096,8 @@ func (s *Shell) renderPanel(c *ui.Context) {
 		case PanelSiteDetail:
 			s.leaveSiteDetail()
 		}
+		s.skillsCache.invalidate()
+		s.settingsCache.invalidate()
 		s.renderedPanel = s.panel
 	}
 	switch s.panel {
