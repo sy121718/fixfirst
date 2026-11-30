@@ -206,6 +206,15 @@ func (s *Store) RunsPage(ctx context.Context, scope Scope, offset, limit int) ([
 	return s.readRuns(ctx, scope, `SELECT `+runFields+` FROM site_history_runs r WHERE r.workspace_id=? AND r.site_key=? ORDER BY r.started_at DESC,r.id DESC LIMIT ? OFFSET ?`, limit, offset)
 }
 
+// RunsSince 只读取指定时刻之后的本站运行，按时间倒序。
+// 档案首屏按日期窗口调用它，避免取尽全部历史；时间列已有索引覆盖。
+func (s *Store) RunsSince(ctx context.Context, scope Scope, since time.Time, limit int) ([]Run, error) {
+	if limit <= 0 {
+		return nil, errors.New("运行记录条数必须大于零")
+	}
+	return s.readRuns(ctx, scope, `SELECT `+runFields+` FROM site_history_runs r WHERE r.workspace_id=? AND r.site_key=? AND r.started_at>=? ORDER BY r.started_at DESC,r.id DESC LIMIT ?`, since.UnixNano(), limit)
+}
+
 // PageHistory 以原请求 URL 下钻；最终地址与 canonical 不作为页面主键。
 func (s *Store) PageHistory(ctx context.Context, scope Scope, url string) ([]Run, error) {
 	url, ok := scope.PageURL(url)

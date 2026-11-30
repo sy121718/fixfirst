@@ -95,6 +95,15 @@ func (l *LiveAutomation) List() []automation.Task {
 	return service.List()
 }
 
+// ListForSite 只返回目标站点的任务，档案首屏用它避免全表反序列化。
+func (l *LiveAutomation) ListForSite(siteKey string) []automation.Task {
+	service, err := l.serviceOrError()
+	if err != nil {
+		return nil
+	}
+	return service.ListForSite(siteKey)
+}
+
 // Get 按 ID 读取任务。
 func (l *LiveAutomation) Get(id string) (automation.Task, bool) {
 	service, err := l.serviceOrError()

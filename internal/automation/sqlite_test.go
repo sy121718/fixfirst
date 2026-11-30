@@ -55,6 +55,34 @@ func TestSQLiteStoreAndMigration(t *testing.T) {
 	if len(store.List()) != 2 {
 		t.Fatalf("任务数量错误: %d", len(store.List()))
 	}
+	// 档案首屏按站点读取：只返回目标站点的任务，空键不退化成全表。
+	siteA, err := store.Create(Task{Title: "A 站任务", SiteKey: "https://a.example/", Status: StatusQueued})
+	if err != nil {
+		t.Fatal(err)
+	}
+	siteB, err := store.Create(Task{Title: "B 站任务", SiteKey: "https://b.example/", Status: StatusQueued})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		key  string
+		want []string
+	}{
+		{siteA.SiteKey, []string{siteA.ID}},
+		{siteB.SiteKey, []string{siteB.ID}},
+		{"", nil},
+		{"https://missing.example/", nil},
+	} {
+		got := store.ListForSite(tc.key)
+		if len(got) != len(tc.want) {
+			t.Fatalf("站点 %q 任务数 = %d，期望 %d", tc.key, len(got), len(tc.want))
+		}
+		for i, id := range tc.want {
+			if got[i].ID != id {
+				t.Fatalf("站点 %q 第 %d 项 = %s，期望 %s", tc.key, i, got[i].ID, id)
+			}
+		}
+	}
 	plan, err := store.AddSchedule(Schedule{WorkflowID: "index-health", Frequency: "daily", Hour: 0, Minute: 0}, time.Now())
 	if err != nil {
 		t.Fatal(err)

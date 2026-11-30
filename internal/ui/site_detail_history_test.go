@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +13,17 @@ import (
 	"mygo-seo/internal/dashboard"
 	"mygo-seo/internal/sitefile"
 )
+
+// countingAutomation 记录档案首屏真正按站点读取的次数。
+type countingAutomation struct {
+	AutomationSource
+	reads atomic.Int32
+}
+
+func (c *countingAutomation) ListForSite(siteKey string) []automation.Task {
+	c.reads.Add(1)
+	return nil
+}
 
 func TestSiteDetailHistoricalPageUnionAndAuditDrill(t *testing.T) {
 	ctx := context.Background()
@@ -141,6 +153,30 @@ func TestSiteDetailPermissionAndOverviewCache(t *testing.T) {
 	s.openSiteDetail(other)
 	if s.siteDetail.root().list.query != "" {
 		t.Fatal("新工作区保留了旧筛选")
+	}
+}
+
+// 站点列表刷新但身份不变时档案缓存保留；显式重读才再次按站点读取。
+func TestSiteDetailLocalCacheSurvivesSiteRefresh(t *testing.T) {
+	auto := &countingAutomation{}
+	s, _, b := detailTestShell(t, detailTestDB(t), Deps{Automation: auto})
+	s.openSiteDetail(b)
+	tt := detailTestUI(s)
+	if !tt.HasText("本站档案记录") || auto.reads.Load() != 1 {
+		t.Fatalf("首次进入未按站点读取一次：%d", auto.reads.Load())
+	}
+	// 同一身份的站点列表刷新不应清空已读档案。
+	if err := s.applySites(t.Context(), []Site{b}, StatusReady, nil); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if auto.reads.Load() != 1 || s.siteDetail.local == nil {
+		t.Fatalf("身份未变却重读了档案：%d", auto.reads.Load())
+	}
+	// 用户显式重读则重新读取。
+	auditClick(t, tt, "重读本地记录")
+	if auto.reads.Load() != 2 {
+		t.Fatalf("显式重读未生效：%d", auto.reads.Load())
 	}
 }
 

@@ -17,6 +17,15 @@ func (f *fakeLocalAutomation) Presets() []automation.Workflow { return nil }
 func (f *fakeLocalAutomation) List() []automation.Task {
 	return append([]automation.Task(nil), f.tasks...)
 }
+func (f *fakeLocalAutomation) ListForSite(siteKey string) []automation.Task {
+	var out []automation.Task
+	for _, task := range f.tasks {
+		if task.SiteKey == siteKey {
+			out = append(out, task)
+		}
+	}
+	return out
+}
 func (f *fakeLocalAutomation) Get(id string) (automation.Task, bool) {
 	for _, task := range f.tasks {
 		if task.ID == id {

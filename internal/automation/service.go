@@ -109,6 +109,9 @@ func (s *Service) Presets() []Workflow { return Workflows() }
 // List 返回全部任务。
 func (s *Service) List() []Task { return s.store.List() }
 
+// ListForSite 只返回目标站点的任务；档案首屏用它避免全表反序列化。
+func (s *Service) ListForSite(siteKey string) []Task { return s.store.ListForSite(siteKey) }
+
 // Get 读取任务。
 func (s *Service) Get(id string) (Task, bool) { return s.store.Get(id) }
 

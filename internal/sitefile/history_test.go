@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -157,6 +158,18 @@ func TestHistoryScopedRunsPagesAndReopen(t *testing.T) {
 	}
 	if history[0].Discovered != nil || history[1].ID == history[2].ID {
 		t.Fatal("未采集填零或重试复用了运行编号")
+	}
+	// 时间窗口读取只返回下界之后的运行，且按时间倒序。
+	past, err := s.RunsSince(ctx, a, time.Now().AddDate(0, 0, -1), 10)
+	if err != nil || len(past) == 0 {
+		t.Fatalf("一天窗口应包含刚才的运行：%+v, %v", past, err)
+	}
+	future, err := s.RunsSince(ctx, a, time.Now().Add(time.Hour), 10)
+	if err != nil || len(future) != 0 {
+		t.Fatalf("未来窗口不应有运行：%+v, %v", future, err)
+	}
+	if past[0].StartedAt.Before(past[len(past)-1].StartedAt) {
+		t.Fatal("窗口内运行未按时间倒序")
 	}
 	window, err := s.RunsPage(ctx, a, 1, 1)
 	if err != nil || len(window) != 1 || window[0].ID != failed.ID {

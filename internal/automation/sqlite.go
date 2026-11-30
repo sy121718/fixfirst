@@ -117,7 +117,31 @@ func (s *Store) taskPayload(id string) ([]byte, error) {
 }
 
 func (s *Store) listSQL() []Task {
-	rows, err := s.db.Query(`SELECT payload FROM automation_tasks ORDER BY created_at DESC`)
+	return s.listFilteredSQL("", 0)
+}
+
+// listForSiteSQL 只反序列化目标站点的任务，避免档案首屏为其他站点付出解析成本。
+// siteKey 为空时返回空：档案只按完整属性键读取，不用空值退化成全表。
+func (s *Store) listForSiteSQL(siteKey string) []Task {
+	if siteKey == "" {
+		return nil
+	}
+	return s.listFilteredSQL(siteKey, 0)
+}
+
+// listFilteredSQL 在数据库侧按站点过滤；workspaceID 大于零时同时限定工作区。
+func (s *Store) listFilteredSQL(siteKey string, workspaceID int64) []Task {
+	query := `SELECT payload FROM automation_tasks ORDER BY created_at DESC`
+	var args []any
+	switch {
+	case siteKey != "" && workspaceID > 0:
+		query = `SELECT payload FROM automation_tasks WHERE json_extract(payload,'$.siteKey')=? AND json_extract(payload,'$.workspaceId')=? ORDER BY created_at DESC`
+		args = []any{siteKey, workspaceID}
+	case siteKey != "":
+		query = `SELECT payload FROM automation_tasks WHERE json_extract(payload,'$.siteKey')=? ORDER BY created_at DESC`
+		args = []any{siteKey}
+	}
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil
 	}

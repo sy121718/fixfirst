@@ -44,6 +44,15 @@ type detailAutomationFixture struct {
 }
 
 func (f detailAutomationFixture) List() []automation.Task { return f.tasks }
+func (f detailAutomationFixture) ListForSite(siteKey string) []automation.Task {
+	var out []automation.Task
+	for _, task := range f.tasks {
+		if task.SiteKey == siteKey {
+			out = append(out, task)
+		}
+	}
+	return out
+}
 
 type detailCacheFixture struct {
 	DataCache

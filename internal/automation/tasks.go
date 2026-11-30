@@ -218,6 +218,28 @@ func (s *Store) List() []Task {
 	return out
 }
 
+// ListForSite 只返回目标站点的任务副本。完整属性键在数据库侧过滤，
+// 避免为其他站点反序列化整表；文件存储按站点键在内存过滤。
+func (s *Store) ListForSite(siteKey string) []Task {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if siteKey == "" {
+		return nil
+	}
+	if s.db != nil {
+		return s.listForSiteSQL(siteKey)
+	}
+	s.reloadLocked()
+	out := make([]Task, 0, len(s.tasks))
+	for _, task := range s.tasks {
+		if task.SiteKey == siteKey {
+			out = append(out, task)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out
+}
+
 // Get 按 ID 读取任务副本。
 func (s *Store) Get(id string) (Task, bool) {
 	s.mu.Lock()

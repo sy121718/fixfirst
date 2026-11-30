@@ -177,6 +177,16 @@ func (automationFake) List() []automation.Task {
 	}
 }
 
+func (a automationFake) ListForSite(siteKey string) []automation.Task {
+	var out []automation.Task
+	for _, task := range a.List() {
+		if task.SiteKey == siteKey {
+			out = append(out, task)
+		}
+	}
+	return out
+}
+
 func (automationFake) Get(id string) (automation.Task, bool) {
 	for _, task := range (automationFake{}).List() {
 		if task.ID == id {

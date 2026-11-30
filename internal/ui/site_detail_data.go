@@ -13,6 +13,9 @@ import (
 	"mygo-seo/internal/sitefile"
 )
 
+// detailRunLimit 是档案首屏读取的运行记录上限；窗口内更早的记录由逐页下钻获取。
+const detailRunLimit = 500
+
 // detailLocal 只缓存本次档案的只读数据，不引用 Shell 的当前站点、首页或全局选中任务。
 type detailLocal struct {
 	scope                                   sitefile.Scope
@@ -38,7 +41,8 @@ func (s *Shell) readDetailLocal(site Site, days int) *detailLocal {
 		d.runErr, d.pageErr = "本站历史库未接入。", "本站历史库未接入。"
 	default:
 		d.store = store
-		d.runs, err = store.Runs(ctx, d.scope)
+		// 档案只展示所选日期窗口内的记录；更早的历史按需下钻，不进入首屏。
+		d.runs, err = store.RunsSince(ctx, d.scope, time.Now().AddDate(0, 0, -days), detailRunLimit)
 		if err != nil {
 			d.runErr = "读取本站运行失败：" + err.Error()
 		}
@@ -69,7 +73,7 @@ func (s *Shell) readDetailLocal(site Site, days int) *detailLocal {
 	}
 	if s.dep.Automation != nil {
 		d.tasks = make(map[string]automation.Task)
-		for _, task := range s.dep.Automation.List() {
+		for _, task := range s.dep.Automation.ListForSite(site.Key) {
 			if task.SiteKey == site.Key && task.ID != "" {
 				d.tasks[task.ID] = task
 			}

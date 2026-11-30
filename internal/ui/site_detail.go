@@ -94,9 +94,14 @@ func (s *Shell) syncSiteDetail() {
 		s.clearSiteDetail()
 		return
 	}
+	// 授权集合可能新增同键的另一个工作区，完整身份变了才重读本地档案。
+	// 站点列表定期刷新但身份不变时保留已读数据，避免档案首屏重复同步读盘。
+	if aiScope(d.site) != aiScope(site) {
+		d.site = site
+		s.reloadDetailLocal()
+		return
+	}
 	d.site = site
-	// 授权集合可能新增同键的另一个工作区，旧的未分区缓存须重新判断能否展示。
-	s.reloadDetailLocal()
 }
 
 func (s *Shell) reloadDetailLocal() {

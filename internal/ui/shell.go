@@ -86,6 +86,7 @@ type MemorySource interface {
 type AutomationSource interface {
 	Presets() []automation.Workflow
 	List() []automation.Task
+	ListForSite(siteKey string) []automation.Task
 	Get(id string) (automation.Task, bool)
 	Start(ctx context.Context, site Site, workflowID string) (automation.Task, error)
 	SetOnChange(fn func())
