@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "MyGo SEO Browser Bridge",
+  "version": "0.1.0",
+  "description": "把用户主动共享的标签页只读地桥接给本机 MyGo SEO 工作台；不读 Cookie、不注入脚本。",
+  "minimum_chrome_version": 125,
+  "background": { "service_worker": "background.js" },
+  "permissions": [
+    "nativeMessaging",
+    "debugger",
+    "activeTab",
+    "tabs",
+    "tabGroups",
+    "alarms"
+  ],
+  "action": { "default_title": "MyGo SEO: 分享/取消分享当前标签" }
+}

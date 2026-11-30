@@ -95,6 +95,8 @@ const (
 	SurfaceSubmit   Surface = "submit"
 	SurfaceSkill    Surface = "skill"
 	SurfaceRemoved  Surface = "removed"
+	// SurfaceBrowser 仅用于本机浏览器桥的只读操作；不进入 MCP 的 tools/list。
+	SurfaceBrowser Surface = "browser"
 )
 
 // OperationSpec 冻结一个对外操作的输入、作用域、权限与来源。

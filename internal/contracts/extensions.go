@@ -233,3 +233,11 @@ func NewRegistryWithExtensions() *ManifestRegistry {
 	}
 	return r
 }
+
+// AddBrowserSpecs 在现有目录上追加浏览器桥操作；ID 冲突直接 panic。
+// 冻结清单与 NewRegistry() 不受影响，仅桌面装配的目录实例调用。
+func (r *ManifestRegistry) AddBrowserSpecs(specs []OperationSpec) {
+	for _, spec := range specs {
+		r.add(spec)
+	}
+}

@@ -3,13 +3,16 @@
 package main
 
 import (
+	"context"
 	"log"
 
 	"github.com/egoist/mygo"
 
 	"mygo-seo/internal/app"
 	"mygo-seo/internal/automation"
+	"mygo-seo/internal/browser"
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/crawl"
 	"mygo-seo/internal/indexing"
 	"mygo-seo/internal/localcfg"
 	"mygo-seo/internal/localdb"
@@ -52,6 +55,27 @@ func main() {
 	mcp.RegisterAllReportOperations(dispatcher, reportService)
 	// 六个提交动作与 CLI/MCP 共用同一份 operation 注册；桌面无数据库时显式降级。
 	indexing.RegisterSubmitActions(dispatcher, indexing.NewSubmitter(nil))
+
+	// 浏览器桥：默认关闭；未安装 host 时各工具返回 dependency_missing，不 panic。
+	bridgeCfg := browser.LoadConfig(nil)
+	if localStore, err := localcfg.Open(); err == nil {
+		bridgeCfg = browser.LoadConfig(localStore)
+		manager := browser.NewManager(browser.DialDesktop)
+		manager.SetEnabled(bridgeCfg.Enabled)
+		tools := &browser.Tools{Manager: manager, Policy: browser.NewPolicy(nil)}
+		browser.RegisterSpecs(registry)
+		browser.RegisterBrowserOperations(dispatcher, tools)
+		if bridgeCfg.Enabled {
+			crawl.SetBrowserRenderer(&browser.Renderer{Manager: manager, Policy: tools.Policy})
+			go func() {
+				if err := manager.Serve(context.Background(), browser.DesktopToken()); err != nil {
+					log.Printf("浏览器桥监听失败: %v", err)
+				}
+			}()
+		}
+	} else {
+		log.Printf("浏览器桥配置不可用，保持关闭: %v", err)
+	}
 
 	// 任务控制与内容面板共用本机任务存储：SQLite 读操作每次直接查库，多个 Store 实例不产生陈旧缓存。
 	taskStore := openDesktopTaskStore()
