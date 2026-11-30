@@ -53,7 +53,8 @@ G. CLI 触及的托管语义：账号/机器关联、状态同步、周审计、
 - Lighthouse、Astro 建站及部分部署工具可能需要 Node/浏览器/外部 CLI；按能力诊断和安装，不将“Go 核心”宣传成所有功能零外部运行时。
 - MyGo WebView 是桌面 UI，不等于抓取浏览器、Playwright、Chromium、Lighthouse 或云 Browser Run。
 - 原版营销网站、公开免费工具站、上游订阅售价及 Stripe 收款体系不自动变成本项目桌面产品需求；与 CLI 直接相关的服务能力必须覆盖。公开工具站若要单独发行，另立规格，不计入 CLI 等价率。
-- 暂不做 Android/iOS、浏览器扩展复制、公开 SaaS 商业运营或自动更改现有 SEO 站点。
+- 暂不做 Android/iOS、公开 SaaS 商业运营或自动更改现有 SEO 站点。
+- 浏览器桥（2026-11-30 修订）：原"暂不做浏览器扩展复制"已解除。新增自研 MV3 扩展 + nativeMessaging + CDP 只读桥，作为用户主动共享标签的结构化证据采集通道；遵守 [浏览器桥架构设计](design/browser-bridge-architecture.md) 的安全边界，P0 只读，写操作需另行批准并补本地审批存储。
 
 ## 4. 架构与边界
 
