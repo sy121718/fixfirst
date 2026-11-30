@@ -1013,7 +1013,7 @@ func (s *Shell) renderMainColumn(c *ui.Context, t *ui.Theme, compact bool) {
 func (s *Shell) renderCompactNav(c *ui.Context, t *ui.Theme) {
 	ui.Row(c).FillWidth().Padding(12, 14, 4).AlignItems(ui.Center).Gap(8).Children(func() {
 		brandIcon(c, 24)
-		ui.Text(c, "MyGo SEO").FontSize(14).FontWeight(600)
+		ui.Text(c, "FixFirst").FontSize(14).FontWeight(600)
 		ui.Spacer(c)
 		if s.currentSite != nil && s.panel != PanelSiteDetail && s.panel != PanelAI {
 			if ui.Button(c, s.currentSite.Label).Label("选择站点").Padding(4, 8).Radius(6).Clicked() {
@@ -1048,7 +1048,7 @@ func (s *Shell) renderSidebar(c *ui.Context, t *ui.Theme) {
 		ui.Row(c).Padding(18, 16, 10).Gap(10).AlignItems(ui.Center).Children(func() {
 			brandIcon(c, 30)
 			ui.Column(c).Gap(1).Children(func() {
-				ui.Text(c, "MyGo SEO").FontSize(13).FontWeight(600)
+				ui.Text(c, "FixFirst").FontSize(13).FontWeight(600)
 				ui.Text(c, "SEO 工作台").FontSize(11).TextColor(t.TextMuted)
 			})
 		})

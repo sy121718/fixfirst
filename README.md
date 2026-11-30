@@ -1,4 +1,4 @@
-# MyGo SEO 工作台
+# FixFirst · SEO 工作台
 
 当前状态：**T01–T11 已实现并通过契约/集成/UI 测试；T12 严格全量门禁通过（0 planned）；15 个 SEO Skills 已完成原生工作流，4 个浏览器/DNS/图片类按范围排除，5 项按范围延后（login 托管账号 + 4 个外部 Skills）；MCP stdio 服务器与生产 DataDeps 适配器已接通。真实 GSC/GA4 登录与读取已在 2026-11-19 验证（见 live-evidence.json）；付费接口、写入和 GUI 实机仍标 `live_pending`。
 

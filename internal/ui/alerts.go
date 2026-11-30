@@ -354,7 +354,7 @@ func (s *Shell) sendAlertDigest(c *ui.Context, items []alertItem) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	err := s.dep.Notifications.SendMessage(ctx, notify.Message{
-		Title: "MyGo SEO 警报摘要",
+		Title: "FixFirst 警报摘要",
 		Body:  strings.Join(lines, "\n"),
 		At:    time.Now(),
 	})

@@ -1,4 +1,4 @@
-// MyGo SEO Browser Bridge 的 MV3 service worker。
+// FixFirst Browser Bridge 的 MV3 service worker。
 //
 // 这是只读薄桥：扩展自己不读 DOM、不截图、不执行 JS、不注入网页。它只做三件事——
 // 维持到本机 native messaging host 的管道、守住"哪些标签是用户主动共享的"这条线、
@@ -9,7 +9,7 @@
 // 请求 {id, method, params} → {id, result} / {id, error}；事件 {type:'event', event, ...}。
 
 const HOST = 'com.mygo_seo.browser'; // host manifest 中 allowed_origins 固定本扩展 ID
-const GROUP = 'MyGo SEO'; // 用户把标签拖入此组即表示授权
+const GROUP = 'FixFirst'; // 用户把标签拖入此组即表示授权
 const CDP_PROTOCOL = '1.3'; // chrome.debugger.attach 的 CDP 版本
 const BRIDGE = 1; // 应用层协议版本；语义变更时才递增
 // 基线之外新增的能力；不声明 call/watch，它们不在 P0 方法集中。
@@ -274,7 +274,7 @@ async function isShared(tab) {
 
 async function sharedTab(tabId) {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
-  if (!(await isShared(tab))) throw new Error(`Tab ${tabId} is not shared with MyGo SEO.`);
+  if (!(await isShared(tab))) throw new Error(`Tab ${tabId} is not shared with FixFirst.`);
   return tab;
 }
 
@@ -297,7 +297,7 @@ function showState() {
   chrome.action.setBadgeBackgroundColor({ color: '#c0392b' });
   chrome.action.setBadgeText({ text: connected ? '' : '!' });
   chrome.action.setTitle({
-    title: connected ? 'MyGo SEO Browser Bridge: 已连接' : 'MyGo SEO Browser Bridge: 应用未运行',
+    title: connected ? 'FixFirst Browser Bridge: 已连接' : 'FixFirst Browser Bridge: 应用未运行',
   });
 }
 
@@ -305,7 +305,7 @@ function showState() {
 chrome.action.onClicked.addListener(async (tab) => {
   connect();
   if (!shareable(tab)) {
-    chrome.action.setTitle({ title: 'MyGo SEO: 浏览器内部页与本地文件不可共享' });
+    chrome.action.setTitle({ title: 'FixFirst: 浏览器内部页与本地文件不可共享' });
     return;
   }
   if (await isShared(tab)) {

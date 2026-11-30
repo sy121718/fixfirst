@@ -145,7 +145,7 @@ func runCatalog(args []string, stdout, stderr io.Writer, registry *contracts.Man
 
 func printHelp(stdout io.Writer, registry *contracts.ManifestRegistry) {
 	baseline := contracts.FrozenBaseline()
-	fmt.Fprintf(stdout, "MyGo SEO 兼容 CLI（T01 契约壳）\n\n")
+	fmt.Fprintf(stdout, "FixFirst 兼容 CLI（T01 契约壳）\n\n")
 	fmt.Fprintf(stdout, "用法:\n")
 	fmt.Fprintf(stdout, "  seoapp help\n")
 	fmt.Fprintf(stdout, "  seoapp version [--json]\n")

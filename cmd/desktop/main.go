@@ -99,7 +99,7 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{
-			Title:     "MyGo SEO 工作台",
+			Title:     "FixFirst · SEO 工作台",
 			Width:     1180,
 			Height:    760,
 			MinWidth:  900,

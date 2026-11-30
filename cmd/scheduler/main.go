@@ -109,9 +109,9 @@ func sendNotification(storeCfg *localcfg.Store, task automation.Task) {
 	if err != nil || !cfg.Enabled {
 		return
 	}
-	title := "MyGo SEO · 任务完成"
+	title := "FixFirst · 任务完成"
 	if task.Status == automation.StatusFailed {
-		title = "MyGo SEO · 任务失败"
+		title = "FixFirst · 任务失败"
 	}
 	body := "站点：" + task.SiteLabel + "\n工作流：" + task.WorkflowTitle + "\n状态：" + string(task.Status)
 	if task.Result != nil {

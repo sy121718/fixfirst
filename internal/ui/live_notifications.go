@@ -73,7 +73,7 @@ func (l *LiveNotifications) SendTest(ctx context.Context, cfg notify.Config) err
 		return fmt.Errorf("至少启用一个通知渠道")
 	}
 	err := notify.NewClient(cfg).Send(ctx, notify.Message{
-		Title: "MyGo SEO 测试通知",
+		Title: "FixFirst 测试通知",
 		Body:  "如果你看到这条消息，Webhook/Telegram/邮件通道已可用。",
 		At:    time.Now(),
 	})
@@ -101,9 +101,9 @@ func (l *LiveNotifications) NotifyTask(task automation.Task) {
 	if err != nil || !cfg.Enabled || !hasChannel(cfg) {
 		return
 	}
-	title := "MyGo SEO · 任务完成"
+	title := "FixFirst · 任务完成"
 	if task.Status == automation.StatusFailed {
-		title = "MyGo SEO · 任务失败"
+		title = "FixFirst · 任务失败"
 	}
 	status := string(task.Status)
 	if task.Result != nil {
