@@ -20,7 +20,7 @@ func writeRegistry(paths []string) error {
 		return nil
 	}
 	for _, key := range registryKeys {
-		k, err := registry.CreateKey(registry.CURRENT_USER, key, registry.ALL_ACCESS)
+		k, _, err := registry.CreateKey(registry.CURRENT_USER, key, registry.ALL_ACCESS)
 		if err != nil {
 			return fmt.Errorf("写入浏览器 host 注册表失败: %w", err)
 		}
