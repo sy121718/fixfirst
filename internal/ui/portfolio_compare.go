@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/egoist/mygo/ui"
@@ -17,17 +18,17 @@ type PortfolioSource interface {
 }
 
 type portfolioSiteView struct {
-	Site            string  `json:"site"`
-	Clicks          float64 `json:"clicks"`
-	PreviousClicks  float64 `json:"previousClicks"`
-	Change          float64 `json:"change"`
-	ChangePct       float64 `json:"changePct"`
-	Impressions     float64 `json:"impressions"`
-	ImprChangePct   float64 `json:"impressionsChangePct"`
-	CTR             float64 `json:"ctr"`
-	PreviousCTR     float64 `json:"previousCtr"`
-	Position        float64 `json:"position"`
-	PrevPosition    float64 `json:"previousPosition"`
+	Site           string  `json:"site"`
+	Clicks         float64 `json:"clicks"`
+	PreviousClicks float64 `json:"previousClicks"`
+	Change         float64 `json:"change"`
+	ChangePct      float64 `json:"changePct"`
+	Impressions    float64 `json:"impressions"`
+	ImprChangePct  float64 `json:"impressionsChangePct"`
+	CTR            float64 `json:"ctr"`
+	PreviousCTR    float64 `json:"previousCtr"`
+	Position       float64 `json:"position"`
+	PrevPosition   float64 `json:"previousPosition"`
 }
 
 type portfolioCompareView struct {
@@ -52,8 +53,22 @@ func (s *Shell) renderPortfolioCompare(c *ui.Context, t *ui.Theme, sites []Site)
 		return
 	}
 	params, _ := json.Marshal(map[string]any{"sites": keys, "days": s.overviewDays})
-	result, err := s.dep.Portfolio.PortfolioCompare(context.Background(), contracts.Scope{}, params)
-	if err != nil || result.Status == contracts.StatusDependencyMissing {
+	// 提供方按 site 作用域校验授权，空 scope 会被判为 scope_required；
+	// 属性清单由 params 指定，这里用当前站点的完整 site 作用域作为读取边界。
+	scope := contracts.Scope{}
+	for _, site := range sites {
+		if site.ID > 0 && site.WorkspaceID > 0 {
+			scope = site.Scope()
+			break
+		}
+	}
+	result, err := s.dep.Portfolio.PortfolioCompare(context.Background(), scope, params)
+	var cause *contracts.Error
+	switch {
+	case errors.As(err, &cause) && (cause.Code == contracts.CodeScopeRequired || cause.Code == contracts.CodeScopeMismatch):
+		renderStatus(c, t, StatusError, "跨站对比范围无效："+shortError(errText(err), 80))
+		return
+	case err != nil || result.Status == contracts.StatusDependencyMissing:
 		renderStatus(c, t, StatusDependencyMissing, "跨站对比暂不可用："+shortError(errText(err), 80))
 		return
 	}
@@ -84,4 +99,3 @@ func (s *Shell) renderPortfolioCompare(c *ui.Context, t *ui.Theme, sites []Site)
 		}
 	})
 }
-

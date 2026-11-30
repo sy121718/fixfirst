@@ -146,11 +146,26 @@ func nbPop(c *ui.Context, t *ui.Theme, fn func()) ui.Element {
 		Background(tokens.Paper).Border(2, ink).Shadow(brutalShadowButton, brutalShadowButton, 0, 0, ink).Children(fn)
 }
 
-// nbSegments 绘制分段控件外框：透明底 + 1.5px 墨黑内框；选中态由主题 Accent 驱动黄底。
+// nbSegments 绘制分段控件：1.5px 墨黑内框，选中段用荧光黄底和墨黑字。
+// 不用原生 Segmented：其浅色选中态取画布底色，在白底下几乎看不出。
 func nbSegments(c *ui.Context, t *ui.Theme, selected *int, labels ...string) ui.Element {
-	tokens := brutalTokensOf(t)
-	return ui.Segmented(c, selected, labels...).Background(ui.Transparent).
-		InsetShadow(0, 0, 0, 1.5, tokens.Stroke(false))
+	ink := brutalTokensOf(t).Stroke(true)
+	yellow := brutalTokensOf(t).Yellow
+	parts := ui.SegmentedBase(c, selected, len(labels))
+	track := parts.Track.AlignItems(ui.Stretch).Padding(2).Gap(2).Radius(8).
+		Background(ui.Transparent).InsetShadow(0, 0, 0, 1.5, ink)
+	track.Children(func() {
+		for i, label := range labels {
+			seg := parts.Segment(i).Center().Padding(4, 10).Radius(6)
+			if i == *selected {
+				seg.Background(yellow).TextColor(brutalInkColor).FontWeight(700)
+			} else {
+				seg.TextColor(brutalTokensOf(t).Ink3)
+			}
+			seg.Children(func() { ui.Text(c, label).SingleLine() })
+		}
+	})
+	return track.Label("分段控件")
 }
 
 // nbControl 绘制输入框/下拉框的 1.5px 墨黑边框与白色底。
