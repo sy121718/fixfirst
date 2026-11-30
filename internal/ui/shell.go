@@ -1012,10 +1012,7 @@ func (s *Shell) renderMainColumn(c *ui.Context, t *ui.Theme, compact bool) {
 // renderCompactNav 绘制网页/窄屏使用的顶部导航。
 func (s *Shell) renderCompactNav(c *ui.Context, t *ui.Theme) {
 	ui.Row(c).FillWidth().Padding(12, 14, 4).AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.Row(c).Size(24, 24).Radius(7).Gradient(ui.Hex("#0A84FF"), ui.Hex("#0057D9"), 145).
-			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Text(c, "S").FontSize(13).FontWeight(700).TextColor(ui.Hex("#FFFFFF"))
-		})
+		brandIcon(c, 24)
 		ui.Text(c, "MyGo SEO").FontSize(14).FontWeight(600)
 		ui.Spacer(c)
 		if s.currentSite != nil && s.panel != PanelSiteDetail && s.panel != PanelAI {
@@ -1049,10 +1046,7 @@ func (s *Shell) renderSidebar(c *ui.Context, t *ui.Theme) {
 		Gradient(sidebarColor(t), sidebarDeepColor(t), 180).
 		BorderWidth(0, 1, 0, 0).BorderColor(hairlineColor(t)).Children(func() {
 		ui.Row(c).Padding(18, 16, 10).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Size(30, 30).Radius(9).Gradient(ui.Hex("#0A84FF"), ui.Hex("#0057D9"), 145).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, "S").FontSize(16).FontWeight(700).TextColor(ui.Hex("#FFFFFF"))
-			})
+			brandIcon(c, 30)
 			ui.Column(c).Gap(1).Children(func() {
 				ui.Text(c, "MyGo SEO").FontSize(13).FontWeight(600)
 				ui.Text(c, "SEO 工作台").FontSize(11).TextColor(t.TextMuted)
