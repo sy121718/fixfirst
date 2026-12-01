@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/dashboard"
 	"mygo-seo/internal/datacache"
 	"mygo-seo/internal/localdb"
@@ -105,6 +106,36 @@ func (l *LocalDataCache) SaveOverview(siteKey string, days int, overview dashboa
 		return fmt.Errorf("概览与当前授权、属性或周期不匹配，未写入缓存")
 	}
 	return store.PutJSON(context.Background(), overviewCacheKey(grant, siteKey, days), overview, time.Now())
+}
+
+// LoadContent 读取按授权、工作区与站点隔离的内容快照。
+func (l *LocalDataCache) LoadContent(scope contracts.Scope) ([]ContentItem, time.Time, bool) {
+	store, err := l.storeOrError()
+	if err != nil {
+		return nil, time.Time{}, false
+	}
+	grant := currentOverviewGrant()
+	if grant == "" {
+		return nil, time.Time{}, false
+	}
+	var items []ContentItem
+	at, ok, err := store.GetInto(context.Background(), contentCacheKey(scope), &items)
+	if err != nil || !ok || grant != currentOverviewGrant() {
+		return nil, at, false
+	}
+	return items, at, true
+}
+
+// SaveContent 写入内容快照；授权缺失时拒绝写入不能证明归属的缓存。
+func (l *LocalDataCache) SaveContent(scope contracts.Scope, items []ContentItem) {
+	if currentOverviewGrant() == "" {
+		return
+	}
+	store, err := l.storeOrError()
+	if err != nil {
+		return
+	}
+	_ = store.PutJSON(context.Background(), contentCacheKey(scope), items, time.Now())
 }
 
 // overviewCacheKey 不复用不能证明所属账号的旧缓存。

@@ -2,11 +2,114 @@ package ui
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"mygo-seo/internal/contracts"
 )
 
-// ContentItem 是内容/GEO 工作项，writer 与 auditor 流程独立。
+// contentState 是内容面板的只读快照；只由界面线程访问。
+type contentState struct {
+	items   []ContentItem
+	loaded  bool
+	loading bool
+	cacheAt time.Time
+	errText string
+	scope   contracts.Scope
+	refresh chan contentResult
+}
+
+type contentResult struct {
+	items   []ContentItem
+	fetched time.Time
+	err     error
+}
+
+// contentCacheTTL 是内容快照的后台刷新周期。
+const contentCacheTTL = 2 * time.Minute
+
+// contentCacheKey 按授权、工作区与站点隔离缓存，不复用其他账号或属性的内容项。
+func contentCacheKey(scope contracts.Scope) string {
+	return fmt.Sprintf("content-v1|%s|%d|%d", currentOverviewGrant(), scope.WorkspaceID, scope.SiteID)
+}
+
+// ContentCache 是内容快照的可选本地缓存；未实现时内容面板只在内存里保留上次结果。
+type ContentCache interface {
+	LoadContent(scope contracts.Scope) ([]ContentItem, time.Time, bool)
+	SaveContent(scope contracts.Scope, items []ContentItem)
+}
+
+// loadContentCache 读取上次成功的内容快照；缓存不可用时按未命中处理。
+func (s *Shell) loadContentCache(scope contracts.Scope) ([]ContentItem, time.Time, bool) {
+	cache, ok := s.dep.Cache.(ContentCache)
+	if !ok || cache == nil {
+		return nil, time.Time{}, false
+	}
+	return cache.LoadContent(scope)
+}
+
+// saveContentCache 把一次成功读取写入本地缓存；失败不影响界面。
+func (s *Shell) saveContentCache(scope contracts.Scope, items []ContentItem) {
+	cache, ok := s.dep.Cache.(ContentCache)
+	if !ok || cache == nil {
+		return
+	}
+	cache.SaveContent(scope, items)
+}
+
+// contentSnapshot 返回当前快照；首次进入、切站或过期时触发后台刷新。
+func (s *Shell) contentSnapshot(c *ui.Context, scope contracts.Scope) *contentState {
+	st := &s.content
+	if st.scope != scope {
+		*st = contentState{scope: scope}
+	}
+	select {
+	case result := <-st.refresh:
+		st.loading = false
+		if result.err != nil {
+			// 刷新失败保留上次快照，只记错误；没有旧快照时才回到未加载。
+			st.errText = result.err.Error()
+			break
+		}
+		st.loaded = true
+		st.items = result.items
+		st.cacheAt = result.fetched
+		st.errText = ""
+	default:
+	}
+	if !st.loaded {
+		if cached, at, ok := s.loadContentCache(scope); ok {
+			st.items, st.cacheAt, st.loaded = cached, at, true
+		}
+	}
+	if !st.loading && (!st.loaded || time.Since(st.cacheAt) > contentCacheTTL) && s.dep.Content != nil {
+		s.refreshContent(c)
+	}
+	return st
+}
+
+// refreshContent 在后台读取内容项并写回缓存；结果通过 channel 回到界面线程。
+func (s *Shell) refreshContent(c *ui.Context) {
+	if s.dep.Content == nil || s.content.loading {
+		return
+	}
+	st := &s.content
+	st.loading = true
+	scope := st.scope
+	done := make(chan contentResult, 1)
+	st.refresh = done
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		items, _, itemErr := s.dep.Content.ListContent(ctx, scope)
+		s.saveContentCache(scope, items)
+		done <- contentResult{items: items, fetched: time.Now(), err: itemErr}
+		c.Invalidate()
+	}()
+}
+
 type ContentItem struct {
 	ID            string
 	URL           string
@@ -40,22 +143,44 @@ func renderContentCenter(c *ui.Context, s *Shell) {
 			"写作、独立审核与发布读回需要内容提供方；未接入前不伪造工作项。", nil)
 		return
 	}
-	items, status, err := s.dep.Content.ListContent(context.Background(), s.currentSite.Scope())
-	status = normalizeStatus(status, err, len(items))
-	switch status {
-	case StatusError:
-		emptyState(c, t, status, "内容加载失败", errText(err), nil)
-		return
-	case StatusEmpty:
-		emptyState(c, t, status, "当前站点没有内容工作项",
-			"新的内容任务会显示 writer、auditor 与发布状态。", nil)
-		return
-	case StatusDependencyMissing:
-		emptyState(c, t, status, "内容提供方或凭据缺失",
-			"请到设置页检查模型与 WordPress 等连接。", nil)
+	// 内容源的生产实现会读取 GSC 站点列表，不能在每帧同步调用：
+	// 先显示上次快照，进入面板或超时才在后台刷新。
+	state := s.contentSnapshot(c, s.currentSite.Scope())
+	if state.loading && !state.loaded {
+		emptyState(c, t, StatusLoading, "正在读取内容工作项", "后台读取完成后自动更新。", nil)
 		return
 	}
-	for _, item := range items {
+	if state.errText != "" && !state.loaded {
+		emptyState(c, t, StatusError, "内容加载失败", state.errText, func() {
+			if ui.Button(c, "重试").Clicked() {
+				s.refreshContent(c)
+			}
+		})
+		return
+	}
+	if !state.loaded {
+		return
+	}
+	if len(state.items) == 0 {
+		emptyState(c, t, StatusEmpty, "当前站点没有内容工作项",
+			"新的内容任务会显示 writer、auditor 与发布状态。", nil)
+		return
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Spacer(c)
+		if state.loading {
+			ui.Text(c, "正在刷新…").FontSize(11).TextColor(t.TextMuted)
+		} else if !state.cacheAt.IsZero() {
+			ui.Text(c, "缓存于 "+state.cacheAt.Local().Format("15:04")).FontSize(11).TextColor(t.TextMuted)
+		}
+		if ui.Button(c, "刷新").Disabled(state.loading).Clicked() {
+			s.refreshContent(c)
+		}
+	})
+	if state.errText != "" {
+		ui.Text(c, "上次刷新失败："+state.errText).FontSize(11).TextColor(t.Warning)
+	}
+	for _, item := range state.items {
 		renderContentItem(c, t, item)
 	}
 }
