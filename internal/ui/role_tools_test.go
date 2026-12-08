@@ -12,8 +12,98 @@ import (
 	"testing"
 
 	"mygo-seo/internal/ai"
+	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/seoteam"
 )
+
+type fakeReportRunner struct {
+	request contracts.Request
+}
+
+func (f *fakeReportRunner) RunReport(_ context.Context, req contracts.Request) (contracts.Result, error) {
+	f.request = req
+	return contracts.Result{Status: contracts.StatusComplete}, nil
+}
+
+func TestRoleReportToolsStayReadOnlyAndScopeBound(t *testing.T) {
+	reports := &fakeReportRunner{}
+	scope := contracts.Scope{Level: contracts.ScopeSite, WorkspaceID: 7, SiteID: 42}
+	deps := roleToolDeps{Reports: reports, Scope: scope, SiteKey: "sc-domain:example.test", AllowReports: true}
+	tools, err := buildRoleTools(nil, []string{toolListReports, toolRunReport}, deps)
+	if err != nil || len(tools) != 2 {
+		t.Fatalf("tools = %+v, %v", tools, err)
+	}
+	list, _ := findTool(tools, toolListReports)
+	text, err := list.Run(context.Background(), json.RawMessage(`{}`))
+	if err != nil || !strings.Contains(text, "quick-wins") || strings.Contains(text, "submit.") {
+		t.Fatalf("报告列表 = %q, %v", text, err)
+	}
+	run, _ := findTool(tools, toolRunReport)
+	if _, err := run.Run(context.Background(), json.RawMessage(`{"id":"submit.indexnow"}`)); err == nil {
+		t.Fatal("非报告操作不应可执行")
+	}
+	if _, err := run.Run(context.Background(), json.RawMessage(`{"id":"quick-wins","params":{"days":28,"site":"https://evil.example"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if reports.request.Operation != "report.quick-wins" || reports.request.Scope != scope {
+		t.Fatalf("报告请求 = %+v", reports.request)
+	}
+	var params map[string]any
+	if json.Unmarshal(reports.request.Params, &params) != nil || params["site"] != "sc-domain:example.test" || params["days"] != float64(28) {
+		t.Fatalf("报告参数被模型覆盖或丢失: %s", reports.request.Params)
+	}
+	reviewTools, err := buildRoleTools(nil, []string{toolListReports, toolRunReport}, roleToolDeps{AllowReports: false})
+	if err != nil || len(reviewTools) != 0 {
+		t.Fatalf("复核员不应获得报告工具: %+v, %v", reviewTools, err)
+	}
+}
+
+func TestCompressMessagesKeepsToolPairing(t *testing.T) {
+	messages := []ai.ChatMessage{
+		{Role: "system", Content: "规则"},
+		{Role: "user", Content: "证据"},
+		{Role: "assistant", ToolCalls: []ai.ChatToolCall{{ID: "c1", Name: "use_skill", Arguments: json.RawMessage(`{}`)}}},
+		{Role: "tool", ToolCallID: "c1", Content: strings.Repeat("很长的工具结果", 2000)},
+	}
+	compressed, ok := compressMessages(messages, nil, 2000)
+	if !ok || len(compressed) != 4 || compressed[3].ToolCallID != "c1" || len(compressed[3].Content) >= len(messages[3].Content) {
+		t.Fatalf("压缩结果 = %+v ok=%t", compressed, ok)
+	}
+	if _, ok := compressMessages(messages, nil, 50); ok {
+		t.Fatal("无法在预算内保留 system/user 与工具关联时应失败")
+	}
+}
+
+func TestRoleMCPToolsGateWritesAndPaidResearch(t *testing.T) {
+	reports := &fakeReportRunner{}
+	scope := contracts.Scope{Level: contracts.ScopeSite, WorkspaceID: 7, SiteID: 42}
+	tools, err := buildRoleTools(nil, []string{toolListMCP, toolRunMCP}, roleToolDeps{Reports: reports, Scope: scope, AllowReports: true})
+	if err != nil || len(tools) != 2 {
+		t.Fatalf("tools = %+v, %v", tools, err)
+	}
+	list, _ := findTool(tools, toolListMCP)
+	text, err := list.Run(context.Background(), json.RawMessage(`{}`))
+	if err != nil || !strings.Contains(text, "seo_site_sparkline") || !strings.Contains(text, "seo_submit（仅生成审批要求") {
+		t.Fatalf("MCP 列表 = %q, %v", text, err)
+	}
+	run, _ := findTool(tools, toolRunMCP)
+	if _, err := run.Run(context.Background(), json.RawMessage(`{"name":"seo_run_provider","params":{}}`)); err == nil {
+		t.Fatal("付费提供方动作不应直接执行")
+	}
+	if _, err := run.Run(context.Background(), json.RawMessage(`{"name":"seo_site_sparkline","params":{"days":14}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if reports.request.Operation != "mcp.seo_site_sparkline" || reports.request.Scope != scope ||
+		!strings.Contains(string(reports.request.Params), `"days":14`) {
+		t.Fatalf("MCP 读取请求 = %+v", reports.request)
+	}
+	if _, err := run.Run(context.Background(), json.RawMessage(`{"name":"seo_submit","params":{"action":"indexnow","confirm":true}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if reports.request.Operation != "mcp.seo_submit" || !strings.Contains(string(reports.request.Params), `"confirm":false`) {
+		t.Fatalf("写操作必须强制 confirm=false: %+v %s", reports.request, reports.request.Params)
+	}
+}
 
 func setupSkillRoot(t *testing.T) {
 	t.Helper()
@@ -31,7 +121,7 @@ func setupSkillRoot(t *testing.T) {
 
 func TestBuildRoleToolsOnlyAllowsSelectedSkills(t *testing.T) {
 	setupSkillRoot(t)
-	tools, err := buildRoleTools([]string{"geo"}, []string{toolUseSkill, toolListSkills}, nil)
+	tools, err := buildRoleTools([]string{"geo"}, []string{toolUseSkill, toolListSkills}, roleToolDeps{})
 	if err != nil || len(tools) != 2 {
 		t.Fatalf("tools = %+v, %v", tools, err)
 	}
@@ -39,35 +129,35 @@ func TestBuildRoleToolsOnlyAllowsSelectedSkills(t *testing.T) {
 	if !ok {
 		t.Fatal("缺少 use_skill")
 	}
-	body, err := use.Run(json.RawMessage(`{"name":"geo"}`))
+	body, err := use.Run(context.Background(), json.RawMessage(`{"name":"geo"}`))
 	if err != nil || !strings.Contains(body, "只做只读检查") {
 		t.Fatalf("技能正文 = %q, %v", body, err)
 	}
-	if _, err := use.Run(json.RawMessage(`{"name":"not-selected"}`)); err == nil {
+	if _, err := use.Run(context.Background(), json.RawMessage(`{"name":"not-selected"}`)); err == nil {
 		t.Fatal("未选技能不应被加载")
 	}
 	list, _ := findTool(tools, toolListSkills)
-	text, err := list.Run(json.RawMessage(`{}`))
+	text, err := list.Run(context.Background(), json.RawMessage(`{}`))
 	if err != nil || !strings.Contains(text, "geo") {
 		t.Fatalf("技能列表 = %q, %v", text, err)
 	}
-	if _, err := buildRoleTools(nil, []string{toolUseSkill}, nil); err == nil {
+	if _, err := buildRoleTools(nil, []string{toolUseSkill}, roleToolDeps{}); err == nil {
 		t.Fatal("没有技能时 use_skill 应被拒绝")
 	}
-	if _, err := buildRoleTools(nil, []string{"unknown"}, nil); err == nil {
+	if _, err := buildRoleTools(nil, []string{"unknown"}, roleToolDeps{}); err == nil {
 		t.Fatal("未知工具应被拒绝")
 	}
 
-	evidenceTools, err := buildRoleTools(nil, []string{toolGetEvidence}, map[string]string{"E1": "gsc：clicks=18"})
+	evidenceTools, err := buildRoleTools(nil, []string{toolGetEvidence}, roleToolDeps{Evidence: map[string]string{"E1": "gsc：clicks=18"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	get, _ := findTool(evidenceTools, toolGetEvidence)
-	text, err = get.Run(json.RawMessage(`{"id":"E1"}`))
+	text, err = get.Run(context.Background(), json.RawMessage(`{"id":"E1"}`))
 	if err != nil || !strings.Contains(text, "clicks=18") {
 		t.Fatalf("证据工具 = %q, %v", text, err)
 	}
-	if _, err := get.Run(json.RawMessage(`{"id":"E9"}`)); err == nil {
+	if _, err := get.Run(context.Background(), json.RawMessage(`{"id":"E9"}`)); err == nil {
 		t.Fatal("未授权证据应被拒绝")
 	}
 	if got := roleToolEvidence("search", []seoteam.Evidence{
@@ -82,7 +172,7 @@ func TestBuildRoleToolsOnlyAllowsSelectedSkills(t *testing.T) {
 
 func TestChatWithRoleToolsLoopsAndLogs(t *testing.T) {
 	setupSkillRoot(t)
-	tools, err := buildRoleTools([]string{"geo"}, []string{toolUseSkill}, nil)
+	tools, err := buildRoleTools([]string{"geo"}, []string{toolUseSkill}, roleToolDeps{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +198,7 @@ func TestChatWithRoleToolsLoopsAndLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, logs, err := chatWithRoleTools(context.Background(), client, "系统", "用户", tools)
+	result, logs, err := chatWithRoleTools(context.Background(), client, "系统", "用户", tools, 0)
 	if err != nil || result.Text != `{"findings":[]}` {
 		t.Fatalf("result = %+v, %v", result, err)
 	}
@@ -122,7 +212,7 @@ func TestChatWithRoleToolsLoopsAndLogs(t *testing.T) {
 
 func TestChatWithRoleToolsRejectsUnlistedTool(t *testing.T) {
 	setupSkillRoot(t)
-	tools, err := buildRoleTools([]string{"geo"}, []string{toolUseSkill}, nil)
+	tools, err := buildRoleTools([]string{"geo"}, []string{toolUseSkill}, roleToolDeps{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +230,7 @@ func TestChatWithRoleToolsRejectsUnlistedTool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, logs, err := chatWithRoleTools(context.Background(), client, "系统", "用户", tools)
+	result, logs, err := chatWithRoleTools(context.Background(), client, "系统", "用户", tools, 0)
 	if err != nil || result.Text != `{"findings":[]}` {
 		t.Fatalf("result = %+v, %v", result, err)
 	}

@@ -144,6 +144,41 @@ func TestModelRoleEditorSavesModelPromptAndParams(t *testing.T) {
 	}
 }
 
+func TestModelCustomRoleAppearsAndSaves(t *testing.T) {
+	t.Setenv("MYGO_SEO_HOME", t.TempDir())
+	p, err := (aicfg.ProviderEditor{Name: "本地", Backend: ai.BackendOllama, BaseURL: "http://127.0.0.1:11434", Models: []string{"m1", "m2"}}).SaveProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	role, err := aicfg.SaveCustomRole(aicfg.CustomRole{Name: "转化路径分析员", RoleConfig: aicfg.RoleConfig{Provider: p.ID, Model: "m1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := aicfg.SaveRolePrompt(role.ID, "只补充转化路径。", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	role.PromptCurrent = version.ID
+	if _, err := aicfg.SaveCustomRole(role); err != nil {
+		t.Fatal(err)
+	}
+	s := NewShell(Deps{})
+	tt := settingsTester(s, renderSettingsAI)
+	tt.SetSize(1100, 1800)
+	tt.Frame()
+	if !tt.HasText("自定义角色") || !tt.HasText("转化路径分析员") || !tt.HasText("提示词 "+version.ID) {
+		t.Fatalf("设置页未列出自定义角色: %q", tt.Texts())
+	}
+	clickProfile(t, tt, "编辑角色 转化路径分析员")
+	replaceSettingsField(t, tt, "角色名称", "转化分析员")
+	clickProfile(t, tt, "保存角色")
+	waitSettingsText(t, tt, "设置已保存")
+	roles, err := aicfg.CustomRoles()
+	if err != nil || len(roles) != 1 || roles[0].Name != "转化分析员" || roles[0].PromptCurrent != version.ID {
+		t.Fatalf("自定义角色保存 = %+v, %v", roles, err)
+	}
+}
+
 func TestResolveChatProfileMigratesLegacyID(t *testing.T) {
 	t.Setenv("MYGO_SEO_HOME", t.TempDir())
 	p, err := (aicfg.ProfileEditor{Name: "本地", Backend: ai.BackendOllama, BaseURL: "http://127.0.0.1:11434", Model: "legacy"}).Save()

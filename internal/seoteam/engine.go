@@ -45,9 +45,12 @@ func (s *Store) StartTracked(ctx context.Context, req Request, runner Runner, st
 		started(r.ID)
 	}
 
-	roles := []assignment{{"search", req.Analyst}, {"technical", req.Technical}}
+	roles := []assignment{{"search", req.Analyst, "S", "search"}, {"technical", req.Technical, "T", "technical"}}
+	for i, custom := range req.Custom {
+		roles = append(roles, assignment{custom.Name, custom.Profile, fmt.Sprintf("C%d-", i+1), fmt.Sprintf("custom-%d", i+1)})
+	}
 	if single {
-		roles = []assignment{{"single", req.Analyst}}
+		roles = []assignment{{"single", req.Analyst, "S", "single"}}
 	}
 	calls := make([]outcome, len(roles))
 	var wg sync.WaitGroup
@@ -89,7 +92,7 @@ func (s *Store) StartTracked(ctx context.Context, req Request, runner Runner, st
 					input = append(input, b)
 				}
 			}
-			reviewer = s.call(ctx, runner, r.ID, req, assignment{"review", req.Reviewer}, input, candidates)
+			reviewer = s.call(ctx, runner, r.ID, req, assignment{"review", req.Reviewer, "R", "review"}, input, candidates)
 		}
 		calls = append(calls, reviewer)
 		for _, v := range reviewer.verdicts {
@@ -131,7 +134,9 @@ func (s *Store) StartTracked(ctx context.Context, req Request, runner Runner, st
 	return r, err
 }
 
-type assignment struct{ role, profile string }
+type assignment struct {
+	role, profile, prefix, id string
+}
 type outcome struct {
 	event      Event
 	candidates []candidate
@@ -158,7 +163,7 @@ func (s *Store) call(ctx context.Context, runner Runner, runID string, req Reque
 		return skipped(a.role, "已取消或超时，未发起调用")
 	}
 	system := RoleSystemPrompt(a.role, req.RolePrompts[a.role])
-	e := Event{ID: a.role, ParentID: "workflow", Kind: "call", Role: a.role, Profile: a.profile,
+	e := Event{ID: a.id, ParentID: "workflow", Kind: "call", Role: a.role, Profile: a.profile,
 		System: system, User: message(req, input, candidates), StartedAt: time.Now()}
 	if err := s.transaction(ctx, func(tx *sql.Tx) error { return insertEvent(tx, runID, e) }); err != nil {
 		return outcome{event: Event{Role: a.role, Status: "failed", Summary: "未能记账，未发起调用"}}
@@ -178,7 +183,7 @@ func (s *Store) call(ctx context.Context, runner Runner, runID string, req Reque
 			status, summary = "failed", "工具 "+log.Name+" 失败"
 		}
 		toolEvent := Event{
-			ID: fmt.Sprintf("%s-t%d", a.role, i+1), ParentID: a.role, Kind: "tool", Role: a.role,
+			ID: fmt.Sprintf("%s-t%d", a.id, i+1), ParentID: a.id, Kind: "tool", Role: a.role,
 			Profile: a.profile, Status: status, Summary: summary,
 			Output:    clipToolOutput("参数：" + log.Args + "\n结果：" + log.Result),
 			StartedAt: e.StartedAt, EndedAt: &ended,
@@ -210,7 +215,7 @@ func (s *Store) call(ctx context.Context, runner Runner, runID string, req Reque
 			out.verdicts, err = review(reply.Text, candidates)
 			checked = out.verdicts
 		} else {
-			out.candidates, err = analyze(reply.Text, a.role, input)
+			out.candidates, err = analyze(reply.Text, a.role, a.prefix, input)
 			checked = out.candidates
 		}
 		if err != nil {
@@ -308,7 +313,11 @@ func report(r Run, single bool, calls []outcome, fs []Finding, unresolved bool) 
 		b.WriteString("已选配置的实际调用仅识别出同一模型，不视为多模型团队。\n")
 	}
 	for _, c := range calls {
-		fmt.Fprintf(&b, "%s：%s；%s。\n", roleLabel[c.event.Role], statusLabel[c.event.Status], c.event.Summary)
+		label := roleLabel[c.event.Role]
+		if label == "" {
+			label = c.event.Role
+		}
+		fmt.Fprintf(&b, "%s：%s；%s。\n", label, statusLabel[c.event.Status], c.event.Summary)
 	}
 	if unresolved {
 		b.WriteString("存在未认可、冲突或未完成复核的候选，不作为事实。\n")

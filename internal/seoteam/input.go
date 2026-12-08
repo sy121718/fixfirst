@@ -106,13 +106,15 @@ func validatePromptText(text string, max int) error {
 	return nil
 }
 
-// ValidateRolePrompts 校验角色附加提示词；预览与启动共用同一规则。
-func ValidateRolePrompts(prompts map[string]string) error {
+// ValidateRolePrompts 校验角色附加提示词；custom 是本轮额外允许的自定义角色名。
+func ValidateRolePrompts(prompts map[string]string, custom ...string) error {
+	allowed := map[string]bool{"search": true, "technical": true, "review": true, "single": true}
+	for _, name := range custom {
+		allowed[name] = true
+	}
 	total := 0
 	for role, text := range prompts {
-		switch role {
-		case "search", "technical", "review", "single":
-		default:
+		if !allowed[role] || !plain(role, 64) {
 			return errors.New("角色提示词包含未知角色")
 		}
 		if !validRolePrompt(text) {
@@ -136,6 +138,16 @@ func validRolePrompt(text string) bool {
 	}) < 0
 }
 
+// validProfileRef 同时接受旧 profile ID 与新的“供应商|模型”编码。
+func validProfileRef(s string) bool {
+	if refName.MatchString(s) && plain(s, 64) {
+		return true
+	}
+	provider, model, ok := strings.Cut(s, "|")
+	return ok && refName.MatchString(provider) && model != "" && len(model) <= 128 &&
+		plain(model, 128) && !strings.Contains(model, "|")
+}
+
 func checkRequest(r Request) (single bool, budget int, err error) {
 	if !r.Confirmed {
 		return false, 0, errors.New("必须由用户确认本次摘要、配置及外发后才能启动")
@@ -147,9 +159,6 @@ func checkRequest(r Request) (single bool, budget int, err error) {
 		return false, 0, err
 	}
 	if err := ValidateQuestion(r.Question); err != nil {
-		return false, 0, err
-	}
-	if err := ValidateRolePrompts(r.RolePrompts); err != nil {
 		return false, 0, err
 	}
 	if r.Template == "" && r.Question == "" {
@@ -172,7 +181,7 @@ func checkRequest(r Request) (single bool, budget int, err error) {
 		seen[e.ID] = true
 	}
 	for _, p := range []string{r.Analyst, r.Technical, r.Reviewer} {
-		if p != "" && (!refName.MatchString(p) || !plain(p, 64)) {
+		if p != "" && !validProfileRef(p) {
 			return false, 0, errors.New("模型配置必须是已授权的本地配置标识")
 		}
 	}
@@ -193,12 +202,38 @@ func checkRequest(r Request) (single bool, budget int, err error) {
 	default:
 		return false, 0, errors.New("此引擎只运行原生分析，不代跑外部协议")
 	}
+	if len(r.Custom) > 0 {
+		if r.Engine != EngineTeam {
+			return false, 0, errors.New("自定义分析员只用于团队模式")
+		}
+		names := make(map[string]bool, len(r.Custom))
+		for _, custom := range r.Custom {
+			name := strings.TrimSpace(custom.Name)
+			if name == "" || name != custom.Name || !plain(name, 64) || names[strings.ToLower(name)] {
+				return false, 0, errors.New("自定义分析员名称必须唯一且为纯文本")
+			}
+			if roleLabel[name] != "" || name == "single" || name == "search" || name == "technical" || name == "review" {
+				return false, 0, errors.New("自定义分析员名称不能与内置角色相同")
+			}
+			if custom.Profile == "" || !validProfileRef(custom.Profile) {
+				return false, 0, errors.New("自定义分析员缺少已授权的模型配置")
+			}
+			names[strings.ToLower(name)] = true
+		}
+	}
+	customNames := make([]string, 0, len(r.Custom))
+	for _, custom := range r.Custom {
+		customNames = append(customNames, custom.Name)
+	}
+	if err := ValidateRolePrompts(r.RolePrompts, customNames...); err != nil {
+		return false, 0, err
+	}
 	budget = 1
 	if !single {
 		if r.Technical == "" || r.Reviewer == "" {
 			return false, 0, errors.New("多配置分析必须明确选择两位分析员及复核员配置")
 		}
-		budget = 3
+		budget = 3 + len(r.Custom)
 	}
 	if r.MaxCalls < 0 || r.MaxCalls > 0 && r.MaxCalls < budget {
 		return false, 0, errors.New("本次调用预算不足，未启动或外发")

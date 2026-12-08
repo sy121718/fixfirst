@@ -141,7 +141,7 @@ func (s *Shell) renderAIChat(c *ui.Context) {
 			s.openSiteAIForDays(site, "site", "", s.overviewDays)
 		}
 	})
-	aiNote(c, fmt.Sprintf("发送只会调用所选模型，可能产生费用；不会自动抓取、排名或研究。引用按最近 %d 天的本机聚合摘要发送，不发送原始 GSC/GA4 行。", s.overviewDays))
+	aiNote(c, fmt.Sprintf("发送只会调用所选模型，可能产生费用；不会自动抓取、排名或研究。引用按最近 %d 天的本机聚合摘要发送，不发送原始 GSC/GA4 行。主分析员设置了上下文窗口时，超出预算会先压缩较早历史与引用。", s.overviewDays))
 	if s.aiWork.chat.notice != "" {
 		aiNote(c, s.aiWork.chat.notice)
 	}
@@ -810,6 +810,9 @@ func (s *Shell) sendAIChat(c *ui.Context, site Site) {
 		if extra := mainRolePromptForChat(site, draft, s.overviewDays); extra != "" {
 			system += "\n\n角色附加要求（不得改变证据边界与输出格式）：\n" + extra
 		}
+		if budget := mainRoleContextWindow(); budget > 0 {
+			system, prompt = compressChatPrompt(system, prompt, budget)
+		}
 		if len(warnings) > 0 {
 			system += "\n引用说明：" + strings.Join(warnings, "；")
 		}
@@ -919,6 +922,43 @@ func (s *Shell) chatEvidence(ctx context.Context, site Site, refs []aiChatRef) (
 		}
 	}
 	return out, warnings
+}
+
+// mainRoleContextWindow 返回主分析员的本地上下文预算；0 表示不限制。
+func mainRoleContextWindow() int {
+	configs, err := aicfg.RoleConfigs()
+	if err != nil {
+		return 0
+	}
+	return configs[aicfg.RoleMain].ContextWindowTokens
+}
+
+// compressChatPrompt 在本地预算内保留最终问题，压缩较早历史与引用；不调用模型生成摘要。
+func compressChatPrompt(system, user string, budget int) (string, string) {
+	if budget <= 0 || estimateTokens(system)+estimateTokens(user) <= budget {
+		return system, user
+	}
+	marker := "\n问题："
+	prefix, question := user, ""
+	if idx := strings.LastIndex(user, marker); idx >= 0 {
+		prefix, question = user[:idx], user[idx:]
+	}
+	allowed := budget - estimateTokens(system) - estimateTokens(question) - 32
+	if allowed <= 0 {
+		return system + "\n（上下文预算不足，已省略历史与引用）", question
+	}
+	runes := []rune(prefix)
+	lo, hi := 0, len(runes)
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if estimateTokens(string(runes[mid:])) <= allowed {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	kept := string(runes[lo:])
+	return system + "\n（较早历史已按本地预算压缩）", "（较早历史已按本地预算压缩）\n" + kept + question
 }
 
 // mainRolePromptForChat 读取主分析员当前提示词，按对话问题渲染变量；读取失败时不影响对话。

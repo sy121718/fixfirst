@@ -330,9 +330,9 @@ type ChatStep struct {
 	InputTokens, OutputTokens, TotalTokens *int
 }
 
-// SupportsTools 报告当前后端是否支持工具调用。
+// SupportsTools 报告当前后端是否支持工具调用；具体模型仍需支持 tools 字段。
 func (c *Client) SupportsTools() bool {
-	return c.backend == BackendOpenAI
+	return true
 }
 
 // chatMessage 是 OpenAI 与 Ollama 共用的消息结构。

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -273,7 +274,7 @@ func (s *Shell) renderAIPrepare(c *ui.Context) {
 			renderAIProfile(c, role+"的模型配置", &d.routes[i], d.profiles)
 		}
 		if len(d.profiles) == 0 {
-			aiNote(c, "没有已绑定且可用的模型。请先在设置中保存具名对话配置。")
+			aiNote(c, "没有已绑定且可用的模型。请先在设置中配置模型供应商与角色。")
 		}
 		aiNote(c, d.routeProblem())
 		aiNote(c, d.problem)
@@ -349,7 +350,7 @@ func (d *aiRunDraft) routeProblem() string {
 }
 
 // rolePromptsFor 读取设置中当前生效的角色提示词，按本次站点、模板和问题渲染变量。
-func (s *Shell) rolePromptsFor(req seoteam.Request, site Site, days int) (map[string]string, error) {
+func (s *Shell) roleRunData(req seoteam.Request, site Site, days int) ([]seoteam.CustomRoleRun, map[string]string, error) {
 	pairs := []struct{ engine, config string }{{engine: "single", config: aicfg.RoleMain}}
 	if req.Engine == seoteam.EngineTeam {
 		pairs = []struct{ engine, config string }{
@@ -366,7 +367,7 @@ func (s *Shell) rolePromptsFor(req seoteam.Request, site Site, days int) (map[st
 	for _, pair := range pairs {
 		versions, current, err := aicfg.RolePrompts(pair.config)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		text := ""
 		for _, version := range versions {
@@ -383,7 +384,39 @@ func (s *Shell) rolePromptsFor(req seoteam.Request, site Site, days int) (map[st
 			out[pair.engine] = rendered
 		}
 	}
-	return out, nil
+	var custom []seoteam.CustomRoleRun
+	if req.Engine == seoteam.EngineTeam {
+		roles, err := aicfg.CustomRoles()
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, role := range roles {
+			ref := aicfg.ModelRef{Provider: role.Provider, Model: role.Model}.String()
+			if ref == "" {
+				return nil, nil, errors.New("自定义角色「" + role.Name + "」未绑定模型")
+			}
+			custom = append(custom, seoteam.CustomRoleRun{Name: role.Name, Profile: ref})
+			versions, current, err := aicfg.RolePrompts(role.ID)
+			if err != nil {
+				return nil, nil, err
+			}
+			text := ""
+			for _, version := range versions {
+				if version.ID == current {
+					text = version.Text
+					break
+				}
+			}
+			if text == "" {
+				text = aicfg.DefaultRolePrompt(role.ID)
+			}
+			vars["role"] = role.Name
+			if rendered := seoteam.RenderRolePrompt(text, vars); rendered != "" {
+				out[role.Name] = rendered
+			}
+		}
+	}
+	return custom, out, nil
 }
 
 func (s *Shell) prepareAIPreview(c *ui.Context, site Site) {
@@ -403,16 +436,23 @@ func (s *Shell) prepareAIPreview(c *ui.Context, site Site) {
 	if seoteam.ValidateQuestion(req.Question) != nil {
 		return
 	}
-	prompts, err := s.rolePromptsFor(req, site, p.days)
+	custom, prompts, err := s.roleRunData(req, site, p.days)
 	if err != nil {
-		d.problem = "读取角色提示词失败：" + err.Error()
+		d.problem = "读取角色设置失败：" + err.Error()
 		return
 	}
-	if err := seoteam.ValidateRolePrompts(prompts); err != nil {
+	customNames := make([]string, 0, len(custom))
+	for _, role := range custom {
+		customNames = append(customNames, role.Name)
+	}
+	if err := seoteam.ValidateRolePrompts(prompts, customNames...); err != nil {
 		d.problem = "角色提示词无效：" + err.Error()
 		return
 	}
-	req.RolePrompts = prompts
+	req.Custom, req.RolePrompts = custom, prompts
+	if req.Engine == seoteam.EngineTeam {
+		req.MaxCalls = 3 + len(custom)
+	}
 	roleFingerprint, fpErr := aicfg.RoleSettingsFingerprint()
 	if fpErr != nil {
 		d.problem = "读取角色设置失败：" + fpErr.Error()
@@ -467,6 +507,24 @@ func (s *Shell) renderAIPreview(c *ui.Context) {
 			if len(conf.Tools) > 0 {
 				line += " · 工具 " + strings.Join(conf.Tools, "、")
 				hasTools = true
+			}
+		}
+		aiNote(c, line)
+	}
+	for _, custom := range r.Custom {
+		line := "自定义角色 " + custom.Name + "：" + aiProfileLabel(custom.Profile, d.profiles)
+		if configs, err := aicfg.CustomRoles(); err == nil {
+			for _, role := range configs {
+				if role.Name != custom.Name {
+					continue
+				}
+				if len(role.Skills) > 0 {
+					line += " · 技能 " + strings.Join(role.Skills, "、")
+				}
+				if len(role.Tools) > 0 {
+					line += " · 工具 " + strings.Join(role.Tools, "、")
+					hasTools = true
+				}
 			}
 		}
 		aiNote(c, line)

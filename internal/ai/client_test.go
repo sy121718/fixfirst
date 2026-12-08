@@ -425,6 +425,57 @@ func TestChatStepToolCall(t *testing.T) {
 	}
 }
 
+func TestOllamaChatStepToolCalls(t *testing.T) {
+	calls := 0
+	srv, _ := newTestServer(t, map[string]http.HandlerFunc{
+		"/api/chat": func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			var payload struct {
+				Tools    []map[string]any `json:"tools"`
+				Messages []map[string]any `json:"messages"`
+			}
+			decodeBody(t, r, &payload)
+			if len(payload.Tools) != 1 {
+				t.Errorf("Ollama tools = %+v", payload.Tools)
+			}
+			if calls == 1 {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"model": "m",
+					"message": map[string]any{
+						"content": "",
+						"tool_calls": []map[string]any{{"function": map[string]any{
+							"name": "use_skill", "arguments": map[string]string{"name": "geo"},
+						}}},
+					},
+				})
+				return
+			}
+			if len(payload.Messages) != 4 || payload.Messages[2]["role"] != "assistant" || payload.Messages[3]["role"] != "tool" {
+				t.Errorf("Ollama 第二轮消息 = %+v", payload.Messages)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"message":           map[string]string{"content": `{"findings":[]}`},
+				"prompt_eval_count": 8, "eval_count": 2,
+			})
+		},
+	})
+	client, err := New(Config{Backend: BackendOllama, BaseURL: srv.URL, ChatModel: "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := []ChatToolSpec{{Name: "use_skill", Description: "d", Parameters: json.RawMessage(`{"type":"object"}`)}}
+	messages := []ChatMessage{{Role: "system", Content: "s"}, {Role: "user", Content: "u"}}
+	step, err := client.ChatStep(context.Background(), messages, tools)
+	if err != nil || len(step.ToolCalls) != 1 || step.ToolCalls[0].Name != "use_skill" || string(step.ToolCalls[0].Arguments) != `{"name":"geo"}` {
+		t.Fatalf("Ollama step = %+v, %v", step, err)
+	}
+	messages = append(messages, ChatMessage{Role: "assistant", ToolCalls: step.ToolCalls}, ChatMessage{Role: "tool", ToolCallID: "call_1", Content: "说明"})
+	step, err = client.ChatStep(context.Background(), messages, tools)
+	if err != nil || step.Text != `{"findings":[]}` || step.InputTokens == nil || *step.InputTokens != 8 {
+		t.Fatalf("Ollama final = %+v, %v", step, err)
+	}
+}
+
 func TestChatRequestParams(t *testing.T) {
 	srv, _ := newTestServer(t, map[string]http.HandlerFunc{
 		"/v1/chat/completions": func(w http.ResponseWriter, r *http.Request) {

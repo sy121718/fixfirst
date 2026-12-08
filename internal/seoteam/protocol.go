@@ -114,7 +114,7 @@ func decodeOnly(text string, value any) error {
 	return nil
 }
 
-func analyze(text, role string, input []brief) ([]candidate, error) {
+func analyze(text, role, prefix string, input []brief) ([]candidate, error) {
 	var reply struct {
 		Findings []proposal `json:"findings"`
 	}
@@ -126,9 +126,11 @@ func analyze(text, role string, input []brief) ([]candidate, error) {
 		allowed[b.ID] = true
 	}
 	out := make([]candidate, 0, len(reply.Findings))
-	prefix := "S"
-	if role == "technical" {
-		prefix = "T"
+	if prefix == "" {
+		prefix = "S"
+		if role == "technical" {
+			prefix = "T"
+		}
 	}
 	for i, p := range reply.Findings {
 		if _, ok := pointTitle[p.Point]; !ok || p.Refs == nil || len(p.Refs) > len(input) {

@@ -1,6 +1,7 @@
 package aicfg
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -21,11 +22,12 @@ const (
 // RoleConfig 是一个角色的完整设置：模型、技能、提示词版本指针与请求参数。
 type RoleConfig struct {
 	RoleBinding
-	Skills          []string
-	Tools           []string
-	PromptCurrent   string
-	ReasoningEffort string
-	MaxOutputTokens int
+	Skills              []string
+	Tools               []string
+	PromptCurrent       string
+	ReasoningEffort     string
+	MaxOutputTokens     int
+	ContextWindowTokens int
 }
 
 // PromptVersion 是一个可回滚的角色提示词版本。
@@ -48,29 +50,170 @@ func DefaultRolePrompt(role string) string {
 	case RoleMain:
 		return "优先给出可执行的下一步，并明确区分事实、推测和未检查项。"
 	default:
-		return ""
+		return "作为自定义补充分析员，只依据给定证据，优先补充其他角色可能遗漏的角度，并明确证据不足。"
 	}
+}
+
+func validCustomRoleID(id string) bool {
+	rest, ok := strings.CutPrefix(id, "c_")
+	return ok && len(rest) >= 26 && strings.Trim(rest, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == ""
+}
+
+// CustomRole 是用户定义的补充分析员；Name 同时作为运行记录中的角色名。
+type CustomRole struct {
+	ID   string
+	Name string
+	RoleConfig
+}
+
+func customRoleFromSettings(role customRoleSettings) CustomRole {
+	return CustomRole{ID: role.ID, Name: role.Name, RoleConfig: roleConfigFromSettings(role.roleSettings)}
+}
+
+func customRoleSettingsFromConfig(role CustomRole) customRoleSettings {
+	return customRoleSettings{ID: role.ID, Name: strings.TrimSpace(role.Name), roleSettings: roleSettingsFromConfig(role.RoleConfig)}
+}
+
+// CustomRoles 返回全部自定义角色及其模型、技能、工具、提示词指针与参数。
+func CustomRoles() ([]CustomRole, error) {
+	store, _, _, _, err := readProviderFile()
+	if err != nil {
+		return nil, err
+	}
+	file, ok, err := readRolesFile(store)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, nil
+	}
+	out := make([]CustomRole, 0, len(file.CustomRoles))
+	for _, role := range file.CustomRoles {
+		out = append(out, customRoleFromSettings(role))
+	}
+	return out, nil
+}
+
+func customRoleIndex(roles []customRoleSettings, id string) int {
+	for i, role := range roles {
+		if role.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// SaveCustomRole 新建或更新自定义角色；名称同时作为运行记录中的角色标签。
+func SaveCustomRole(role CustomRole) (CustomRole, error) {
+	name := strings.TrimSpace(role.Name)
+	if name == "" || len(name) > 64 || strings.IndexFunc(name, unicode.IsControl) != -1 {
+		return CustomRole{}, errors.New("自定义角色名称必须是 1 到 64 个单行字符。")
+	}
+	if isRoleKey(name) {
+		return CustomRole{}, errors.New("自定义角色名称不能与内置角色相同。")
+	}
+	cfg, err := normalizeRoleConfig(role.RoleConfig)
+	if err != nil {
+		return CustomRole{}, err
+	}
+	if cfg.Provider == "" || cfg.Model == "" {
+		return CustomRole{}, errors.New("自定义角色需要选择供应商和模型。")
+	}
+	providerWrites.Lock()
+	defer providerWrites.Unlock()
+	store, providers, legacy, migrated, err := readProviderFile()
+	if err != nil {
+		return CustomRole{}, err
+	}
+	file, ok, err := readRolesFile(store)
+	if err != nil {
+		return CustomRole{}, err
+	}
+	if !ok {
+		file = rolesFile{Version: rolesFileVer, Roles: map[string]roleSettings{}}
+	}
+	if !providerExists(providers, cfg.Provider) {
+		return CustomRole{}, errors.New("角色绑定的供应商不存在，请重新选择。")
+	}
+	id := strings.TrimSpace(role.ID)
+	if id == "" {
+		id = "c_" + rand.Text()
+	} else if !validCustomRoleID(id) {
+		return CustomRole{}, errors.New("自定义角色标识无效。")
+	}
+	at := customRoleIndex(file.CustomRoles, id)
+	for i, existing := range file.CustomRoles {
+		if i != at && strings.EqualFold(existing.Name, name) {
+			return CustomRole{}, errors.New("自定义角色名称已存在。")
+		}
+	}
+	if cfg.PromptCurrent != "" {
+		if !hasPromptVersion(file.Prompts[id], cfg.PromptCurrent) {
+			return CustomRole{}, errors.New("自定义角色提示词版本不存在，请重新打开后核对。")
+		}
+	}
+	saved := customRoleSettingsFromConfig(CustomRole{ID: id, Name: name, RoleConfig: cfg})
+	if at >= 0 {
+		file.CustomRoles[at] = saved
+	} else {
+		file.CustomRoles = append(file.CustomRoles, saved)
+	}
+	if migrated {
+		if err := store.Save(providersFileName, providerFile{Version: providerFileVer, Providers: providers, LegacyProfiles: legacy}); err != nil {
+			return CustomRole{}, errors.New("保存本机模型供应商失败，请检查目录权限；未替换原配置。")
+		}
+	}
+	if err := store.Save(rolesFileName, file); err != nil {
+		return CustomRole{}, errors.New("保存本机自定义角色失败，请检查目录权限；未替换原配置。")
+	}
+	return customRoleFromSettings(saved), nil
+}
+
+// DeleteCustomRole 删除一个自定义角色及其提示词版本；不会影响内置角色。
+func DeleteCustomRole(id string) error {
+	providerWrites.Lock()
+	defer providerWrites.Unlock()
+	store, _, _, _, err := readProviderFile()
+	if err != nil {
+		return err
+	}
+	file, ok, err := readRolesFile(store)
+	if err != nil {
+		return err
+	}
+	at := customRoleIndex(file.CustomRoles, id)
+	if !ok || at < 0 {
+		return errors.New("自定义角色不存在或已删除。")
+	}
+	file.CustomRoles = append(file.CustomRoles[:at], file.CustomRoles[at+1:]...)
+	delete(file.Prompts, id)
+	if err := store.Save(rolesFileName, file); err != nil {
+		return errors.New("删除本机自定义角色失败，请检查目录权限；未替换原配置。")
+	}
+	return nil
 }
 
 func roleConfigFromSettings(conf roleSettings) RoleConfig {
 	return RoleConfig{
-		RoleBinding:     conf.RoleBinding,
-		Skills:          append([]string(nil), conf.Skills...),
-		Tools:           append([]string(nil), conf.Tools...),
-		PromptCurrent:   conf.PromptCurrent,
-		ReasoningEffort: conf.ReasoningEffort,
-		MaxOutputTokens: conf.MaxOutputTokens,
+		RoleBinding:         conf.RoleBinding,
+		Skills:              append([]string(nil), conf.Skills...),
+		Tools:               append([]string(nil), conf.Tools...),
+		PromptCurrent:       conf.PromptCurrent,
+		ReasoningEffort:     conf.ReasoningEffort,
+		MaxOutputTokens:     conf.MaxOutputTokens,
+		ContextWindowTokens: conf.ContextWindowTokens,
 	}
 }
 
 func roleSettingsFromConfig(cfg RoleConfig) roleSettings {
 	return roleSettings{
-		RoleBinding:     cfg.RoleBinding,
-		Skills:          append([]string(nil), cfg.Skills...),
-		Tools:           append([]string(nil), cfg.Tools...),
-		PromptCurrent:   cfg.PromptCurrent,
-		ReasoningEffort: cfg.ReasoningEffort,
-		MaxOutputTokens: cfg.MaxOutputTokens,
+		RoleBinding:         cfg.RoleBinding,
+		Skills:              append([]string(nil), cfg.Skills...),
+		Tools:               append([]string(nil), cfg.Tools...),
+		PromptCurrent:       cfg.PromptCurrent,
+		ReasoningEffort:     cfg.ReasoningEffort,
+		MaxOutputTokens:     cfg.MaxOutputTokens,
+		ContextWindowTokens: cfg.ContextWindowTokens,
 	}
 }
 
@@ -104,6 +247,9 @@ func normalizeRoleConfig(cfg RoleConfig) (RoleConfig, error) {
 	}
 	if cfg.MaxOutputTokens < 0 || cfg.MaxOutputTokens > maxOutputTokensCap {
 		return cfg, fmt.Errorf("最大输出 token 须在 0 到 %d 之间。", maxOutputTokensCap)
+	}
+	if cfg.ContextWindowTokens < 0 || cfg.ContextWindowTokens > 2000000 {
+		return cfg, errors.New("上下文窗口须在 0 到 2000000 之间。")
 	}
 	if strings.IndexFunc(cfg.Provider+cfg.Model, unicode.IsControl) != -1 || strings.Contains(cfg.Model, providerIDSeparator) {
 		return cfg, errors.New("角色绑定包含非法字符。")
@@ -172,6 +318,7 @@ func SaveRoleConfig(role string, cfg RoleConfig) error {
 	}
 	settings := make(map[string]roleSettings, len(RoleKeys))
 	prompts := map[string]promptSet(nil)
+	customRoles := existing.CustomRoles
 	if ok {
 		for key, conf := range existing.Roles {
 			settings[key] = conf
@@ -200,7 +347,7 @@ func SaveRoleConfig(role string, cfg RoleConfig) error {
 			return errors.New("保存本机模型供应商失败，请检查目录权限；未替换原配置。")
 		}
 	}
-	if err := store.Save(rolesFileName, rolesFile{Version: rolesFileVer, Roles: settings, Prompts: prompts}); err != nil {
+	if err := store.Save(rolesFileName, rolesFile{Version: rolesFileVer, Roles: settings, CustomRoles: customRoles, Prompts: prompts}); err != nil {
 		return errors.New("保存本机团队角色失败，请检查目录权限；未替换原配置。")
 	}
 	return nil
@@ -239,7 +386,7 @@ func RoleSettingsFingerprint() (string, error) {
 
 // RolePrompts 返回一个角色的提示词版本与当前版本 ID。
 func RolePrompts(role string) ([]PromptVersion, string, error) {
-	if !isRoleKey(role) {
+	if !isRoleKey(role) && !validCustomRoleID(role) {
 		return nil, "", errors.New("未知的团队角色。")
 	}
 	store, _, _, _, err := readProviderFile()
@@ -258,7 +405,11 @@ func RolePrompts(role string) ([]PromptVersion, string, error) {
 	for _, version := range set.Versions {
 		versions = append(versions, PromptVersion{ID: version.ID, Text: version.Text, Note: version.Note, CreatedAt: version.CreatedAt})
 	}
-	return versions, file.Roles[role].PromptCurrent, nil
+	current := file.Roles[role].PromptCurrent
+	if at := customRoleIndex(file.CustomRoles, role); at >= 0 {
+		current = file.CustomRoles[at].PromptCurrent
+	}
+	return versions, current, nil
 }
 
 func validatePromptText(text string) error {
@@ -275,7 +426,7 @@ func validatePromptText(text string) error {
 
 // SaveRolePrompt 追加一个新版本并设为当前；同一正文重复保存也会留下可审计的版本。
 func SaveRolePrompt(role, text, note string) (PromptVersion, error) {
-	if !isRoleKey(role) {
+	if !isRoleKey(role) && !validCustomRoleID(role) {
 		return PromptVersion{}, errors.New("未知的团队角色。")
 	}
 	if err := validatePromptText(text); err != nil {
@@ -291,12 +442,16 @@ func SaveRolePrompt(role, text, note string) (PromptVersion, error) {
 	if err != nil {
 		return PromptVersion{}, err
 	}
+	if validCustomRoleID(role) && customRoleIndex(file.CustomRoles, role) < 0 {
+		return PromptVersion{}, errors.New("自定义角色不存在或已删除。")
+	}
 	settings := make(map[string]roleSettings, len(RoleKeys))
 	if ok {
 		for key, conf := range file.Roles {
 			settings[key] = conf
 		}
 	} else {
+		file = rolesFile{Version: rolesFileVer}
 		for key, binding := range defaultRoles(providers) {
 			settings[key] = roleSettings{RoleBinding: binding}
 		}
@@ -320,15 +475,20 @@ func SaveRolePrompt(role, text, note string) (PromptVersion, error) {
 		set.Versions = set.Versions[len(set.Versions)-maxPromptVersions:]
 	}
 	prompts[role] = set
-	conf := settings[role]
-	conf.PromptCurrent = id
-	settings[role] = conf
+	if at := customRoleIndex(file.CustomRoles, role); at >= 0 {
+		file.CustomRoles[at].PromptCurrent = id
+	} else {
+		conf := settings[role]
+		conf.PromptCurrent = id
+		settings[role] = conf
+	}
 	if migrated {
 		if err := store.Save(providersFileName, providerFile{Version: providerFileVer, Providers: providers, LegacyProfiles: legacy}); err != nil {
 			return PromptVersion{}, errors.New("保存本机模型供应商失败，请检查目录权限；未替换原配置。")
 		}
 	}
-	if err := store.Save(rolesFileName, rolesFile{Version: rolesFileVer, Roles: settings, Prompts: prompts}); err != nil {
+	file.Roles, file.Prompts = settings, prompts
+	if err := store.Save(rolesFileName, file); err != nil {
 		return PromptVersion{}, errors.New("保存本机角色提示词失败，请检查目录权限；未替换原配置。")
 	}
 	return version, nil
@@ -336,7 +496,7 @@ func SaveRolePrompt(role, text, note string) (PromptVersion, error) {
 
 // RestoreRolePrompt 把当前版本指针切回已有版本；正文本身不复制、不改写。
 func RestoreRolePrompt(role, versionID string) error {
-	if !isRoleKey(role) {
+	if !isRoleKey(role) && !validCustomRoleID(role) {
 		return errors.New("未知的团队角色。")
 	}
 	providerWrites.Lock()
@@ -352,12 +512,19 @@ func RestoreRolePrompt(role, versionID string) error {
 	if !ok {
 		return errors.New("角色提示词版本不存在。")
 	}
+	if validCustomRoleID(role) && customRoleIndex(file.CustomRoles, role) < 0 {
+		return errors.New("自定义角色不存在或已删除。")
+	}
 	if !hasPromptVersion(file.Prompts[role], versionID) {
 		return errors.New("角色提示词版本不存在。")
 	}
-	conf := file.Roles[role]
-	conf.PromptCurrent = versionID
-	file.Roles[role] = conf
+	if at := customRoleIndex(file.CustomRoles, role); at >= 0 {
+		file.CustomRoles[at].PromptCurrent = versionID
+	} else {
+		conf := file.Roles[role]
+		conf.PromptCurrent = versionID
+		file.Roles[role] = conf
+	}
 	if err := store.Save(rolesFileName, file); err != nil {
 		return errors.New("保存本机角色提示词失败，请检查目录权限；未替换原配置。")
 	}

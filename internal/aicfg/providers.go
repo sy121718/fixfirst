@@ -83,17 +83,25 @@ type RoleBinding struct {
 
 type roleSettings struct {
 	RoleBinding
-	Skills          []string `json:"skills,omitempty"`
-	Tools           []string `json:"tools,omitempty"`
-	PromptCurrent   string   `json:"promptCurrent,omitempty"`
-	ReasoningEffort string   `json:"reasoningEffort,omitempty"`
-	MaxOutputTokens int      `json:"maxOutputTokens,omitempty"`
+	Skills              []string `json:"skills,omitempty"`
+	Tools               []string `json:"tools,omitempty"`
+	PromptCurrent       string   `json:"promptCurrent,omitempty"`
+	ReasoningEffort     string   `json:"reasoningEffort,omitempty"`
+	MaxOutputTokens     int      `json:"maxOutputTokens,omitempty"`
+	ContextWindowTokens int      `json:"contextWindowTokens,omitempty"`
+}
+
+type customRoleSettings struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	roleSettings
 }
 
 type rolesFile struct {
-	Version int                     `json:"version"`
-	Roles   map[string]roleSettings `json:"roles"`
-	Prompts map[string]promptSet    `json:"prompts,omitempty"`
+	Version     int                     `json:"version"`
+	Roles       map[string]roleSettings `json:"roles"`
+	CustomRoles []customRoleSettings    `json:"customRoles,omitempty"`
+	Prompts     map[string]promptSet    `json:"prompts,omitempty"`
 }
 
 type promptSet struct {
@@ -507,6 +515,18 @@ func readRolesFile(store *localcfg.Store) (rolesFile, bool, error) {
 			return rolesFile{}, false, errors.New("本机团队角色配置包含未知角色或非法值，未覆盖原文件。")
 		}
 	}
+	ids, names := map[string]bool{}, map[string]bool{}
+	for _, role := range file.CustomRoles {
+		if !validCustomRoleID(role.ID) || role.Name == "" || strings.IndexFunc(role.Name, unicode.IsControl) != -1 ||
+			ids[role.ID] || names[strings.ToLower(role.Name)] || isRoleKey(role.Name) ||
+			strings.IndexFunc(role.Provider+role.Model, unicode.IsControl) != -1 || strings.Contains(role.Model, providerIDSeparator) {
+			return rolesFile{}, false, errors.New("本机自定义角色配置无效，未覆盖原文件。")
+		}
+		ids[role.ID], names[strings.ToLower(role.Name)] = true, true
+		if role.PromptCurrent != "" && !hasPromptVersion(file.Prompts[role.ID], role.PromptCurrent) {
+			return rolesFile{}, false, errors.New("本机自定义角色提示词版本无效，未覆盖原文件。")
+		}
+	}
 	return file, true, nil
 }
 
@@ -575,6 +595,7 @@ func SaveRoleModels(bindings map[string]RoleBinding) error {
 	}
 	settings := make(map[string]roleSettings, len(RoleKeys))
 	prompts := map[string]promptSet(nil)
+	customRoles := existing.CustomRoles
 	if ok {
 		for role, conf := range existing.Roles {
 			settings[role] = conf
@@ -617,7 +638,7 @@ func SaveRoleModels(bindings map[string]RoleBinding) error {
 			return errors.New("保存本机模型供应商失败，请检查目录权限；未替换原配置。")
 		}
 	}
-	if err := store.Save(rolesFileName, rolesFile{Version: rolesFileVer, Roles: settings, Prompts: prompts}); err != nil {
+	if err := store.Save(rolesFileName, rolesFile{Version: rolesFileVer, Roles: settings, CustomRoles: customRoles, Prompts: prompts}); err != nil {
 		return errors.New("保存本机团队角色失败，请检查目录权限；未替换原配置。")
 	}
 	return nil
@@ -752,6 +773,16 @@ func ModelOptions() ([]ModelOption, error) {
 	}
 	if ok {
 		for _, conf := range settings.Roles {
+			if conf.Model == "" {
+				continue
+			}
+			p, err := currentProvider(conf.Provider)
+			if err != nil {
+				continue
+			}
+			add(p, conf.Model)
+		}
+		for _, conf := range settings.CustomRoles {
 			if conf.Model == "" {
 				continue
 			}

@@ -117,6 +117,9 @@ func TestRolePromptCompositionAndOptions(t *testing.T) {
 	if err := ValidateRolePrompts(map[string]string{"other": "x"}); err == nil {
 		t.Fatal("未知角色应被拒绝")
 	}
+	if err := ValidateRolePrompts(map[string]string{"补充分析员": "只补充转化路径"}, "补充分析员"); err != nil {
+		t.Fatal("自定义角色提示词应被允许", err)
+	}
 
 	_, s := testStore(t)
 	req := teamRequest()
@@ -132,10 +135,75 @@ func TestRolePromptCompositionAndOptions(t *testing.T) {
 	}
 }
 
+type customRunner struct {
+	roles []string
+	sys   map[string]string
+}
+
+func (r *customRunner) Chat(context.Context, string, string, string) (Reply, error) {
+	return Reply{}, errors.New("应走 ChatWithOptions")
+}
+
+func (r *customRunner) ChatWithOptions(_ context.Context, _, system, _ string, opts CallOptions) (Reply, error) {
+	r.roles = append(r.roles, opts.Role)
+	if r.sys == nil {
+		r.sys = map[string]string{}
+	}
+	r.sys[opts.Role] = system
+	switch opts.Role {
+	case "review":
+		return Reply{Text: `{"reviews":[{"id":"S1","decision":"accept"},{"id":"T1","decision":"accept"},{"id":"C1-1","decision":"accept"}]}`}, nil
+	case "technical":
+		return Reply{Text: techReply}, nil
+	default:
+		return Reply{Text: searchReply}, nil
+	}
+}
+
+func TestCustomRoleParticipatesWithUniqueCandidateIDs(t *testing.T) {
+	_, s := testStore(t)
+	req := teamRequest()
+	req.Engine = EngineTeam
+	req.Custom = []CustomRoleRun{{Name: "转化路径分析员", Profile: "custom-profile"}}
+	req.RolePrompts = map[string]string{"转化路径分析员": "只补充转化路径"}
+	req.MaxCalls = 4
+	runner := &customRunner{}
+	runID, err := s.Start(t.Context(), req, runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, role := range runner.roles {
+		seen[role] = true
+	}
+	if !seen["转化路径分析员"] || !seen["search"] || !seen["technical"] || !seen["review"] {
+		t.Fatalf("实际调用角色 = %+v", runner.roles)
+	}
+	if !strings.Contains(runner.sys["转化路径分析员"], "只补充转化路径") {
+		t.Fatal("自定义角色提示词未进入系统提示")
+	}
+	detail, err := s.Detail(t.Context(), req.Scope, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, finding := range detail.Findings {
+		if finding.ID == "C1-1" && finding.Role == "转化路径分析员" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("缺少自定义角色发现: %+v", detail.Findings)
+	}
+	if detail.Run.CallCount != 4 || !strings.Contains(detail.Run.Report, "转化路径分析员") {
+		t.Fatalf("运行记录 = %+v", detail.Run)
+	}
+}
+
 func TestOptionalPriorityOnlyAcceptsPublicEnum(t *testing.T) {
 	for _, token := range []string{`"high"`, `"medium"`, `"low"`, `""`, `null`, `2`, `"do not persist this"`} {
 		text := strings.Replace(searchReply, `"kind":`, `"priority":`+token+`,"kind":`, 1)
-		_, err := analyze(text, "search", []brief{{ID: "E1"}})
+		_, err := analyze(text, "search", "S", []brief{{ID: "E1"}})
 		valid := token == `"high"` || token == `"medium"` || token == `"low"`
 		if (err == nil) != valid || (err != nil && strings.Contains(err.Error(), token)) {
 			t.Fatalf("priority=%s 校验不符或返回了原文: %v", token, err)

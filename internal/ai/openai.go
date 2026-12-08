@@ -11,17 +11,17 @@ import (
 
 // ChatStep 执行一次可能带工具调用的 OpenAI 兼容请求；只读工具由调用方执行。
 func (c *Client) ChatStep(ctx context.Context, messages []ChatMessage, tools []ChatToolSpec) (ChatStep, error) {
-	if c.backend != BackendOpenAI {
-		return ChatStep{}, errors.New("ai: 工具调用只支持 OpenAI 兼容接口")
-	}
-	if c.cfg.APIKey == "" {
-		return ChatStep{}, fmt.Errorf("%w: OpenAI 兼容后端缺少 API key", ErrNotConfigured)
-	}
 	if c.cfg.ChatModel == "" {
 		return ChatStep{}, fmt.Errorf("%w: 缺少对话模型", ErrNotConfigured)
 	}
 	if err := validateChatTools(tools); err != nil {
 		return ChatStep{}, err
+	}
+	if c.backend == BackendOllama {
+		return c.chatStepOllama(ctx, messages, tools)
+	}
+	if c.cfg.APIKey == "" {
+		return ChatStep{}, fmt.Errorf("%w: OpenAI 兼容后端缺少 API key", ErrNotConfigured)
 	}
 	total := 0
 	wireMessages := make([]map[string]any, 0, len(messages))
@@ -123,6 +123,87 @@ func (c *Client) ChatStep(ctx context.Context, messages []ChatMessage, tools []C
 			id = fmt.Sprintf("call_%d", i+1)
 		}
 		step.ToolCalls = append(step.ToolCalls, ChatToolCall{ID: id, Name: name, Arguments: json.RawMessage(args)})
+	}
+	return step, nil
+}
+
+// chatStepOllama 使用 Ollama /api/chat 的 tools 字段；工具结果不带调用 ID。
+func (c *Client) chatStepOllama(ctx context.Context, messages []ChatMessage, tools []ChatToolSpec) (ChatStep, error) {
+	total := 0
+	wireMessages := make([]map[string]any, 0, len(messages))
+	for _, message := range messages {
+		switch message.Role {
+		case "system", "user", "assistant", "tool":
+		default:
+			return ChatStep{}, errors.New("ai: 工具循环消息角色无效")
+		}
+		total += len(message.Content)
+		if total > 256<<10 {
+			return ChatStep{}, errors.New("ai: 工具循环上下文过大")
+		}
+		wire := map[string]any{"role": message.Role, "content": message.Content}
+		if len(message.ToolCalls) > 0 {
+			calls := make([]map[string]any, 0, len(message.ToolCalls))
+			for _, call := range message.ToolCalls {
+				var args any = map[string]any{}
+				if len(call.Arguments) > 0 {
+					if json.Unmarshal(call.Arguments, &args) != nil {
+						return ChatStep{}, errors.New("ai: 工具调用参数不是有效 JSON")
+					}
+				}
+				calls = append(calls, map[string]any{"function": map[string]any{"name": call.Name, "arguments": args}})
+			}
+			wire["tool_calls"] = calls
+		}
+		wireMessages = append(wireMessages, wire)
+	}
+	payload := map[string]any{"model": c.cfg.ChatModel, "messages": wireMessages, "stream": false}
+	if c.cfg.MaxOutputTokens > 0 {
+		payload["options"] = map[string]any{"num_predict": c.cfg.MaxOutputTokens}
+	}
+	if len(tools) > 0 {
+		defs := make([]map[string]any, 0, len(tools))
+		for _, tool := range tools {
+			defs = append(defs, map[string]any{
+				"type": "function",
+				"function": map[string]any{
+					"name": tool.Name, "description": tool.Description, "parameters": tool.Parameters,
+				},
+			})
+		}
+		payload["tools"] = defs
+	}
+	var resp struct {
+		Model   string `json:"model"`
+		Message struct {
+			Content   string `json:"content"`
+			ToolCalls []struct {
+				Function struct {
+					Name      string          `json:"name"`
+					Arguments json.RawMessage `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"message"`
+		Prompt *int `json:"prompt_eval_count"`
+		Eval   *int `json:"eval_count"`
+	}
+	if err := c.postJSON(ctx, c.ollamaURL("/api/chat"), payload, &resp, false); err != nil {
+		return ChatStep{}, err
+	}
+	step := ChatStep{Text: resp.Message.Content, Model: resp.Model, InputTokens: resp.Prompt, OutputTokens: resp.Eval}
+	for i, call := range resp.Message.ToolCalls {
+		name := strings.TrimSpace(call.Function.Name)
+		if name == "" {
+			return ChatStep{}, errors.New("ai: 工具调用缺少名称")
+		}
+		args := strings.TrimSpace(string(call.Function.Arguments))
+		if args == "" || args == "null" {
+			args = "{}"
+		}
+		if !json.Valid([]byte(args)) {
+			return ChatStep{}, errors.New("ai: 工具调用参数不是有效 JSON")
+		}
+		step.ToolCalls = append(step.ToolCalls, ChatToolCall{ID: fmt.Sprintf("call_%d", i+1), Name: name, Arguments: json.RawMessage(args)})
 	}
 	return step, nil
 }

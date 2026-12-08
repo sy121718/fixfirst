@@ -35,11 +35,18 @@ type Request struct {
 	Template, Question, Engine   string
 	Analyst, Technical, Reviewer string
 	Evidence                     []Evidence
-	// RolePrompts 是用户设置的角色附加提示词，键为引擎角色 search/technical/review/single。
+	// RolePrompts 是用户设置的角色附加提示词，键为引擎角色 search/technical/review/single 或自定义角色名。
 	// 固定 JSON 协议仍由引擎追加在正文之后，调用方不能覆盖。
 	RolePrompts map[string]string
-	MaxCalls    int
-	Confirmed   bool
+	// Custom 是本次团队分析额外启用的自定义分析员；Name 同时作为事件与发现中的角色标签。
+	Custom    []CustomRoleRun
+	MaxCalls  int
+	Confirmed bool
+}
+
+// CustomRoleRun 是一个已确认的自定义分析员及其模型配置标识。
+type CustomRoleRun struct {
+	Name, Profile string
 }
 
 // Runner 按本次选定配置进行文本调用，必须响应 ctx；不得保存或返回私有推理。

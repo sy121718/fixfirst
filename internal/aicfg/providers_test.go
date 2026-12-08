@@ -187,13 +187,13 @@ func TestRoleConfigAndPromptVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := RoleConfig{Provider: p.ID, Model: "m1", Skills: []string{"geo"}, ReasoningEffort: "high", MaxOutputTokens: 4096}
+	cfg := RoleConfig{Provider: p.ID, Model: "m1", Skills: []string{"geo"}, ReasoningEffort: "high", MaxOutputTokens: 4096, ContextWindowTokens: 128000}
 	if err := SaveRoleConfig(RoleMain, cfg); err != nil {
 		t.Fatal(err)
 	}
 	configs, err := RoleConfigs()
 	if err != nil || configs[RoleMain].ReasoningEffort != "high" || configs[RoleMain].MaxOutputTokens != 4096 ||
-		!slices.Equal(configs[RoleMain].Skills, []string{"geo"}) {
+		configs[RoleMain].ContextWindowTokens != 128000 || !slices.Equal(configs[RoleMain].Skills, []string{"geo"}) {
 		t.Fatalf("RoleConfigs = %+v, %v", configs, err)
 	}
 
@@ -229,6 +229,45 @@ func TestRoleConfigAndPromptVersions(t *testing.T) {
 	}
 	if err := RestoreRolePrompt(RoleMain, "missing"); err == nil {
 		t.Fatal("未知版本应被拒绝")
+	}
+}
+
+func TestCustomRoleCRUDAndPromptVersions(t *testing.T) {
+	t.Setenv("MYGO_SEO_HOME", t.TempDir())
+	p, err := (ProviderEditor{Name: "本地", Backend: ai.BackendOllama, BaseURL: "http://127.0.0.1:11434", Models: []string{"m1", "m2"}}).SaveProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	role, err := SaveCustomRole(CustomRole{Name: "转化路径分析员", RoleConfig: RoleConfig{Provider: p.ID, Model: "m1", MaxOutputTokens: 2048}})
+	if err != nil || !validCustomRoleID(role.ID) {
+		t.Fatalf("保存自定义角色 = %+v, %v", role, err)
+	}
+	roles, err := CustomRoles()
+	if err != nil || len(roles) != 1 || roles[0].Name != "转化路径分析员" || roles[0].MaxOutputTokens != 2048 {
+		t.Fatalf("CustomRoles = %+v, %v", roles, err)
+	}
+	version, err := SaveRolePrompt(role.ID, "只补充转化路径，不重复其他角色。", "")
+	if err != nil || version.ID != "v1" {
+		t.Fatalf("自定义提示词版本 = %+v, %v", version, err)
+	}
+	versions, current, err := RolePrompts(role.ID)
+	if err != nil || len(versions) != 1 || current != "v1" {
+		t.Fatalf("自定义版本读取 = %+v %s, %v", versions, current, err)
+	}
+	if _, err := SaveCustomRole(CustomRole{Name: "转化路径分析员", RoleConfig: RoleConfig{Provider: p.ID, Model: "m2"}}); err == nil {
+		t.Fatal("重名自定义角色应被拒绝")
+	}
+	if _, err := SaveCustomRole(CustomRole{Name: "search", RoleConfig: RoleConfig{Provider: p.ID, Model: "m1"}}); err == nil {
+		t.Fatal("内置角色名应被拒绝")
+	}
+	if _, err := SaveCustomRole(CustomRole{RoleConfig: RoleConfig{Provider: p.ID, Model: "m1"}}); err == nil {
+		t.Fatal("空名称应被拒绝")
+	}
+	if err := DeleteCustomRole(role.ID); err != nil {
+		t.Fatal(err)
+	}
+	if roles, err := CustomRoles(); err != nil || len(roles) != 0 {
+		t.Fatalf("删除后 = %+v, %v", roles, err)
 	}
 }
 

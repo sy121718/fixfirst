@@ -123,6 +123,7 @@ type localTeamRuns struct {
 	clients map[string]*ai.Client
 	roles   map[string]*ai.Client
 	tools   map[string][]roleTool
+	context map[string]int
 }
 
 func (r localTeamRuns) Chat(ctx context.Context, profile, system, user string) (seoteam.Reply, error) {
@@ -136,7 +137,7 @@ func (r localTeamRuns) Chat(ctx context.Context, profile, system, user string) (
 func (r localTeamRuns) ChatWithOptions(ctx context.Context, profile, system, user string, opts seoteam.CallOptions) (seoteam.Reply, error) {
 	if c := r.roles[opts.Role]; c != nil {
 		if len(r.tools[opts.Role]) > 0 {
-			result, logs, err := chatWithRoleTools(ctx, c, system, user, r.tools[opts.Role])
+			result, logs, err := chatWithRoleTools(ctx, c, system, user, r.tools[opts.Role], r.context[opts.Role])
 			return seoteam.Reply{Text: result.Text, Model: result.Model, InputTokens: result.InputTokens,
 				OutputTokens: result.OutputTokens, Tools: logs}, err
 		}
@@ -155,31 +156,54 @@ func (s *Shell) teamRunner(req seoteam.Request) seoteam.Runner {
 		return nil
 	}
 	d := &s.aiWork.draft
-	engineRoles := []string{"single"}
-	configRoles := []string{aicfg.RoleMain}
-	if d.engine == seoteam.EngineTeam {
-		engineRoles = []string{"search", "technical", "review"}
-		configRoles = []string{aicfg.RoleSearch, aicfg.RoleTechnical, aicfg.RoleReview}
+	type roleSpec struct {
+		engineRole string
+		cfg        aicfg.RoleConfig
+		route      string
 	}
-	runs := localTeamRuns{clients: map[string]*ai.Client{}, roles: map[string]*ai.Client{}, tools: map[string][]roleTool{}}
-	for i, engineRole := range engineRoles {
-		cfg := configs[configRoles[i]]
-		roleTools, toolErr := buildRoleTools(cfg.Skills, cfg.Tools, roleToolEvidence(engineRole, req.Evidence))
+	var specs []roleSpec
+	if d.engine == seoteam.EngineTeam {
+		for i, role := range []string{aicfg.RoleSearch, aicfg.RoleTechnical, aicfg.RoleReview} {
+			specs = append(specs, roleSpec{engineRole: []string{"search", "technical", "review"}[i], cfg: configs[role], route: d.routes[i]})
+		}
+		customRoles, customErr := aicfg.CustomRoles()
+		if customErr != nil {
+			return nil
+		}
+		for _, role := range customRoles {
+			ref := aicfg.ModelRef{Provider: role.Provider, Model: role.Model}.String()
+			if ref == "" {
+				return nil
+			}
+			specs = append(specs, roleSpec{engineRole: role.Name, cfg: role.RoleConfig, route: ref})
+		}
+	} else {
+		specs = append(specs, roleSpec{engineRole: "single", cfg: configs[aicfg.RoleMain], route: d.routes[0]})
+	}
+	runs := localTeamRuns{clients: map[string]*ai.Client{}, roles: map[string]*ai.Client{}, tools: map[string][]roleTool{}, context: map[string]int{}}
+	for _, spec := range specs {
+		deps := roleToolDeps{Evidence: roleToolEvidence(spec.engineRole, req.Evidence), AllowReports: spec.engineRole != "review"}
+		if deps.AllowReports {
+			deps.Reports = s.dep.Reports
+			if site, ok := s.aiSite(req.Scope); ok {
+				deps.Scope, deps.SiteKey = site.Scope(), site.Key
+			}
+		}
+		roleTools, toolErr := buildRoleTools(spec.cfg.Skills, spec.cfg.Tools, deps)
 		if toolErr != nil {
 			return nil
 		}
-		raw := d.routes[i]
-		key := raw
-		if ref, err := aicfg.ResolveModel(raw); err == nil {
+		key := spec.route
+		if ref, err := aicfg.ResolveModel(spec.route); err == nil {
 			key = ref.String()
 		}
 		var client *ai.Client
 		for _, option := range d.profiles {
-			if option.ID != key && option.ID != raw {
+			if option.ID != key && option.ID != spec.route {
 				continue
 			}
 			if option.model.Ref.Provider != "" {
-				client, err = option.model.ClientWith(cfg.ReasoningEffort, cfg.MaxOutputTokens)
+				client, err = option.model.ClientWith(spec.cfg.ReasoningEffort, spec.cfg.MaxOutputTokens)
 			} else {
 				client, err = option.client()
 			}
@@ -191,8 +215,9 @@ func (s *Shell) teamRunner(req seoteam.Request) seoteam.Runner {
 		if client == nil {
 			return nil
 		}
-		runs.roles[engineRole] = client
-		runs.tools[engineRole] = roleTools
+		runs.roles[spec.engineRole] = client
+		runs.tools[spec.engineRole] = roleTools
+		runs.context[spec.engineRole] = spec.cfg.ContextWindowTokens
 		if runs.clients[key] == nil {
 			runs.clients[key] = client
 		}

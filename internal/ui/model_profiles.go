@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
@@ -17,9 +18,10 @@ import (
 )
 
 const (
-	providerEditAction   = "settings-provider-edit"
-	providerDeleteAction = "settings-provider-delete"
-	roleEditAction       = "settings-role-edit"
+	providerEditAction     = "settings-provider-edit"
+	providerDeleteAction   = "settings-provider-delete"
+	roleEditAction         = "settings-role-edit"
+	customRoleDeleteAction = "settings-custom-role-delete"
 )
 
 var roleEffortLabels = []string{"未设置", "低", "中", "高"}
@@ -43,9 +45,13 @@ type profileForms struct {
 	providerModels                    providerModels
 	roles                             map[string]aicfg.RoleBinding
 	roleConfigs                       map[string]aicfg.RoleConfig
+	customRoles                       []aicfg.CustomRole
+	customDeleteID, customDeleteName  string
 	rolesLoaded                       bool
 	roleReadError, roleNotice         string
 	roleID                            string
+	roleCustom                        bool
+	roleName, roleNameInitial         string
 	roleInitial, roleDraft            aicfg.RoleConfig
 	rolePromptVersions                []aicfg.PromptVersion
 	rolePromptCurrent                 string
@@ -55,7 +61,10 @@ type profileForms struct {
 	rolePromptInitialText             string
 	roleMaxTokens                     string
 	roleMaxTokensInitial              string
+	roleContextWindow                 string
+	roleContextWindowInitial          string
 	rolePromptPreview                 bool
+	roleDiffOpen                      bool
 	roleEditNotice                    string
 	roleSkillOptions                  []skillEntry
 	roleSkillSelected                 map[string]bool
@@ -155,7 +164,12 @@ func (s *Shell) loadModelRoles() {
 		s.rolesLoaded, s.roleReadError = false, err.Error()
 		return
 	}
-	s.rolesLoaded, s.roleReadError, s.roles, s.roleConfigs = true, "", roles, configs
+	customRoles, err := aicfg.CustomRoles()
+	if err != nil {
+		s.rolesLoaded, s.roleReadError = false, err.Error()
+		return
+	}
+	s.rolesLoaded, s.roleReadError, s.roles, s.roleConfigs, s.customRoles = true, "", roles, configs, customRoles
 }
 
 func (s *Shell) beginProvider(id, action string) {
@@ -265,6 +279,21 @@ func renderModelProfiles(c *ui.Context, s *Shell, t *ui.Theme) {
 		s.renderProviderEdit(c, t, busy)
 	case s.actionOpen(roleEditAction):
 		s.renderRoleEdit(c, t)
+	case s.actionOpen(customRoleDeleteAction):
+		s.renderAction(c, actionSpec{ID: customRoleDeleteAction, Title: "删除自定义角色"}, func() {
+			settingsNote(c, "只删除本机自定义角色「"+s.customDeleteName+"」及其提示词版本。已保存的运行记录保留当时的角色名。", t.Warning)
+			settingsNote(c, s.roleNotice, t.TextMuted)
+		}, func() {
+			if ui.Button(c, "确认删除自定义角色").TextColor(t.Danger).Clicked() {
+				if err := aicfg.DeleteCustomRole(s.customDeleteID); err != nil {
+					s.roleNotice = err.Error()
+					return
+				}
+				s.roleNotice = "已删除自定义角色。"
+				s.closeAction()
+				s.loadProviders()
+			}
+		})
 	case s.actionOpen(providerDeleteAction):
 		s.renderAction(c, actionSpec{ID: providerDeleteAction, Title: "删除模型供应商"}, func() {
 			settingsNote(c, "只删除本机供应商「"+s.providerInitial.Name+"」及其保存的模型名。绑定它的角色会显示为未绑定，不会改用其他模型。", t.Warning)
@@ -331,6 +360,40 @@ func renderModelRoles(c *ui.Context, s *Shell, t *ui.Theme) {
 				}
 			})
 		}
+		sectionHeading(c, t, "自定义角色", "团队模式下额外参与，使用全部已授权证据")
+		if len(s.customRoles) == 0 {
+			settingsNote(c, "尚未添加自定义角色。它们会自动参与团队模式，不需要在每次运行时选择。", t.TextMuted)
+		}
+		for _, role := range s.customRoles {
+			row := c.Key("custom-role-" + role.ID)
+			ui.Row(row).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
+				summary := role.Name + " · " + modelRoleLabel(role.RoleBinding, s.providerList)
+				var parts []string
+				if role.PromptCurrent != "" {
+					parts = append(parts, "提示词 "+role.PromptCurrent)
+				}
+				if len(role.Skills) > 0 {
+					parts = append(parts, fmt.Sprintf("技能 %d", len(role.Skills)))
+				}
+				if len(role.Tools) > 0 {
+					parts = append(parts, fmt.Sprintf("工具 %d", len(role.Tools)))
+				}
+				if len(parts) > 0 {
+					summary += " · " + strings.Join(parts, " · ")
+				}
+				ui.Text(row, summary).FontSize(12).TextColor(t.TextMuted).Grow(1).MinWidth(0)
+				if ui.Button(row, "编辑角色 "+role.Name).Clicked() {
+					s.beginCustomRole(role.ID)
+				}
+				if ui.Button(row, "删除角色 "+role.Name).Clicked() {
+					s.customDeleteID, s.customDeleteName = role.ID, role.Name
+					s.openAction(customRoleDeleteAction)
+				}
+			})
+		}
+		if ui.Button(c, "新建自定义角色").Clicked() {
+			s.beginCustomRole("")
+		}
 		settingsNote(c, s.rolesProblem(), t.Warning)
 		settingsNote(c, s.roleNotice, t.TextMuted)
 	})
@@ -342,6 +405,29 @@ func promptVersionLabel(version aicfg.PromptVersion) string {
 		label += " · " + version.Note
 	}
 	return label
+}
+
+func isBuiltinRoleName(name string) bool {
+	for key, label := range modelRoleLabels {
+		if strings.EqualFold(name, key) || strings.EqualFold(name, label) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Shell) roleDisplayLabel() string {
+	if s.roleCustom {
+		return s.roleName
+	}
+	return modelRoleLabels[s.roleID]
+}
+
+func (s *Shell) roleEngineKey() string {
+	if s.roleCustom {
+		return s.roleName
+	}
+	return engineRoleFor(s.roleID)
 }
 
 func engineRoleFor(role string) string {
@@ -367,6 +453,37 @@ func (s *Shell) beginRole(role string) {
 		s.roleNotice = err.Error()
 		return
 	}
+	s.beginRoleConfig(role, false, "", cfg, versions, current)
+}
+
+func (s *Shell) beginCustomRole(id string) {
+	cfg := aicfg.RoleConfig{}
+	name := ""
+	versions := []aicfg.PromptVersion(nil)
+	current := ""
+	if id != "" {
+		found := false
+		for _, role := range s.customRoles {
+			if role.ID == id {
+				cfg, name, found = role.RoleConfig, role.Name, true
+				break
+			}
+		}
+		if !found {
+			s.roleNotice = "自定义角色不存在或已删除。"
+			return
+		}
+		var err error
+		versions, current, err = aicfg.RolePrompts(id)
+		if err != nil {
+			s.roleNotice = err.Error()
+			return
+		}
+	}
+	s.beginRoleConfig(id, true, name, cfg, versions, current)
+}
+
+func (s *Shell) beginRoleConfig(role string, custom bool, name string, cfg aicfg.RoleConfig, versions []aicfg.PromptVersion, current string) {
 	text, currentFound := "", false
 	for _, version := range versions {
 		if version.ID == current {
@@ -381,7 +498,11 @@ func (s *Shell) beginRole(role string) {
 	if text == "" && !currentFound {
 		text = def
 	}
-	s.roleID = role
+	s.roleID, s.roleCustom = role, custom
+	s.roleName, s.roleNameInitial = name, name
+	if custom && s.roleName == "" {
+		s.roleName = "新自定义角色"
+	}
 	s.roleInitial, s.roleDraft = cfg, cfg
 	s.rolePromptVersions, s.rolePromptCurrent = versions, current
 	s.rolePromptView = "默认提示词"
@@ -398,7 +519,12 @@ func (s *Shell) beginRole(role string) {
 		s.roleMaxTokens = strconv.Itoa(cfg.MaxOutputTokens)
 		s.roleMaxTokensInitial = s.roleMaxTokens
 	}
-	s.rolePromptPreview, s.roleEditNotice = false, ""
+	s.roleContextWindow, s.roleContextWindowInitial = "", ""
+	if cfg.ContextWindowTokens > 0 {
+		s.roleContextWindow = strconv.Itoa(cfg.ContextWindowTokens)
+		s.roleContextWindowInitial = s.roleContextWindow
+	}
+	s.rolePromptPreview, s.roleDiffOpen, s.roleEditNotice = false, false, ""
 	s.roleSkillOptions = loadSkillCatalog()
 	availableSkills := make(map[string]bool, len(s.roleSkillOptions))
 	for _, skill := range s.roleSkillOptions {
@@ -453,11 +579,14 @@ func (s *Shell) syncRoleTools() {
 func roleConfigEqual(a, b aicfg.RoleConfig) bool {
 	return a.Provider == b.Provider && a.Model == b.Model && a.PromptCurrent == b.PromptCurrent &&
 		a.ReasoningEffort == b.ReasoningEffort && a.MaxOutputTokens == b.MaxOutputTokens &&
+		a.ContextWindowTokens == b.ContextWindowTokens &&
 		slices.Equal(a.Skills, b.Skills) && slices.Equal(a.Tools, b.Tools)
 }
 
 func (s *Shell) roleDirty() bool {
-	return !roleConfigEqual(s.roleDraft, s.roleInitial) || s.rolePromptText != s.rolePromptInitialText || s.roleMaxTokens != s.roleMaxTokensInitial
+	return !roleConfigEqual(s.roleDraft, s.roleInitial) || s.rolePromptText != s.rolePromptInitialText ||
+		s.roleMaxTokens != s.roleMaxTokensInitial || s.roleContextWindow != s.roleContextWindowInitial ||
+		(s.roleCustom && s.roleName != s.roleNameInitial)
 }
 
 func (s *Shell) roleCurrentPromptText() string {
@@ -481,6 +610,18 @@ func (s *Shell) roleMaxTokensValue() (int, error) {
 	return n, nil
 }
 
+func (s *Shell) roleContextWindowValue() (int, error) {
+	text := strings.TrimSpace(s.roleContextWindow)
+	if text == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 0 || n > 2000000 {
+		return 0, errors.New("上下文窗口须在 0 到 2000000 之间。")
+	}
+	return n, nil
+}
+
 func (s *Shell) roleSampleVars(role string) map[string]string {
 	return map[string]string{
 		"site": "示例站点", "template": "关键词与页面机会", "question": "示例问题",
@@ -489,6 +630,12 @@ func (s *Shell) roleSampleVars(role string) map[string]string {
 }
 
 func (s *Shell) roleEditProblem() string {
+	if s.roleCustom {
+		name := strings.TrimSpace(s.roleName)
+		if name == "" || len(name) > 64 || strings.IndexFunc(name, unicode.IsControl) != -1 || isBuiltinRoleName(name) {
+			return "自定义角色名称必须是 1 到 64 个单行字符，且不能与内置角色相同。"
+		}
+	}
 	if s.roleDraft.Provider == "" || s.roleDraft.Model == "" {
 		return "请选择供应商和模型。"
 	}
@@ -500,10 +647,11 @@ func (s *Shell) roleEditProblem() string {
 	if _, err := s.roleMaxTokensValue(); err != nil {
 		return err.Error()
 	}
+	if _, err := s.roleContextWindowValue(); err != nil {
+		return err.Error()
+	}
 	for name := range s.roleToolSelected {
-		switch name {
-		case toolUseSkill, toolListSkills, toolGetEvidence:
-		default:
+		if !knownRoleTool(name) {
 			return "角色包含未知工具：" + name
 		}
 	}
@@ -511,7 +659,11 @@ func (s *Shell) roleEditProblem() string {
 		return "启用 use_skill 需要至少选择一个技能。"
 	}
 	rendered := seoteam.RenderRolePrompt(s.rolePromptText, s.roleSampleVars(s.roleID))
-	if err := seoteam.ValidateRolePrompts(map[string]string{engineRoleFor(s.roleID): rendered}); err != nil {
+	var custom []string
+	if s.roleCustom {
+		custom = append(custom, s.roleName)
+	}
+	if err := seoteam.ValidateRolePrompts(map[string]string{s.roleEngineKey(): rendered}, custom...); err != nil {
 		return err.Error()
 	}
 	return ""
@@ -523,8 +675,12 @@ func (s *Shell) renderRoleEdit(c *ui.Context, t *ui.Theme) {
 		return
 	}
 	role := s.roleID
-	label := modelRoleLabels[role]
-	s.renderAction(c, actionSpec{ID: roleEditAction, Title: "编辑角色：" + label, Drawer: true, Dirty: s.roleDirty()}, func() {
+	label := s.roleDisplayLabel()
+	title := "编辑角色：" + label
+	if s.roleCustom && role == "" {
+		title = "新建自定义角色"
+	}
+	s.renderAction(c, actionSpec{ID: roleEditAction, Title: title, Drawer: true, Dirty: s.roleDirty()}, func() {
 		d := &s.roleDraft
 		settingsNote(c, "角色设置只写入本机 team-roles.json（0600）。模型调用前会再次校验供应商版本。", t.TextMuted)
 		ui.Tabs(c, &s.roleTab, "模型与提示词", "技能", "工具", "参数").Label("角色设置")
@@ -550,6 +706,10 @@ func (s *Shell) renderRoleEdit(c *ui.Context, t *ui.Theme) {
 				{toolUseSkill, "use_skill · 加载已选技能的说明（只读）"},
 				{toolListSkills, "list_skills · 列出已选技能及其说明（只读）"},
 				{toolGetEvidence, "get_evidence · 读取本角色已有的证据摘要（只读）"},
+				{toolListReports, "list_reports · 列出已注册的只读报告（只读）"},
+				{toolRunReport, "run_report · 运行当前站点的只读报告（可能读取 GSC/GA4）"},
+				{toolListMCP, "list_mcp_tools · 列出只读 MCP 工具与需审批的提交/研究工具"},
+				{toolRunMCP, "run_mcp_tool · 调用只读 MCP 工具；提交/研究只返回审批要求"},
 			} {
 				checked := s.roleToolSelected[tool.name]
 				if ui.Checkbox(c, &checked, tool.label).Changed() {
@@ -557,8 +717,8 @@ func (s *Shell) renderRoleEdit(c *ui.Context, t *ui.Theme) {
 					s.syncRoleTools()
 				}
 			}
-			settingsNote(c, "use_skill 需要先选技能；复核员不会通过 get_evidence 扩大证据白名单。工具只读，仅用于工作台分析；对话暂不执行工具。", t.Warning)
-			settingsNote(c, "仅 OpenAI 兼容端点执行工具；Ollama 会退回纯文本。默认不启用。", t.Warning)
+			settingsNote(c, "use_skill 需要先选技能；复核员不会通过 get_evidence 或报告工具扩大证据白名单。只读工具用于工作台分析；提交/研究只生成审批要求。", t.Warning)
+			settingsNote(c, "OpenAI 兼容与 Ollama 均会尝试工具调用；所选模型本身须支持 tools，否则该次调用会按协议失败。默认不启用。", t.Warning)
 		case 3:
 			formField(c, t, "请求参数", func() {
 				idx := slices.Index(roleEffortValues, d.ReasoningEffort)
@@ -569,9 +729,13 @@ func (s *Shell) renderRoleEdit(c *ui.Context, t *ui.Theme) {
 					d.ReasoningEffort = roleEffortValues[idx]
 				}
 				ui.TextInput(c, &s.roleMaxTokens).FillWidth().Label("最大输出 token").Placeholder("0 表示不设置")
+				ui.TextInput(c, &s.roleContextWindow).FillWidth().Label("上下文窗口 token").Placeholder("0 表示不限制；仅作本地预算")
 			})
-			settingsNote(c, "思考强度仅对 OpenAI 兼容端点透传；Ollama 会忽略。上下文窗口目前只作说明，不做自动压缩。", t.TextMuted)
+			settingsNote(c, "思考强度仅对 OpenAI 兼容端点透传；Ollama 会忽略。上下文窗口是本地字符预算：超出时会压缩较早历史与工具结果，不调用模型生成摘要。", t.TextMuted)
 		default:
+			if s.roleCustom {
+				settingsInput(c, t, "角色名称", &s.roleName, "例如：转化路径分析员", false)
+			}
 			formField(c, t, "模型", func() {
 				ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 					providerLabel := "未选择供应商"
@@ -641,12 +805,30 @@ func (s *Shell) renderRoleEdit(c *ui.Context, t *ui.Theme) {
 					}
 				})
 				settingsNote(c, "固定 JSON 协议会追加在提示词之后；选择旧版本后保存会生成新版本。", t.TextMuted)
+				if current := s.roleCurrentPromptText(); s.rolePromptText != current {
+					ui.Collapsible(c, "查看与当前版本的差异", &s.roleDiffOpen, func() {
+						for i, line := range promptDiff(current, s.rolePromptText) {
+							if i >= 200 {
+								ui.Text(c, "… 差异过长，仅显示前 200 行").FontSize(12).TextColor(t.TextMuted)
+								break
+							}
+							color := t.TextMuted
+							switch line.Kind {
+							case '+':
+								color = t.Success
+							case '-':
+								color = t.Danger
+							}
+							ui.Text(c, string(line.Kind)+" "+line.Text).FontSize(12).TextColor(color)
+						}
+					})
+				}
 			})
 			if s.rolePromptPreview {
 				rendered := seoteam.RenderRolePrompt(s.rolePromptText, s.roleSampleVars(role))
 				uiCard(c, t, func() {
 					ui.Text(c, "组合后的系统提示词（示例变量）").FontSize(12).FontWeight(600)
-					ui.Text(c, seoteam.RoleSystemPrompt(engineRoleFor(role), rendered)).FontSize(12).TextColor(t.TextMuted).MaxLines(30)
+					ui.Text(c, seoteam.RoleSystemPrompt(s.roleEngineKey(), rendered)).FontSize(12).TextColor(t.TextMuted).MaxLines(30)
 				})
 			}
 		}
@@ -659,20 +841,51 @@ func (s *Shell) renderRoleEdit(c *ui.Context, t *ui.Theme) {
 				s.roleEditNotice = err.Error()
 				return
 			}
-			cfg.MaxOutputTokens = maxTokens
-			if s.rolePromptText != s.roleCurrentPromptText() {
-				version, err := aicfg.SaveRolePrompt(role, s.rolePromptText, "")
-				if err != nil {
-					s.roleEditNotice = err.Error()
-					return
-				}
-				cfg.PromptCurrent = version.ID
-			}
-			if err := aicfg.SaveRoleConfig(role, cfg); err != nil {
+			contextTokens, err := s.roleContextWindowValue()
+			if err != nil {
 				s.roleEditNotice = err.Error()
 				return
 			}
-			s.roleNotice = label + "设置已保存。"
+			cfg.MaxOutputTokens = maxTokens
+			cfg.ContextWindowTokens = contextTokens
+			if s.roleCustom {
+				name := strings.TrimSpace(s.roleName)
+				if role == "" {
+					saved, err := aicfg.SaveCustomRole(aicfg.CustomRole{Name: name, RoleConfig: cfg})
+					if err != nil {
+						s.roleEditNotice = err.Error()
+						return
+					}
+					role, s.roleID = saved.ID, saved.ID
+				}
+				if s.rolePromptText != s.roleCurrentPromptText() {
+					version, err := aicfg.SaveRolePrompt(role, s.rolePromptText, "")
+					if err != nil {
+						s.roleEditNotice = err.Error()
+						return
+					}
+					cfg.PromptCurrent = version.ID
+				}
+				if _, err := aicfg.SaveCustomRole(aicfg.CustomRole{ID: role, Name: name, RoleConfig: cfg}); err != nil {
+					s.roleEditNotice = err.Error()
+					return
+				}
+				s.roleNotice = name + "设置已保存。"
+			} else {
+				if s.rolePromptText != s.roleCurrentPromptText() {
+					version, err := aicfg.SaveRolePrompt(role, s.rolePromptText, "")
+					if err != nil {
+						s.roleEditNotice = err.Error()
+						return
+					}
+					cfg.PromptCurrent = version.ID
+				}
+				if err := aicfg.SaveRoleConfig(role, cfg); err != nil {
+					s.roleEditNotice = err.Error()
+					return
+				}
+				s.roleNotice = label + "设置已保存。"
+			}
 			s.closeAction()
 			s.loadProviders()
 		}
