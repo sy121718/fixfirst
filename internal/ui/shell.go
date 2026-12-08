@@ -136,10 +136,10 @@ type Shell struct {
 	auditForms
 	profileForms
 	workspaceStorage
-	updateCheck   settingsCheck
-	updateURL     string
-	siteDetail    siteDetailState
-	aiWork        aiWorkspaceState
+	updateCheck settingsCheck
+	updateURL   string
+	siteDetail  siteDetailState
+	aiWork      aiWorkspaceState
 
 	// 本机只读数据每帧读盘代价高，按面板缓存并在进入时失效。
 	skillsCache   panelCache[[]Skill]

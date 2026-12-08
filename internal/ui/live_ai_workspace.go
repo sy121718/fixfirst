@@ -187,7 +187,7 @@ func (s *Shell) teamRunner(req seoteam.Request, notify func()) seoteam.Runner {
 		if deps.AllowReports {
 			deps.Reports = s.dep.Reports
 			if site, ok := s.aiSite(req.Scope); ok {
-				deps.Scope, deps.SiteKey = site.Scope(), site.Key
+				deps.Scope, deps.SiteKey, deps.GA4Property = site.Scope(), site.Key, site.GA4Property
 			}
 			role, siteKey := spec.engineRole, deps.SiteKey
 			deps.RequestApproval = func(ctx context.Context, tool, params string) (bool, error) {

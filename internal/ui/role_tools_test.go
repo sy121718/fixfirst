@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -31,7 +32,7 @@ func (f *fakeReportRunner) RunReport(_ context.Context, req contracts.Request) (
 func TestRoleReportToolsStayReadOnlyAndScopeBound(t *testing.T) {
 	reports := &fakeReportRunner{}
 	scope := contracts.Scope{Level: contracts.ScopeSite, WorkspaceID: 7, SiteID: 42}
-	deps := roleToolDeps{Reports: reports, Scope: scope, SiteKey: "sc-domain:example.test", AllowReports: true}
+	deps := roleToolDeps{Reports: reports, Scope: scope, SiteKey: "sc-domain:example.test", GA4Property: "properties/123", AllowReports: true}
 	tools, err := buildRoleTools(nil, []string{toolListReports, toolRunReport}, deps)
 	if err != nil || len(tools) != 2 {
 		t.Fatalf("tools = %+v, %v", tools, err)
@@ -45,14 +46,15 @@ func TestRoleReportToolsStayReadOnlyAndScopeBound(t *testing.T) {
 	if _, err := run.Run(context.Background(), json.RawMessage(`{"id":"submit.indexnow"}`)); err == nil {
 		t.Fatal("非报告操作不应可执行")
 	}
-	if _, err := run.Run(context.Background(), json.RawMessage(`{"id":"quick-wins","params":{"days":28,"site":"https://evil.example"}}`)); err != nil {
+	if _, err := run.Run(context.Background(), json.RawMessage(`{"id":"quick-wins","params":{"days":28,"site":"https://evil.example","siteUrl":"https://evil.example","property":"properties/evil"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	if reports.request.Operation != "report.quick-wins" || reports.request.Scope != scope {
 		t.Fatalf("报告请求 = %+v", reports.request)
 	}
 	var params map[string]any
-	if json.Unmarshal(reports.request.Params, &params) != nil || params["site"] != "sc-domain:example.test" || params["days"] != float64(28) {
+	if json.Unmarshal(reports.request.Params, &params) != nil || params["site"] != "sc-domain:example.test" ||
+		params["siteUrl"] != "sc-domain:example.test" || params["property"] != "sc-domain:example.test" || params["days"] != float64(28) {
 		t.Fatalf("报告参数被模型覆盖或丢失: %s", reports.request.Params)
 	}
 	reviewTools, err := buildRoleTools(nil, []string{toolListReports, toolRunReport}, roleToolDeps{AllowReports: false})
@@ -80,7 +82,7 @@ func TestCompressMessagesKeepsToolPairing(t *testing.T) {
 func TestRoleMCPToolsGateWritesAndPaidResearch(t *testing.T) {
 	reports := &fakeReportRunner{}
 	scope := contracts.Scope{Level: contracts.ScopeSite, WorkspaceID: 7, SiteID: 42}
-	tools, err := buildRoleTools(nil, []string{toolListMCP, toolRunMCP}, roleToolDeps{Reports: reports, Scope: scope, AllowReports: true})
+	tools, err := buildRoleTools(nil, []string{toolListMCP, toolRunMCP}, roleToolDeps{Reports: reports, Scope: scope, SiteKey: "sc-domain:example.test", GA4Property: "properties/123", AllowReports: true})
 	if err != nil || len(tools) != 2 {
 		t.Fatalf("tools = %+v, %v", tools, err)
 	}
@@ -90,12 +92,15 @@ func TestRoleMCPToolsGateWritesAndPaidResearch(t *testing.T) {
 		t.Fatalf("MCP 列表 = %q, %v", text, err)
 	}
 	run, _ := findTool(tools, toolRunMCP)
-	if _, err := run.Run(context.Background(), json.RawMessage(`{"name":"seo_site_sparkline","params":{"days":14}}`)); err != nil {
+	if _, err := run.Run(context.Background(), json.RawMessage(`{"name":"seo_site_sparkline","params":{"days":14,"site":"https://evil.example","siteUrl":"https://evil.example","property":"properties/evil"}}`)); err != nil {
 		t.Fatal(err)
 	}
+	var readParams map[string]any
 	if reports.request.Operation != "mcp.seo_site_sparkline" || reports.request.Scope != scope ||
-		!strings.Contains(string(reports.request.Params), `"days":14`) {
-		t.Fatalf("MCP 读取请求 = %+v", reports.request)
+		json.Unmarshal(reports.request.Params, &readParams) != nil || readParams["site"] != "sc-domain:example.test" ||
+		readParams["siteUrl"] != "sc-domain:example.test" || readParams["property"] != "sc-domain:example.test" ||
+		readParams["days"] != float64(14) {
+		t.Fatalf("MCP 读取请求未锁定站点: %+v %s", reports.request, reports.request.Params)
 	}
 	if _, err := run.Run(context.Background(), json.RawMessage(`{"name":"seo_submit","params":{"action":"indexnow"}}`)); err == nil {
 		t.Fatal("没有审批通道时写操作不能执行")
@@ -104,7 +109,7 @@ func TestRoleMCPToolsGateWritesAndPaidResearch(t *testing.T) {
 	var approvedTool, approvedParams string
 	approvedReports := &fakeReportRunner{}
 	approved, err := buildRoleTools(nil, []string{toolRunMCP}, roleToolDeps{
-		Reports: approvedReports, Scope: scope, AllowReports: true,
+		Reports: approvedReports, Scope: scope, SiteKey: "sc-domain:example.test", AllowReports: true,
 		RequestApproval: func(_ context.Context, tool, params string) (bool, error) {
 			approvedTool, approvedParams = tool, params
 			return true, nil
@@ -126,13 +131,40 @@ func TestRoleMCPToolsGateWritesAndPaidResearch(t *testing.T) {
 
 	deniedReports := &fakeReportRunner{}
 	denied, _ := buildRoleTools(nil, []string{toolRunMCP}, roleToolDeps{
-		Reports: deniedReports, Scope: scope, AllowReports: true,
+		Reports: deniedReports, Scope: scope, SiteKey: "sc-domain:example.test", AllowReports: true,
 		RequestApproval: func(context.Context, string, string) (bool, error) { return false, nil },
 	})
 	deniedRun, _ := findTool(denied, toolRunMCP)
 	text, err = deniedRun.Run(context.Background(), json.RawMessage(`{"name":"seo_research","params":{}}`))
 	if err != nil || !strings.Contains(text, "用户拒绝") || deniedReports.request.Operation != "" {
 		t.Fatalf("拒绝后不应执行: %q %v %+v", text, err, deniedReports.request)
+	}
+}
+
+func TestPinSiteParamsForGA4(t *testing.T) {
+	params := map[string]json.RawMessage{
+		"site":     json.RawMessage(`"https://evil.example"`),
+		"siteUrl":  json.RawMessage(`"https://evil.example"`),
+		"property": json.RawMessage(`"properties/evil"`),
+		"kind":     json.RawMessage(`"ga4"`),
+	}
+	pinSiteParams(params, "sc-domain:example.test", "properties/123")
+	var site, property string
+	_ = json.Unmarshal(params["site"], &site)
+	_ = json.Unmarshal(params["property"], &property)
+	if site != "sc-domain:example.test" || property != "properties/123" {
+		t.Fatalf("GA4 站点参数 = %s / %s", params["site"], params["property"])
+	}
+}
+
+func TestClipToolTextKeepsUTF8(t *testing.T) {
+	text := "中文中文中文"
+	got := clipToolText(text, 4)
+	if !utf8.ValidString(got) || got != "中…" {
+		t.Fatalf("clipToolText = %q", got)
+	}
+	if got := clipToolText("abc", 10); got != "abc" {
+		t.Fatalf("短文本不应截断: %q", got)
 	}
 }
 

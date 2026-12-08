@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"mygo-seo/internal/ai"
 	"mygo-seo/internal/contracts"
@@ -40,6 +41,37 @@ var mcpReadOnlyTools = map[string]bool{
 }
 
 var mcpGatedTools = map[string]bool{"seo_submit": true, "seo_research": true, "seo_run_provider": true}
+
+// mcpCrossSiteTools 是明确允许跨站汇总或与站点无关的工具；其余单站工具强制绑定当前站点。
+var mcpCrossSiteTools = map[string]bool{
+	"seo_sites": true, "seo_list_providers": true, "seo_describe_provider": true,
+	"seo_portfolio_summary": true, "seo_portfolio_rank_tracking": true,
+	"seo_portfolio_notes": true, "seo_portfolio_decay_overview": true,
+}
+
+// pinSiteParams 把模型提供的站点参数覆盖为当前分析站点；GA4 属性优先使用本机绑定。
+func pinSiteParams(params map[string]json.RawMessage, siteKey, ga4Property string) {
+	if siteKey == "" {
+		return
+	}
+	set := func(key, value string) {
+		data, _ := json.Marshal(value)
+		params[key] = data
+	}
+	set("site", siteKey)
+	set("siteUrl", siteKey)
+	set("target", siteKey)
+	kind := ""
+	if raw, ok := params["kind"]; ok {
+		_ = json.Unmarshal(raw, &kind)
+	}
+	if kind == "ga4" && ga4Property != "" {
+		set("property", ga4Property)
+	} else {
+		set("property", siteKey)
+	}
+	delete(params, "siteUrls")
+}
 
 // skillEntry 是角色可选择的技能说明；本地包优先于同名内置说明。
 type skillEntry struct {
@@ -99,6 +131,7 @@ type roleToolDeps struct {
 	Reports         ReportRunner
 	Scope           contracts.Scope
 	SiteKey         string
+	GA4Property     string
 	AllowReports    bool
 	Role            string
 	RequestApproval func(ctx context.Context, tool, params string) (bool, error)
@@ -108,7 +141,11 @@ func clipToolText(text string, max int) string {
 	if len(text) <= max {
 		return text
 	}
-	return text[:max] + "…"
+	cut := max
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + "…"
 }
 
 // roleToolEvidence 只把本角色已获准看到的证据交给 get_evidence；复核员不扩大白名单。
@@ -245,8 +282,7 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 							return "", errors.New("params 必须是 JSON 对象")
 						}
 					}
-					site, _ := json.Marshal(deps.SiteKey)
-					params["site"] = site
+					pinSiteParams(params, deps.SiteKey, deps.GA4Property)
 					payload, _ := json.Marshal(params)
 					result, err := deps.Reports.RunReport(ctx, contracts.Request{Scope: deps.Scope, Operation: "report." + id, Params: payload})
 					if err != nil {
@@ -284,7 +320,7 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 				break
 			}
 			tools = append(tools, roleTool{
-				Name: toolRunMCP, Description: "运行一个只读 MCP 工具；提交/研究工具只会返回审批要求，不会直接执行。",
+				Name: toolRunMCP, Description: "运行一个 MCP 工具；写/付费动作会暂停等待人工审批，批准后按原参数执行。",
 				Parameters: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"MCP 工具名"},"params":{"type":"object","description":"工具参数"}},"required":["name"],"additionalProperties":false}`),
 				Run: func(ctx context.Context, args json.RawMessage) (string, error) {
 					var input struct {
@@ -307,6 +343,9 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 						if err := json.Unmarshal(input.Params, &params); err != nil {
 							return "", errors.New("params 必须是 JSON 对象")
 						}
+					}
+					if !mcpCrossSiteTools[name] {
+						pinSiteParams(params, deps.SiteKey, deps.GA4Property)
 					}
 					if gated {
 						if deps.RequestApproval == nil {

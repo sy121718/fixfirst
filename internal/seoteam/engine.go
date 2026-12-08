@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Start 阻塞至本次运行落账；UI 可放入 goroutine，取消传入 ctx 即停止后续步骤。
@@ -148,7 +149,11 @@ func clipToolOutput(text string) string {
 	if len(text) <= max {
 		return text
 	}
-	return text[:max] + "…"
+	cut := max
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + "…"
 }
 
 func skipped(role, reason string) outcome {

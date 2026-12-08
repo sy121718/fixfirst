@@ -136,6 +136,7 @@ func TestRolePromptCompositionAndOptions(t *testing.T) {
 }
 
 type customRunner struct {
+	mu    sync.Mutex
 	roles []string
 	sys   map[string]string
 }
@@ -145,11 +146,13 @@ func (r *customRunner) Chat(context.Context, string, string, string) (Reply, err
 }
 
 func (r *customRunner) ChatWithOptions(_ context.Context, _, system, _ string, opts CallOptions) (Reply, error) {
+	r.mu.Lock()
 	r.roles = append(r.roles, opts.Role)
 	if r.sys == nil {
 		r.sys = map[string]string{}
 	}
 	r.sys[opts.Role] = system
+	r.mu.Unlock()
 	switch opts.Role {
 	case "review":
 		return Reply{Text: `{"reviews":[{"id":"S1","decision":"accept"},{"id":"T1","decision":"accept"},{"id":"C1-1","decision":"accept"}]}`}, nil
@@ -172,14 +175,21 @@ func TestCustomRoleParticipatesWithUniqueCandidateIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	runner.mu.Lock()
+	roles := append([]string(nil), runner.roles...)
+	systems := make(map[string]string, len(runner.sys))
+	for role, system := range runner.sys {
+		systems[role] = system
+	}
+	runner.mu.Unlock()
 	seen := map[string]bool{}
-	for _, role := range runner.roles {
+	for _, role := range roles {
 		seen[role] = true
 	}
 	if !seen["转化路径分析员"] || !seen["search"] || !seen["technical"] || !seen["review"] {
 		t.Fatalf("实际调用角色 = %+v", runner.roles)
 	}
-	if !strings.Contains(runner.sys["转化路径分析员"], "只补充转化路径") {
+	if !strings.Contains(systems["转化路径分析员"], "只补充转化路径") {
 		t.Fatal("自定义角色提示词未进入系统提示")
 	}
 	detail, err := s.Detail(t.Context(), req.Scope, runID)
