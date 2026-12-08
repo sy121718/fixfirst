@@ -532,7 +532,7 @@ func (s *Shell) renderAIPreview(c *ui.Context) {
 	if hasTools {
 		aiNote(c, "只读工具调用会记入运行详情；最终仍按固定 JSON 协议校验。Ollama 不执行工具。")
 	}
-	aiNote(c, fmt.Sprintf("最多 %d 次模型调用，整次限时 2 分钟。不自动换模型或重试；供应商未提供金额估算或硬金额上限。", r.MaxCalls))
+	aiNote(c, fmt.Sprintf("最多 %d 次模型调用，整次限时 5 分钟；提交、研究与付费工具会暂停等待人工审批（2 分钟有效），批准后按已确认参数执行。", r.MaxCalls))
 	if v.loading != nil {
 		aiNote(c, "正在读取所选范围的本机证据…")
 		return
@@ -611,12 +611,12 @@ func (s *Shell) startAIAnalysis(c *ui.Context) {
 	}
 	req := v.req
 	req.Confirmed = true
-	runner := s.teamRunner(req)
+	runner := s.teamRunner(req, c.Invalidate)
 	if runner == nil {
 		v.err = "未接入已授权的模型执行器，未开始分析。"
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	job := &aiRunJob{started: make(chan string, 1), done: make(chan aiRunEnd, 1), cancel: cancel}
 	if s.aiWork.jobs == nil {
 		s.aiWork.jobs = map[seoteam.Scope]*aiRunJob{}

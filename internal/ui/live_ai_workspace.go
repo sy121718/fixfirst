@@ -147,10 +147,11 @@ func (r localTeamRuns) ChatWithOptions(ctx context.Context, profile, system, use
 }
 
 // teamRunner 在用户确认时绑定整次运行的端点、凭据、模型与角色参数；执行中不重读全局设置。
-func (s *Shell) teamRunner(req seoteam.Request) seoteam.Runner {
+func (s *Shell) teamRunner(req seoteam.Request, notify func()) seoteam.Runner {
 	if _, production := s.dep.TeamModel.(localTeamModels); !production {
 		return s.dep.TeamModel
 	}
+	s.toolApprovals.setNotify(notify)
 	configs, err := aicfg.RoleConfigs()
 	if err != nil {
 		return nil
@@ -182,11 +183,15 @@ func (s *Shell) teamRunner(req seoteam.Request) seoteam.Runner {
 	}
 	runs := localTeamRuns{clients: map[string]*ai.Client{}, roles: map[string]*ai.Client{}, tools: map[string][]roleTool{}, context: map[string]int{}}
 	for _, spec := range specs {
-		deps := roleToolDeps{Evidence: roleToolEvidence(spec.engineRole, req.Evidence), AllowReports: spec.engineRole != "review"}
+		deps := roleToolDeps{Evidence: roleToolEvidence(spec.engineRole, req.Evidence), AllowReports: spec.engineRole != "review", Role: spec.engineRole}
 		if deps.AllowReports {
 			deps.Reports = s.dep.Reports
 			if site, ok := s.aiSite(req.Scope); ok {
 				deps.Scope, deps.SiteKey = site.Scope(), site.Key
+			}
+			role, siteKey := spec.engineRole, deps.SiteKey
+			deps.RequestApproval = func(ctx context.Context, tool, params string) (bool, error) {
+				return s.toolApprovals.request(ctx, role, siteKey, tool, params)
 			}
 		}
 		roleTools, toolErr := buildRoleTools(spec.cfg.Skills, spec.cfg.Tools, deps)

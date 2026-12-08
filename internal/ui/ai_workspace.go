@@ -175,6 +175,7 @@ func (s *Shell) renderAIWorkspace(c *ui.Context) {
 	s.reconcileAIWorkspace()
 	s.drainAIJobs()
 	p := &s.aiWork.aiWorkspacePage
+	s.renderToolApprovals(c, c.Theme())
 	if p.view == "prepare" {
 		s.renderAIPrepare(c)
 		return

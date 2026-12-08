@@ -70,6 +70,7 @@ type profileForms struct {
 	roleSkillSelected                 map[string]bool
 	roleToolSelected                  map[string]bool
 	roleTab                           int
+	toolApprovals                     toolApprovalBroker
 }
 
 // providerModels 只保存最近一次“获取可用模型”的结果；成功时合并进草稿，保存时才写盘。
@@ -709,7 +710,7 @@ func (s *Shell) renderRoleEdit(c *ui.Context, t *ui.Theme) {
 				{toolListReports, "list_reports · 列出已注册的只读报告（只读）"},
 				{toolRunReport, "run_report · 运行当前站点的只读报告（可能读取 GSC/GA4）"},
 				{toolListMCP, "list_mcp_tools · 列出只读 MCP 工具与需审批的提交/研究工具"},
-				{toolRunMCP, "run_mcp_tool · 调用只读 MCP 工具；提交/研究只返回审批要求"},
+				{toolRunMCP, "run_mcp_tool · 调用只读 MCP 工具；写/付费动作会暂停等待审批"},
 			} {
 				checked := s.roleToolSelected[tool.name]
 				if ui.Checkbox(c, &checked, tool.label).Changed() {
@@ -717,7 +718,7 @@ func (s *Shell) renderRoleEdit(c *ui.Context, t *ui.Theme) {
 					s.syncRoleTools()
 				}
 			}
-			settingsNote(c, "use_skill 需要先选技能；复核员不会通过 get_evidence 或报告工具扩大证据白名单。只读工具用于工作台分析；提交/研究只生成审批要求。", t.Warning)
+			settingsNote(c, "use_skill 需要先选技能；复核员不会通过 get_evidence 或报告工具扩大证据白名单。提交、研究与付费提供方会暂停等待人工审批。", t.Warning)
 			settingsNote(c, "OpenAI 兼容与 Ollama 均会尝试工具调用；所选模型本身须支持 tools，否则该次调用会按协议失败。默认不启用。", t.Warning)
 		case 3:
 			formField(c, t, "请求参数", func() {

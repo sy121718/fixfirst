@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/ai"
 	"mygo-seo/internal/contracts"
@@ -83,13 +86,10 @@ func TestRoleMCPToolsGateWritesAndPaidResearch(t *testing.T) {
 	}
 	list, _ := findTool(tools, toolListMCP)
 	text, err := list.Run(context.Background(), json.RawMessage(`{}`))
-	if err != nil || !strings.Contains(text, "seo_site_sparkline") || !strings.Contains(text, "seo_submit（仅生成审批要求") {
+	if err != nil || !strings.Contains(text, "seo_site_sparkline") || !strings.Contains(text, "seo_submit（需人工审批后执行") {
 		t.Fatalf("MCP 列表 = %q, %v", text, err)
 	}
 	run, _ := findTool(tools, toolRunMCP)
-	if _, err := run.Run(context.Background(), json.RawMessage(`{"name":"seo_run_provider","params":{}}`)); err == nil {
-		t.Fatal("付费提供方动作不应直接执行")
-	}
 	if _, err := run.Run(context.Background(), json.RawMessage(`{"name":"seo_site_sparkline","params":{"days":14}}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -97,11 +97,108 @@ func TestRoleMCPToolsGateWritesAndPaidResearch(t *testing.T) {
 		!strings.Contains(string(reports.request.Params), `"days":14`) {
 		t.Fatalf("MCP 读取请求 = %+v", reports.request)
 	}
-	if _, err := run.Run(context.Background(), json.RawMessage(`{"name":"seo_submit","params":{"action":"indexnow","confirm":true}}`)); err != nil {
+	if _, err := run.Run(context.Background(), json.RawMessage(`{"name":"seo_submit","params":{"action":"indexnow"}}`)); err == nil {
+		t.Fatal("没有审批通道时写操作不能执行")
+	}
+
+	var approvedTool, approvedParams string
+	approvedReports := &fakeReportRunner{}
+	approved, err := buildRoleTools(nil, []string{toolRunMCP}, roleToolDeps{
+		Reports: approvedReports, Scope: scope, AllowReports: true,
+		RequestApproval: func(_ context.Context, tool, params string) (bool, error) {
+			approvedTool, approvedParams = tool, params
+			return true, nil
+		},
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if reports.request.Operation != "mcp.seo_submit" || !strings.Contains(string(reports.request.Params), `"confirm":false`) {
-		t.Fatalf("写操作必须强制 confirm=false: %+v %s", reports.request, reports.request.Params)
+	approvedRun, _ := findTool(approved, toolRunMCP)
+	if _, err := approvedRun.Run(context.Background(), json.RawMessage(`{"name":"seo_submit","params":{"action":"indexnow","confirm":false}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if approvedTool != "seo_submit" || !strings.Contains(approvedParams, `"action":"indexnow"`) {
+		t.Fatalf("审批内容 = %q %q", approvedTool, approvedParams)
+	}
+	if approvedReports.request.Operation != "mcp.seo_submit" || !strings.Contains(string(approvedReports.request.Params), `"confirm":true`) {
+		t.Fatalf("批准后应按原参数执行: %+v %s", approvedReports.request, approvedReports.request.Params)
+	}
+
+	deniedReports := &fakeReportRunner{}
+	denied, _ := buildRoleTools(nil, []string{toolRunMCP}, roleToolDeps{
+		Reports: deniedReports, Scope: scope, AllowReports: true,
+		RequestApproval: func(context.Context, string, string) (bool, error) { return false, nil },
+	})
+	deniedRun, _ := findTool(denied, toolRunMCP)
+	text, err = deniedRun.Run(context.Background(), json.RawMessage(`{"name":"seo_research","params":{}}`))
+	if err != nil || !strings.Contains(text, "用户拒绝") || deniedReports.request.Operation != "" {
+		t.Fatalf("拒绝后不应执行: %q %v %+v", text, err, deniedReports.request)
+	}
+}
+
+func TestToolApprovalBrokerWaitsAndResolves(t *testing.T) {
+	var broker toolApprovalBroker
+	result := make(chan bool, 1)
+	go func() {
+		ok, err := broker.request(context.Background(), "搜索分析员", "sc-domain:example.test", "seo_submit", `{"action":"indexnow"}`)
+		if err != nil {
+			result <- false
+			return
+		}
+		result <- ok
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		waits := broker.list()
+		if len(waits) == 1 {
+			if waits[0].Tool != "seo_submit" || waits[0].Role != "搜索分析员" || !broker.resolve(waits[0].ID, true) {
+				t.Fatalf("审批登记 = %+v", waits)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("审批未登记")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if ok := <-result; !ok {
+		t.Fatal("批准后应返回 true")
+	}
+	if len(broker.list()) != 0 {
+		t.Fatal("已处理的审批不应残留")
+	}
+}
+
+func TestToolApprovalCardApproves(t *testing.T) {
+	s := NewShell(Deps{})
+	result := make(chan bool, 1)
+	go func() {
+		ok, _ := s.toolApprovals.request(context.Background(), "搜索分析员", "sc-domain:example.test", "seo_submit", `{"action":"indexnow"}`)
+		result <- ok
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for len(s.toolApprovals.list()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("审批未登记")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Children(func() { s.renderToolApprovals(c, c.Theme()) })
+	}, 900, 600)
+	tt.Frame()
+	if !tt.HasText("seo_submit") || !tt.HasText("搜索分析员") || !tt.HasText(`{"action":"indexnow"}`) {
+		t.Fatalf("审批卡缺少内容: %q", tt.Texts())
+	}
+	if err := tt.Click("批准并执行"); err != nil {
+		t.Fatal(err)
+	}
+	if ok := <-result; !ok {
+		t.Fatal("界面批准后应放行")
+	}
+	tt.Frame()
+	if len(s.toolApprovals.list()) != 0 || tt.HasText("批准并执行") {
+		t.Fatal("处理后审批卡应消失")
 	}
 }
 

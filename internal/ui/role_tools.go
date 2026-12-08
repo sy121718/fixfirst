@@ -27,7 +27,7 @@ const (
 	toolRunMCP      = "run_mcp_tool"
 )
 
-// MCP 读取白名单；提交与研究只允许生成审批要求，不能由模型直接执行。
+// MCP 读取白名单；提交、研究与付费提供方动作必须经人工审批后才能执行。
 var mcpReadOnlyTools = map[string]bool{
 	"seo_sites": true, "seo_next": true, "seo_report": true, "seo_page": true,
 	"seo_compare": true, "seo_index": true, "seo_data": true, "seo_lint": true,
@@ -39,7 +39,7 @@ var mcpReadOnlyTools = map[string]bool{
 	"seo_cannibalization": true, "seo_core_update_impact": true, "seo_query_detail": true,
 }
 
-var mcpGatedTools = map[string]bool{"seo_submit": true, "seo_research": true}
+var mcpGatedTools = map[string]bool{"seo_submit": true, "seo_research": true, "seo_run_provider": true}
 
 // skillEntry 是角色可选择的技能说明；本地包优先于同名内置说明。
 type skillEntry struct {
@@ -95,11 +95,13 @@ type roleTool struct {
 
 // roleToolDeps 是构造工具时注入的只读数据源；模型不能覆盖站点。
 type roleToolDeps struct {
-	Evidence     map[string]string
-	Reports      ReportRunner
-	Scope        contracts.Scope
-	SiteKey      string
-	AllowReports bool
+	Evidence        map[string]string
+	Reports         ReportRunner
+	Scope           contracts.Scope
+	SiteKey         string
+	AllowReports    bool
+	Role            string
+	RequestApproval func(ctx context.Context, tool, params string) (bool, error)
 }
 
 func clipToolText(text string, max int) string {
@@ -271,7 +273,7 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 					}
 					for _, tool := range catalog {
 						if mcpGatedTools[tool.Name] {
-							b.WriteString("- " + tool.Name + "（仅生成审批要求，不执行）：" + tool.Description + "\n")
+							b.WriteString("- " + tool.Name + "（需人工审批后执行）：" + tool.Description + "\n")
 						}
 					}
 					return clipToolText(strings.TrimSpace(b.String()), 8<<10), nil
@@ -307,7 +309,21 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 						}
 					}
 					if gated {
-						params["confirm"] = json.RawMessage("false")
+						if deps.RequestApproval == nil {
+							return "", errors.New("写操作或付费调用需要人工审批，但审批通道未接入，未执行")
+						}
+						prefix, _ := json.Marshal(params)
+						if len(prefix) > 2000 {
+							return "", errors.New("写操作参数过长，请缩小范围后重试")
+						}
+						approved, err := deps.RequestApproval(ctx, name, string(prefix))
+						if err != nil {
+							return "", err
+						}
+						if !approved {
+							return "用户拒绝，未执行。", nil
+						}
+						params["confirm"] = json.RawMessage("true")
 					}
 					payload, _ := json.Marshal(params)
 					result, err := deps.Reports.RunReport(ctx, contracts.Request{Scope: deps.Scope, Operation: "mcp." + name, Params: payload})
