@@ -11,7 +11,9 @@ import (
 	"mygo-seo/internal/sitefile"
 )
 
-func (s *Shell) prepareDetailPane(p *detailPane) {
+// prepareDetailPane 装配一个列表快照。页面证据在后台合并，未就绪时返回 false，
+// 由调用方渲染加载态并在下一帧重试。
+func (s *Shell) prepareDetailPane(c *ui.Context, p *detailPane) bool {
 	d := s.siteDetail.local
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
@@ -21,7 +23,10 @@ func (s *Shell) prepareDetailPane(p *detailPane) {
 	case "queries", "page":
 		rows = detailGSCList(d.scope, p.search.snapshot, "query", nil)
 		if p.kind == "page" {
-			d.readPages(ctx)
+			if !s.ensureDetailPages(c, p) {
+				p.list.setRows(nil)
+				return false
+			}
 			var history []detailRow
 			p.err = d.pageErr
 			if d.store != nil {
@@ -36,7 +41,10 @@ func (s *Shell) prepareDetailPane(p *detailPane) {
 			p.history.setRows(history)
 		}
 	case "pages":
-		d.readPages(ctx)
+		if !s.ensureDetailPages(c, p) {
+			p.list.setRows(nil)
+			return false
+		}
 		rows, p.err = detailGSCList(d.scope, p.search.snapshot, "page", d.pages), d.pageErr
 	case "query":
 		rows = detailGSCList(d.scope, p.search.snapshot, "page", nil)
@@ -86,7 +94,7 @@ func (s *Shell) prepareDetailPane(p *detailPane) {
 		}
 		p.runPages = pages
 		p.setRunRows()
-		return
+		return true
 	case "task":
 		task, ok := d.tasks[p.key]
 		if !ok {
@@ -102,6 +110,7 @@ func (s *Shell) prepareDetailPane(p *detailPane) {
 		}
 	}
 	p.list.setRows(rows)
+	return true
 }
 
 func (p *detailPane) setRunRows() {

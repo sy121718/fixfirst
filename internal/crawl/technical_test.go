@@ -23,6 +23,55 @@ func TestSoft404FromDOM(t *testing.T) {
 	}
 }
 
+// soft404AboutPage 是正常短落地页：标题无错误词，正文极短但没有"无内容"提示。
+const soft404AboutPage = `<html><head><title>关于我们 - Example</title>
+<meta name="description" content="Example 团队简介"></head>
+<body><h1>关于我们</h1><p>我们是一支专注技术 SEO 的小团队，成立于 2019 年。</p>
+<p>如果你找不到答案，欢迎邮件联系我们。</p></body></html>`
+
+// soft404ArticlePage 是正面讨论 404 的技术文章：标题含 404，但正文较长。
+const soft404ArticlePage = `<html><head><title>HTTP 404 错误如何排查 - 运维手册</title></head>
+<body><h1>HTTP 404 错误如何排查</h1>
+<p>当你访问一个已经不存在的地址时，服务器会返回 404 Not Found。本文从 Nginx、CDN 与后端路由三层排查这类问题。</p>
+<p>第一步，确认请求路径与后端路由是否一致。很多情况下是反向代理的重写规则把路径吃掉了一段，日志里能看到原始 URI 与转发 URI 不一致。</p>
+<p>第二步，检查静态资源是否被误删或者部署目录写错。若构建产物没有同步到发布目录，浏览器请求到的是一个空目录，服务器只能返回 404 Not Found。</p>
+<p>第三步，确认 CDN 缓存是否把带参数的历史地址粘住了。清一次缓存再看日志，往往能立刻定位到问题来源。</p>
+<p>最后提醒：不要把 404 一律重定向到首页，那会让搜索引擎把一堆无效地址当成软 404，反而稀释站点质量信号。正确的做法是给不存在的页面返回真 404，并提供一个可用的站内搜索入口。</p>
+</body></html>`
+
+// soft404EmptyResultsPage 是电商搜索无结果页：正文极短且明确说明没有内容。
+const soft404EmptyResultsPage = `<html><head><title>搜索结果 - Example Shop</title></head>
+<body><h1>搜索结果</h1><p>No results found. 请尝试其他关键词。</p></body></html>`
+
+// soft404RemovedProductPage 是已下架商品页：标题正常，正文明确说明商品已下架。
+const soft404RemovedProductPage = `<html><head><title>经典款纯棉 T 恤 - Example Shop</title></head>
+<body><h1>经典款纯棉 T 恤</h1><p>该商品已下架。</p></body></html>`
+
+func TestSoft404ExtendedSamples(t *testing.T) {
+	cases := []struct {
+		name   string
+		page   string
+		status int
+		want   bool
+	}{
+		{"真实软 404（错误标题 + 简短正文）", soft404Page, 200, true},
+		{"正常短落地页（关于我们）", soft404AboutPage, 200, false},
+		{"谈论 404 的技术文章", soft404ArticlePage, 200, false},
+		{"电商搜索无结果页", soft404EmptyResultsPage, 200, true},
+		{"已下架商品页", soft404RemovedProductPage, 200, true},
+		{"真 404 响应不是软 404", soft404EmptyResultsPage, 404, false},
+		{"技术文章在 5xx 上不判软 404", soft404ArticlePage, 503, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := IsSoft404(parseHTML(tc.page, "https://example.com/page"), tc.status)
+			if got != tc.want {
+				t.Fatalf("IsSoft404=%v，期望 %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestHreflangSelfReferenceAndXDefault(t *testing.T) {
 	page := `<html><head>
 <link rel="alternate" hreflang="en" href="https://example.com/en/page">
@@ -60,10 +109,14 @@ func TestHreflangReciprocal(t *testing.T) {
 </head><body></body></html>`
 
 	enTags := parseAlternateTags(parseHTML(en, "https://example.com/en/page"), "https://example.com/en/page")
-	if VerifyHreflangReciprocal(enTags, parseAlternateTags(parseHTML(deMissing, "https://example.com/de/page"), "https://example.com/de/page")) {
+	if VerifyHreflangReciprocal(enTags,
+		parseAlternateTags(parseHTML(deMissing, "https://example.com/de/page"), "https://example.com/de/page"),
+		"https://example.com/en/page", "https://example.com/de/page") {
 		t.Fatal("单向 hreflang 应判定互指失败")
 	}
-	if !VerifyHreflangReciprocal(enTags, parseAlternateTags(parseHTML(deOK, "https://example.com/de/page"), "https://example.com/de/page")) {
+	if !VerifyHreflangReciprocal(enTags,
+		parseAlternateTags(parseHTML(deOK, "https://example.com/de/page"), "https://example.com/de/page"),
+		"https://example.com/en/page", "https://example.com/de/page") {
 		t.Fatal("双向 hreflang 应判定互指成功")
 	}
 }

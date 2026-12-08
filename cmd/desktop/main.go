@@ -97,8 +97,12 @@ func main() {
 		},
 	})
 
+	if err := registerDesktopIcon(); err != nil {
+		log.Printf("注册桌面图标失败: %v", err)
+	}
+	mygo.App.SetName("FixFirst")
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
+		window := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "FixFirst · SEO 工作台",
 			Width:     1180,
 			Height:    760,
@@ -107,6 +111,9 @@ func main() {
 			StateKey:  "main",
 			Content:   shell.Content(),
 		})
+		if err := window.SetIcon(desktopIcon); err != nil {
+			log.Printf("设置窗口图标失败: %v", err)
+		}
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

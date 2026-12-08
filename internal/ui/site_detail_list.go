@@ -25,6 +25,11 @@ type detailList struct {
 	page         int
 	rows, sorted []detailRow
 	valid        bool
+	// rebuilds 记录真正重新筛选排序的次数，用来证明普通重绘不重建列表。
+	rebuilds int
+	// rowsSig/rowsSigned 是最近一次按内容标识设置的行集合，供 setRowsIfSignature 判重。
+	rowsSig    uint64
+	rowsSigned bool
 }
 
 var (
@@ -35,6 +40,17 @@ var (
 
 func (l *detailList) setRows(rows []detailRow) {
 	l.rows, l.sorted, l.valid = rows, nil, false
+	l.rowsSig, l.rowsSigned = 0, false
+}
+
+// setRowsIfSignature 只在行集合的内容标识变化时替换行集合；
+// hover、滚动、翻页等普通重绘因此不会触发重新筛选与排序。
+func (l *detailList) setRowsIfSignature(sig uint64, rows []detailRow) {
+	if l.rowsSigned && l.rowsSig == sig {
+		return
+	}
+	l.setRows(rows)
+	l.rowsSig, l.rowsSigned = sig, true
 }
 
 func detailMetric(row detailRow, order string) *float64 {
@@ -94,6 +110,7 @@ func (l *detailList) window() ([]detailRow, int) {
 		}
 		slices.SortStableFunc(l.sorted, l.compare)
 		l.valid = true
+		l.rebuilds++
 	}
 	n := len(l.sorted)
 	l.page = min(max(0, l.page), max(0, (n-1)/TaskPageSize))

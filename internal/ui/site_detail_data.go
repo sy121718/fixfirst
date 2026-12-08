@@ -29,73 +29,104 @@ type detailLocal struct {
 	runErr, pageErr, overviewErr, legacyErr string
 }
 
-func (s *Shell) readDetailLocal(site Site, days int) *detailLocal {
-	d := &detailLocal{scope: sitefile.Scope{WorkspaceID: site.WorkspaceID, SiteKey: site.Key}}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	store, err := s.siteRecords()
-	switch {
-	case err != nil:
-		d.runErr, d.pageErr = err.Error(), err.Error()
-	case store == nil:
-		d.runErr, d.pageErr = "本站历史库未接入。", "本站历史库未接入。"
-	default:
-		d.store = store
-		// 档案只展示所选日期窗口内的记录；更早的历史按需下钻，不进入首屏。
-		d.runs, err = store.RunsSince(ctx, d.scope, time.Now().AddDate(0, 0, -days), detailRunLimit)
-		if err != nil {
-			d.runErr = "读取本站运行失败：" + err.Error()
-		}
-	}
+// detailJob 是一次档案首屏读取所需的只读依赖快照。
+// 内存型来源（排名关键词、自动化任务、站点列表）只在 UI 线程读取，
+// 后台 goroutine 只做磁盘与缓存查询，避免跨线程触碰 Shell 的可变状态。
+type detailJob struct {
+	site     Site
+	days     int
+	store    *sitefile.Store
+	storeErr error
+	cache    DataCache
+	words    map[string]rank.Keyword
+	tasks    map[string]automation.Task
+	// legacyErr 命中时整份档案只保留运行记录，不混入同键其它工作区的数据。
+	legacyErr string
+}
+
+// detailJobSnapshot 在 UI 线程收集只读依赖，供后台读取使用。
+func (s *Shell) detailJobSnapshot(site Site, days int) detailJob {
+	job := detailJob{site: site, days: days, cache: s.dep.Cache}
+	job.store, job.storeErr = s.siteRecords()
 	// 旧概览缓存、独立排名和自动化任务只记录完整属性键，不可猜测同键的工作区归属。
 	for _, other := range s.sites {
 		if other.Key == site.Key && other.WorkspaceID != site.WorkspaceID {
-			d.legacyErr = "旧来源不含工作区，同键属性的概览、排名及自动化记录未混入。"
-			return d
-		}
-	}
-	if s.dep.Cache != nil {
-		o, at, found, err := s.dep.Cache.LoadOverview(site.Key, days)
-		switch {
-		case err != nil:
-			d.overviewErr = "读取本站概览缓存失败：" + err.Error()
-		case found && o.Site.Key == site.Key && o.Days == days:
-			d.overview, d.cacheAt = &o, at
+			job.legacyErr = "旧来源不含工作区，同键属性的概览、排名及自动化记录未混入。"
+			return job
 		}
 	}
 	if s.dep.Rankings != nil {
-		d.words = make(map[string]rank.Keyword)
+		job.words = make(map[string]rank.Keyword)
 		for _, word := range s.dep.Rankings.ListKeywords(site.Key) {
 			if word.SiteKey == site.Key && word.ID != "" {
-				d.words[word.ID] = word
+				job.words[word.ID] = word
 			}
 		}
 	}
 	if s.dep.Automation != nil {
-		d.tasks = make(map[string]automation.Task)
+		job.tasks = make(map[string]automation.Task)
 		for _, task := range s.dep.Automation.ListForSite(site.Key) {
 			if task.SiteKey == site.Key && task.ID != "" {
-				d.tasks[task.ID] = task
+				job.tasks[task.ID] = task
 			}
+		}
+	}
+	return job
+}
+
+// readDetailLocal 执行档案首屏读取，只在后台 goroutine 中运行：不读取 Shell 状态。
+func readDetailLocal(job detailJob) *detailLocal {
+	d := &detailLocal{
+		scope:     sitefile.Scope{WorkspaceID: job.site.WorkspaceID, SiteKey: job.site.Key},
+		words:     job.words,
+		tasks:     job.tasks,
+		legacyErr: job.legacyErr,
+	}
+	switch {
+	case job.storeErr != nil:
+		d.runErr, d.pageErr = job.storeErr.Error(), job.storeErr.Error()
+	case job.store == nil:
+		d.runErr, d.pageErr = "本站历史库未接入。", "本站历史库未接入。"
+	default:
+		d.store = job.store
+		// 档案只展示所选日期窗口内的记录；更早的历史按需下钻，不进入首屏。
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		runs, err := job.store.RunsSince(ctx, d.scope, time.Now().AddDate(0, 0, -job.days), detailRunLimit)
+		if err != nil {
+			d.runErr = "读取本站运行失败：" + err.Error()
+		} else {
+			d.runs = runs
+		}
+	}
+	if job.legacyErr != "" {
+		return d
+	}
+	if job.cache != nil {
+		o, at, found, err := job.cache.LoadOverview(job.site.Key, job.days)
+		switch {
+		case err != nil:
+			d.overviewErr = "读取本站概览缓存失败：" + err.Error()
+		case found && o.Site.Key == job.site.Key && o.Days == job.days:
+			d.overview, d.cacheAt = &o, at
 		}
 	}
 	return d
 }
 
-// readPages 延迟到首次打开页面视图才合并历史页面。浏览总览不扫描逐页证据。
-func (d *detailLocal) readPages(ctx context.Context) {
-	if d.store == nil || d.pages != nil || d.pageErr != "" {
-		return
-	}
-	pages, err := d.store.Pages(ctx, d.scope, "")
+// readDetailPages 合并本站历史页面证据；只在后台 goroutine 中运行。
+func readDetailPages(store *sitefile.Store, scope sitefile.Scope) (map[string]*sitefile.Page, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	pages, err := store.Pages(ctx, scope, "")
 	if err != nil {
-		d.pageErr = "读取本站历史页面失败：" + err.Error()
-		return
+		return nil, "读取本站历史页面失败：" + err.Error()
 	}
-	d.pages = make(map[string]*sitefile.Page, len(pages))
+	out := make(map[string]*sitefile.Page, len(pages))
 	for i := range pages {
-		d.pages[pages[i].URL] = &pages[i]
+		out[pages[i].URL] = &pages[i]
 	}
+	return out, ""
 }
 
 // detailGSCList 在整站页面视图合并所有已知 URL；精确联查只能返回该过滤条件下的 GSC 行。

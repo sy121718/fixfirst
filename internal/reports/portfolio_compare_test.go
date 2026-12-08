@@ -33,9 +33,9 @@ func TestServicePortfolioCompare(t *testing.T) {
 	var body struct {
 		Status string `json:"status"`
 		Total  struct {
-			Clicks          float64 `json:"clicks"`
-			PreviousClicks  float64 `json:"previousClicks"`
-			Change          float64 `json:"change"`
+			Clicks         float64 `json:"clicks"`
+			PreviousClicks float64 `json:"previousClicks"`
+			Change         float64 `json:"change"`
 		} `json:"total"`
 		Sites []struct {
 			Site   string  `json:"site"`

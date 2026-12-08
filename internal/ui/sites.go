@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -102,8 +103,10 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 		return
 	}
 
-	renderSitePortfolioStats(c, s, t, view)
-	renderSitePortfolioList(c, s, t, view)
+	// 摘要与列表共用同一份任务快照：数据来源是后台的自动化快照，本帧零取数。
+	tasks := s.portfolioTaskSnapshot(c)
+	renderSitePortfolioStats(c, s, t, view, tasks)
+	renderSitePortfolioList(c, s, t, view, tasks)
 	if current := view.Site; current != nil {
 		uiCard(c, t, func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
@@ -149,7 +152,7 @@ func renderSiteWorkspace(c *ui.Context, s *Shell) {
 }
 
 // renderSitePortfolioList 在查看与设为主站之间保留明确区别；列表状态独立于档案目标。
-func renderSitePortfolioList(c *ui.Context, s *Shell, t *ui.Theme, view *ViewState) {
+func renderSitePortfolioList(c *ui.Context, s *Shell, t *ui.Theme, view *ViewState, tasks detailTasks) {
 	lookup := make(map[string]Site, len(view.Sites))
 	rows := make([]detailRow, 0, len(view.Sites))
 	for _, site := range view.Sites {
@@ -158,7 +161,8 @@ func renderSitePortfolioList(c *ui.Context, s *Shell, t *ui.Theme, view *ViewSta
 		rows = append(rows, detailRow{key: key, title: site.Label, summary: site.Domain + " " + site.Connection})
 	}
 	list := &s.siteDetail.portfolio
-	list.setRows(rows)
+	// 只有站点列表内容变化才替换行集合；普通重绘、hover 与翻页不重新筛选排序。
+	list.setRowsIfSignature(portfolioSignature(view.Sites), rows)
 	window := detailListWindow(c, "Search Console 属性", list, detailNameOrders)
 	ui.Column(c).FillWidth().Clip().Radius(12).Background(cardColor(t)).
 		Border(1, hairlineColor(t).Alpha(0.55)).Shadow(0, 1, 3, 0, cardShadow(t)).
@@ -193,7 +197,7 @@ func renderSitePortfolioList(c *ui.Context, s *Shell, t *ui.Theme, view *ViewSta
 					} else {
 						tintedBadge(c, "GA4 未绑定", t.TextMuted)
 					}
-					if task, ok := latestSiteTask(s, site.Key); ok {
+					if task, ok := tasks.latest(site.Key); ok {
 						tintedBadge(c, automationStatusLabel(task.Status), automationStatusColor(t, task.Status))
 					}
 					if ui.Button(c, "查看档案").Label("查看档案 " + identity).Disabled(!allowed).Clicked() {
@@ -202,7 +206,7 @@ func renderSitePortfolioList(c *ui.Context, s *Shell, t *ui.Theme, view *ViewSta
 					if isCurrent {
 						ui.Text(c, "已选择").FontSize(12).TextColor(t.TextMuted)
 					} else if ui.Button(c, "切换").Clicked() {
-						if err := s.SelectSite(context.Background(), site.ID); err != nil {
+						if err := s.SelectSiteAsync(c, site.ID); err != nil {
 							s.setError(err)
 						}
 					}
@@ -383,38 +387,55 @@ func orUnknown(value string) string {
 }
 
 // renderSitePortfolioStats 绘制多站点组合摘要。
-func renderSitePortfolioStats(c *ui.Context, s *Shell, t *ui.Theme, view *ViewState) {
+func renderSitePortfolioStats(c *ui.Context, s *Shell, t *ui.Theme, view *ViewState, tasks detailTasks) {
 	ga4Bound := 0
 	for _, site := range view.Sites {
 		if site.GA4Property != "" {
 			ga4Bound++
 		}
 	}
-	running := 0
-	if s.dep.Automation != nil {
-		for _, task := range s.dep.Automation.List() {
-			if task.Status == automation.StatusQueued || task.Status == automation.StatusRunning {
-				running++
-			}
-		}
-	}
 	ui.Grid(c).Columns(gridColumns(c, 4)).Gap(12).Children(func() {
 		automationStat(c, t, "站点", len(view.Sites), t.Accent)
 		automationStat(c, t, "GSC 已连接", len(view.Sites), t.Success)
 		automationStat(c, t, "GA4 已绑定", ga4Bound, t.Accent)
-		automationStat(c, t, "运行中任务", running, t.Warning)
+		automationStat(c, t, "运行中任务", tasks.running, t.Warning)
 	})
 }
 
-// latestSiteTask 返回站点最近一条自动化任务。
-func latestSiteTask(s *Shell, siteKey string) (automation.Task, bool) {
-	if s.dep.Automation == nil {
-		return automation.Task{}, false
-	}
-	for _, task := range s.dep.Automation.List() {
-		if task.SiteKey == siteKey {
-			return task, true
+// latest 返回站点最近一条自动化任务。
+func (tasks detailTasks) latest(siteKey string) (automation.Task, bool) {
+	task, ok := tasks.bySite[siteKey]
+	return task, ok
+}
+
+// portfolioSignature 汇总站点列表的身份与展示字段。
+// 只有内容真正变化时才重建组合列表的行集合，普通重绘不重新筛选排序。
+func portfolioSignature(sites []Site) uint64 {
+	const (
+		offset64 = 14695981039346656037
+		prime64  = 1099511628211
+	)
+	sig := uint64(offset64)
+	mix := func(value string) {
+		for i := 0; i < len(value); i++ {
+			sig ^= uint64(value[i])
+			sig *= prime64
 		}
+		sig ^= 0x1f
+		sig *= prime64
 	}
-	return automation.Task{}, false
+	for _, site := range sites {
+		mix(strconv.FormatInt(site.ID, 10))
+		mix(strconv.FormatInt(site.WorkspaceID, 10))
+		mix(site.Key)
+		mix(site.Label)
+		mix(site.Domain)
+		mix(site.Connection)
+		mix(site.GA4Property)
+		for _, missing := range site.MissingSources {
+			mix(missing)
+		}
+		mix("")
+	}
+	return sig
 }

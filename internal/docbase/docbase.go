@@ -202,6 +202,29 @@ func Open(db *sql.DB) (*Store, error) {
 	return store, nil
 }
 
+// OpenReadOnly 用已迁移完成的只读连接池构造知识库 store。
+//
+// 前提：表结构（含 kb_id/category/semantic_score 等列）已由写连接的 Open 迁移完成。
+// 这里跳过全部 DDL 与回填写入——query_only 连接上这些语句会被拒绝——只做内存结构
+// 初始化；关键列缺失时返回明确错误，而不是把旧结构静默当成空库。
+func OpenReadOnly(db *sql.DB) (*Store, error) {
+	if db == nil {
+		return nil, fmt.Errorf("知识库数据库未打开")
+	}
+	var probe int
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM knowledge_documents WHERE kb_id IS NOT NULL AND category IS NOT NULL`,
+	).Scan(&probe); err != nil {
+		return nil, fmt.Errorf("知识库表结构未初始化（knowledge_documents.kb_id/category 缺失）: %w", err)
+	}
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM knowledge_hits WHERE semantic_score >= 0`,
+	).Scan(&probe); err != nil {
+		return nil, fmt.Errorf("知识库表结构未初始化（knowledge_hits.semantic_score 缺失）: %w", err)
+	}
+	return &Store{db: db}, nil
+}
+
 // backfillKnowledgeBases 为每个站点创建默认知识库，并把旧文档回填到默认库。
 // 已存在默认库的站点不会重复创建，已有 kb_id 的文档不会被覆盖。
 func (s *Store) backfillKnowledgeBases() error {

@@ -11,10 +11,10 @@ import (
 
 func TestBuildOverviewVerdictStatesFactsOnly(t *testing.T) {
 	o := &dashboard.Overview{
-		Status: "complete",
-		Search: dashboard.SearchTotals{Clicks: 80, Impressions: 2000, CTR: 4.0, Position: 8.5},
+		Status:   "complete",
+		Search:   dashboard.SearchTotals{Clicks: 80, Impressions: 2000, CTR: 4.0, Position: 8.5},
 		Previous: dashboard.SearchTotals{Clicks: 100},
-		Range:   providers.DateRange{StartDate: "2026-11-02", EndDate: "2026-11-29"},
+		Range:    providers.DateRange{StartDate: "2026-11-02", EndDate: "2026-11-29"},
 		Pages: []dashboard.PageRow{
 			{Page: "/a", Clicks: 30}, {Page: "/b", Clicks: 20}, {Page: "/c", Clicks: 10},
 		},

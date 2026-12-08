@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -14,8 +15,12 @@ import (
 func renderMemoryCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-		ui.TextInput(c, &s.memoryQuery).Placeholder("搜索笔记与任务记忆…").Label("搜索记忆").Grow(1).MinWidth(120).
+		search := ui.TextInput(c, &s.memoryQuery).Placeholder("搜索笔记与任务记忆…").Label("搜索记忆").Grow(1).MinWidth(120).
 			Tooltip("在本机 SQLite 中按关键词与本地特征向量召回，保留来源。")
+		// 搜索词变化等价于换了一份结果集：回到第一页，避免停在新结果的第 3 页。
+		if search.Changed() {
+			s.memoryPage.Reset()
+		}
 		sync := ui.Button(c, "同步已完成任务").
 			Disabled(s.dep.Automation == nil)
 		if sync.Clicked() && s.dep.Automation != nil {
@@ -27,6 +32,8 @@ func renderMemoryCenter(c *ui.Context, s *Shell) {
 			} else {
 				s.memoryNotice = fmt.Sprintf("新增 %d 条任务记忆", added)
 			}
+			// 写入完成后立刻作废召回结果，不等下次进面板才刷新。
+			s.memSnap.invalidate()
 		}
 		if primaryButton(c, "写笔记").Clicked() {
 			s.openKnowledgeForm(actionAddNote)
@@ -35,17 +42,40 @@ func renderMemoryCenter(c *ui.Context, s *Shell) {
 	if s.memoryNotice != "" {
 		ui.Text(c, s.memoryNotice).FontSize(13).TextColor(t.TextMuted)
 	}
-	hits := s.dep.Memory.Search(s.memoryQuery, 30)
-	if len(hits) == 0 {
+	// 召回走异步快照：换查询词只改变 key，由后台重新召回，界面线程不查库。
+	// 查询词在进入闭包前求值并捕获，后台 goroutine 不读界面字段。
+	query := strings.TrimSpace(s.memoryQuery)
+	key := memorySearchKey(query)
+	snapshotRefresh(s, c, &s.memSnap, key, func(ctx context.Context) (memorySnapshot, error) {
+		return s.loadMemory(ctx, key, query)
+	})
+	snap, status, errText := s.memSnap.peek()
+	switch {
+	case status == StatusLoading:
+		renderStatus(c, t, StatusLoading, "正在召回本地记忆…")
+	case status == StatusError:
+		renderStatus(c, t, StatusError, "记忆召回失败："+errText)
+		if ui.Button(c, "重试召回").Clicked() {
+			s.memSnap.invalidate()
+		}
+	case len(snap.hits) == 0:
 		emptyState(c, t, StatusEmpty, "没有匹配的记忆",
 			"更换关键词、写一条笔记，或同步已完成的自动化任务。", nil)
-	} else {
-		sectionHeading(c, t, "召回结果", fmt.Sprintf("%d 条", len(hits)))
+	default:
+		sectionHeading(c, t, "召回结果", fmt.Sprintf("%d 条", len(snap.hits)))
+		if s.memoryPage.name == "" {
+			s.memoryPage.name = "记忆召回"
+		}
+		s.memoryPage.SetTotal(len(snap.hits))
+		start, end := s.memoryPage.Window()
 		ui.Column(c).Gap(8).Children(func() {
-			for _, hit := range hits {
+			for _, hit := range snap.hits[start:end] {
 				renderMemoryHit(c, t, hit)
 			}
 		})
+		if renderPager(c, t, &s.memoryPage) {
+			c.Invalidate()
+		}
 	}
 	if !s.actionOpen(actionAddNote) {
 		return
@@ -73,6 +103,7 @@ func renderMemoryCenter(c *ui.Context, s *Shell) {
 			return
 		}
 		s.memoryNotice = "笔记已保存"
+		s.memSnap.invalidate()
 		s.closeAction()
 	})
 }

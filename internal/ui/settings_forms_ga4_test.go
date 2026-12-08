@@ -173,7 +173,7 @@ func TestSettingsGA4StaleOverviewDoesNotUndoUnbind(t *testing.T) {
 	s, _ := setupGA4Form(t, "")
 	// 只渲染已有快照；不启动定时器或触发后台读取。
 	s.overviewTickerOnce = true
-	s.overviewKey, s.overviewRefreshing = "test-a|28", true
+	s.overviewKey, s.overviewRefreshing = overviewRequestKey(*s.currentSite, 28), true
 	s.overviewCacheAt = time.Now()
 	s.overview = &dashboard.Overview{GA4: dashboard.GA4Overview{Connected: true, PropertyID: "properties/old"}}
 	tt := settingsTester(s, func(c *ui.Context, s *Shell, _ *ui.Theme) { renderOverview(c, s) })

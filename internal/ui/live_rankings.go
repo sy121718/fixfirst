@@ -34,6 +34,9 @@ type LiveRankings struct {
 	mu      sync.Mutex
 	service *rank.Service
 	err     error
+	// 读路径用独立只读池，写路径仍走单写连接。
+	readService *rank.Service
+	readErr     error
 }
 
 // NewLiveRankings 创建排名跟踪来源。
@@ -67,6 +70,34 @@ func (l *LiveRankings) serviceOrError() (*rank.Service, error) {
 	return l.service, nil
 }
 
+// readServiceOrError 返回只读排名服务；显式注入的 service 优先，不得越过它开默认库。
+func (l *LiveRankings) readServiceOrError() (*rank.Service, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.service != nil {
+		return l.service, nil
+	}
+	if l.readService != nil {
+		return l.readService, nil
+	}
+	if l.readErr != nil {
+		return nil, l.readErr
+	}
+	db, err := localdb.OpenReadOnlyDefault()
+	if err != nil {
+		l.readErr = err
+		return nil, err
+	}
+	// 只读池上跳过旧 JSON 导入：导入是写操作，会被 query_only 拒绝。
+	store, err := rank.OpenSQLite(db, "")
+	if err != nil {
+		l.readErr = err
+		return nil, err
+	}
+	l.readService = rank.NewService(store, nil)
+	return l.readService, nil
+}
+
 // AddKeyword 添加关键词。
 func (l *LiveRankings) AddKeyword(site Site, phrase, country, device string) (bool, error) {
 	service, err := l.serviceOrError()
@@ -81,7 +112,7 @@ func (l *LiveRankings) AddKeyword(site Site, phrase, country, device string) (bo
 
 // ListKeywords 返回站点关键词。
 func (l *LiveRankings) ListKeywords(siteKey string) []rank.Keyword {
-	service, err := l.serviceOrError()
+	service, err := l.readServiceOrError()
 	if err != nil {
 		return nil
 	}
@@ -99,7 +130,7 @@ func (l *LiveRankings) RemoveKeyword(id string) bool {
 
 // Latest 返回最新检查。
 func (l *LiveRankings) Latest(keywordID string) (rank.Check, bool) {
-	service, err := l.serviceOrError()
+	service, err := l.readServiceOrError()
 	if err != nil {
 		return rank.Check{}, false
 	}
@@ -108,7 +139,7 @@ func (l *LiveRankings) Latest(keywordID string) (rank.Check, bool) {
 
 // Previous 返回上一次检查。
 func (l *LiveRankings) Previous(keywordID string) (rank.Check, bool) {
-	service, err := l.serviceOrError()
+	service, err := l.readServiceOrError()
 	if err != nil {
 		return rank.Check{}, false
 	}
@@ -117,7 +148,7 @@ func (l *LiveRankings) Previous(keywordID string) (rank.Check, bool) {
 
 // RecentPairs 一次返回该站每个关键词的最近两次检查。
 func (l *LiveRankings) RecentPairs(siteKey string) map[string][2]rank.Check {
-	service, err := l.serviceOrError()
+	service, err := l.readServiceOrError()
 	if err != nil {
 		return nil
 	}
@@ -126,7 +157,7 @@ func (l *LiveRankings) RecentPairs(siteKey string) map[string][2]rank.Check {
 
 // History 只返回相应完整站点键下该关键词的所有已存检查，不启动付费检查。
 func (l *LiveRankings) History(siteKey, keywordID string) ([]rank.Check, error) {
-	service, err := l.serviceOrError()
+	service, err := l.readServiceOrError()
 	if err != nil {
 		return nil, err
 	}

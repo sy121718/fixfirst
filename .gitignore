@@ -8,6 +8,8 @@ config.local.json.*
 # Local build outputs
 /desktop
 /seoapp
+# goreleaser snapshot output under build/
+/build/
 
 # GoReleaser output
 /dist/

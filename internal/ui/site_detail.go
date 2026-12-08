@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -29,7 +30,30 @@ type detailPane struct {
 	err           string
 	runPages      []sitefile.Page
 	onlyIssues    bool
+	// 页面证据在后台合并：token 防止切站后迟到回包写回当前列表。
+	pagesToken   uint64
+	pagesLoading bool
+	pagesCh      chan detailPagesResult
+	pagesWaited  bool
 }
+
+// detailLocalResult 是后台首屏读取的结果；token 在切站/换范围后判为过期。
+type detailLocalResult struct {
+	token uint64
+	local *detailLocal
+}
+
+// detailPagesResult 是后台页面证据合并的结果。
+type detailPagesResult struct {
+	token uint64
+	pages map[string]*sitefile.Page
+	err   string
+}
+
+// detailLoadSeq 产生全局唯一的加载令牌，避免状态重建后新旧令牌相撞。
+var detailLoadSeq atomic.Uint64
+
+func nextDetailToken() uint64 { return detailLoadSeq.Add(1) }
 
 // 整个档案只在 UI 线程上更新。各标签和逐层下钻拥有独立列表，返回不重置查询和页码。
 type siteDetailState struct {
@@ -41,6 +65,11 @@ type siteDetailState struct {
 	contribution contributionState
 	changeReview changeReviewState
 	portfolio    detailList
+	// 首屏在后台读取：localToken 作废旧回包，localWaited 保证每轮只做一次有界等待。
+	localToken   uint64
+	localLoading bool
+	localCh      chan detailLocalResult
+	localWaited  bool
 }
 
 func (d *siteDetailState) root() *detailPane {
@@ -67,10 +96,18 @@ func (s *Shell) leaveSiteDetail() {
 		if p != nil {
 			p.search.stop()
 			p.ready = false
+			p.pagesCh, p.pagesLoading = nil, false
 		}
 	}
-	d.local = nil
+	d.dropDetailLocal()
 	s.resetChangeReview()
+}
+
+// dropDetailLocal 丢弃首屏快照并作废在途读取；下一次绘制重新发起。
+func (d *siteDetailState) dropDetailLocal() {
+	d.local = nil
+	d.localCh, d.localLoading, d.localWaited = nil, false, false
+	d.localToken = 0
 }
 
 func (s *Shell) clearSiteDetail() {
@@ -104,17 +141,115 @@ func (s *Shell) syncSiteDetail() {
 	d.site = site
 }
 
+// detailFirstWait 是档案首屏与页面合并在 UI 线程上的最长等待。
+// 本机历史库查询通常在毫秒级完成，短等待让第一帧就有内容；
+// 超过上限即转后台，由完成后的重绘补齐，窗口线程不再等磁盘。
+const detailFirstWait = 200 * time.Millisecond
+
+// ensureDetailLocal 返回可用的档案首屏快照；未就绪时在后台读取。
+// 每轮加载只做一次有界等待，之后的帧只做非阻塞收取，迟到回包按令牌丢弃。
+func (s *Shell) ensureDetailLocal(c *ui.Context, site Site, days int) *detailLocal {
+	d := &s.siteDetail
+	if d.local != nil {
+		return d.local
+	}
+	if d.localCh == nil {
+		token := nextDetailToken()
+		ch := make(chan detailLocalResult, 1)
+		d.localToken, d.localCh, d.localLoading, d.localWaited = token, ch, true, false
+		// 依赖在 UI 线程快照，后台只做磁盘与缓存查询。
+		job := s.detailJobSnapshot(site, days)
+		invalidate := c.Invalidate
+		go func() {
+			ch <- detailLocalResult{token: token, local: readDetailLocal(job)}
+			invalidate()
+		}()
+	}
+	if !d.localWaited {
+		d.localWaited = true
+		timer := time.NewTimer(detailFirstWait)
+		select {
+		case res := <-d.localCh:
+			d.localCh, d.localLoading = nil, false
+			if res.token == d.localToken {
+				d.local = res.local
+			}
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
+	// 超时后的帧只做非阻塞收取，避免每帧重复等待。
+	if d.localCh != nil {
+		select {
+		case res := <-d.localCh:
+			d.localCh, d.localLoading = nil, false
+			if res.token == d.localToken {
+				d.local = res.local
+			}
+		default:
+		}
+	}
+	return d.local
+}
+
+// ensureDetailPages 在后台合并本站页面证据，返回是否可以渲染依赖它的列表。
+// 与首屏同样：一次有界等待，之后按令牌非阻塞收取。
+func (s *Shell) ensureDetailPages(c *ui.Context, p *detailPane) bool {
+	d := s.siteDetail.local
+	if d == nil || d.store == nil || d.pages != nil || d.pageErr != "" {
+		return true
+	}
+	if p.pagesCh == nil {
+		token := nextDetailToken()
+		ch := make(chan detailPagesResult, 1)
+		p.pagesToken, p.pagesCh, p.pagesLoading, p.pagesWaited = token, ch, true, false
+		store, scope := d.store, d.scope
+		invalidate := c.Invalidate
+		go func() {
+			pages, errText := readDetailPages(store, scope)
+			ch <- detailPagesResult{token: token, pages: pages, err: errText}
+			invalidate()
+		}()
+	}
+	if !p.pagesWaited {
+		p.pagesWaited = true
+		timer := time.NewTimer(detailFirstWait)
+		select {
+		case res := <-p.pagesCh:
+			p.pagesCh, p.pagesLoading = nil, false
+			if res.token == p.pagesToken {
+				d.pages, d.pageErr = res.pages, res.err
+			}
+		case <-timer.C:
+		}
+		timer.Stop()
+	}
+	if p.pagesCh != nil {
+		select {
+		case res := <-p.pagesCh:
+			p.pagesCh, p.pagesLoading = nil, false
+			if res.token == p.pagesToken {
+				d.pages, d.pageErr = res.pages, res.err
+			}
+		default:
+		}
+	}
+	return d.pages != nil || d.pageErr != ""
+}
+
 func (s *Shell) reloadDetailLocal() {
 	d := &s.siteDetail
-	d.local = nil
+	d.dropDetailLocal()
 	s.resetChangeReview()
 	for _, p := range d.roots {
 		if p != nil {
 			p.ready = false
+			p.pagesCh, p.pagesLoading = nil, false
 		}
 	}
 	for _, p := range d.drawers {
 		p.ready = false
+		p.pagesCh, p.pagesLoading = nil, false
 	}
 }
 
@@ -263,14 +398,18 @@ func (s *Shell) renderSiteDetail(c *ui.Context) {
 		s.renderChangeReview(c, t, site)
 		return
 	}
-	if d.local == nil {
-		d.local = s.readDetailLocal(site, d.days)
-	}
-	if d.local.legacyErr != "" {
-		settingsNote(c, d.local.legacyErr, t.Warning)
-	}
 	if len(d.drawers) > 0 && !s.actionOpen(detailDrawerAction) {
 		s.dropDetailDrawers()
+	}
+	// 首屏在后台读取；未就绪时只显示加载态，绝不冻结窗口线程。
+	local := s.ensureDetailLocal(c, site, d.days)
+	if local == nil {
+		emptyState(c, t, StatusLoading, "正在读取本站档案",
+			"后台读取本机历史库与缓存，完成后自动显示。", nil)
+		return
+	}
+	if local.legacyErr != "" {
+		settingsNote(c, local.legacyErr, t.Warning)
 	}
 	root := d.root()
 	s.renderDetailPane(c.Key(root.kind), root, len(d.drawers) == 0)
@@ -364,7 +503,10 @@ func (s *Shell) renderDetailPane(c *ui.Context, p *detailPane, active bool) {
 		p.search.render(c)
 	}
 	if !p.ready {
-		s.prepareDetailPane(p)
+		if !s.prepareDetailPane(c, p) {
+			settingsNote(c, "正在读取本站页面证据…", t.TextMuted)
+			return
+		}
 		p.ready = true
 	}
 	if p.err != "" {

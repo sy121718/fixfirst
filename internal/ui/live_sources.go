@@ -197,7 +197,8 @@ func (LiveSettingsSource) LoadSettings(context.Context) (Settings, LoadStatus, e
 	_ = storeCfg.Load("ga4-bindings.json", &bindings)
 	scheduleText := "无计划任务"
 	scheduleCount := 0
-	if db, err := localdb.OpenDefault(); err == nil {
+	// 计划数只读统计，走只读连接池，避免与写连接争抢唯一写口。
+	if db, err := localdb.OpenReadOnlyDefault(); err == nil {
 		_ = db.QueryRow(`SELECT COUNT(*) FROM automation_schedules`).Scan(&scheduleCount)
 	}
 	if scheduleCount > 0 {

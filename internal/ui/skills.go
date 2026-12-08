@@ -48,9 +48,27 @@ func renderSkillsCenter(c *ui.Context, s *Shell) {
 			"无法读取本机安装的 Skill 包。", nil)
 		return
 	}
-	skills, status, err := s.skillsCache.get(time.Now(), func() ([]Skill, LoadStatus, error) {
+	// 读取放到后台：首帧只做有界等待，慢磁盘不会冻结窗口；
+	// 无快照时显示加载态，有旧值先展示旧值并提示正在刷新。
+	snapshot := s.skillsCache.load(time.Now(), func() ([]Skill, LoadStatus, error) {
 		return s.dep.Skills.ListSkills(context.Background())
-	})
+	}, c.Invalidate)
+	if !snapshot.HasValue {
+		if snapshot.Status == StatusError && snapshot.Err != nil {
+			emptyState(c, t, StatusError, "Skills 加载失败", errText(snapshot.Err), nil)
+			return
+		}
+		emptyState(c, t, StatusLoading, "正在读取本机 Skills",
+			"首次读取需要扫描本机 Skill 目录，完成后自动刷新。", nil)
+		return
+	}
+	if snapshot.Stale {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Badge(c, "刷新中").TextColor(t.TextMuted)
+			ui.Text(c, "以下为上次读取的 Skills 快照，正在后台刷新。").FontSize(12).TextColor(t.TextMuted)
+		})
+	}
+	skills, status, err := snapshot.Value, snapshot.Status, snapshot.Err
 	status = normalizeStatus(status, err, len(skills))
 	switch status {
 	case StatusError:

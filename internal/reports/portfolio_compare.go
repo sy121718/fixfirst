@@ -10,19 +10,19 @@ import (
 
 // portfolioSite 是一个站点在当期与上一期的汇总指标。
 type portfolioSite struct {
-	Site           string  `json:"site"`
-	Clicks         float64 `json:"clicks"`
-	PreviousClicks float64 `json:"previousClicks"`
-	Change         float64 `json:"change"`
-	ChangePct      float64 `json:"changePct"`
-	Impressions    float64 `json:"impressions"`
+	Site            string  `json:"site"`
+	Clicks          float64 `json:"clicks"`
+	PreviousClicks  float64 `json:"previousClicks"`
+	Change          float64 `json:"change"`
+	ChangePct       float64 `json:"changePct"`
+	Impressions     float64 `json:"impressions"`
 	PrevImpressions float64 `json:"previousImpressions"`
-	ImprChangePct  float64 `json:"impressionsChangePct"`
-	CTR            float64 `json:"ctr"`
-	PreviousCTR    float64 `json:"previousCtr"`
-	Position       float64 `json:"position"`
-	PrevPosition   float64 `json:"previousPosition"`
-	Status         string  `json:"status"`
+	ImprChangePct   float64 `json:"impressionsChangePct"`
+	CTR             float64 `json:"ctr"`
+	PreviousCTR     float64 `json:"previousCtr"`
+	Position        float64 `json:"position"`
+	PrevPosition    float64 `json:"previousPosition"`
+	Status          string  `json:"status"`
 }
 
 // PortfolioCompare 比较多个站点的当期与上一期 GSC 数据，按点击变化从差到好排序。
@@ -73,7 +73,7 @@ func (s *Service) PortfolioCompare(ctx context.Context, scope contracts.Scope, r
 			Change: change, ChangePct: pctChange(cur.clicks, prev.clicks),
 			Impressions: cur.impressions, PrevImpressions: prev.impressions,
 			ImprChangePct: pctChange(cur.impressions, prev.impressions),
-			CTR: ctrOf(cur.clicks, cur.impressions), PreviousCTR: ctrOf(prev.clicks, prev.impressions),
+			CTR:           ctrOf(cur.clicks, cur.impressions), PreviousCTR: ctrOf(prev.clicks, prev.impressions),
 			Position: cur.position(), PrevPosition: prev.position(),
 			Status: contracts.StatusComplete,
 		}

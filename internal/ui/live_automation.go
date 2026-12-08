@@ -17,12 +17,15 @@ type LiveAutomation struct {
 	skills   automation.SkillRunner
 	notifier func(automation.Task)
 
-	mu        sync.Mutex
-	service   *automation.Service
-	err       error
-	onChange  func()
-	scheduled bool
-	stop      chan struct{}
+	mu      sync.Mutex
+	service *automation.Service
+	err     error
+	// 读路径用独立只读池，写路径仍走单写连接。
+	readService *automation.Service
+	readErr     error
+	onChange    func()
+	scheduled   bool
+	stop        chan struct{}
 }
 
 // NewLiveAutomation 创建自动化任务来源。
@@ -66,6 +69,34 @@ func (l *LiveAutomation) serviceOrError() (*automation.Service, error) {
 	return service, nil
 }
 
+// readServiceOrError 返回只读任务服务；显式注入的 service 优先，不得越过它开默认库。
+func (l *LiveAutomation) readServiceOrError() (*automation.Service, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.service != nil {
+		return l.service, nil
+	}
+	if l.readService != nil {
+		return l.readService, nil
+	}
+	if l.readErr != nil {
+		return nil, l.readErr
+	}
+	db, err := localdb.OpenReadOnlyDefault()
+	if err != nil {
+		l.readErr = err
+		return nil, err
+	}
+	// 只读池上跳过旧 JSON 导入：导入是写操作，会被 query_only 拒绝。
+	store, err := automation.OpenSQLite(db, "")
+	if err != nil {
+		l.readErr = err
+		return nil, err
+	}
+	l.readService = automation.NewService(store, nil)
+	return l.readService, nil
+}
+
 // SetOnChange 设置任务变化回调。
 func (l *LiveAutomation) SetOnChange(fn func()) {
 	l.mu.Lock()
@@ -88,7 +119,7 @@ func (l *LiveAutomation) Presets() []automation.Workflow {
 
 // List 返回全部任务。
 func (l *LiveAutomation) List() []automation.Task {
-	service, err := l.serviceOrError()
+	service, err := l.readServiceOrError()
 	if err != nil {
 		return nil
 	}
@@ -97,7 +128,7 @@ func (l *LiveAutomation) List() []automation.Task {
 
 // ListForSite 只返回目标站点的任务，档案首屏用它避免全表反序列化。
 func (l *LiveAutomation) ListForSite(siteKey string) []automation.Task {
-	service, err := l.serviceOrError()
+	service, err := l.readServiceOrError()
 	if err != nil {
 		return nil
 	}
@@ -106,7 +137,7 @@ func (l *LiveAutomation) ListForSite(siteKey string) []automation.Task {
 
 // Get 按 ID 读取任务。
 func (l *LiveAutomation) Get(id string) (automation.Task, bool) {
-	service, err := l.serviceOrError()
+	service, err := l.readServiceOrError()
 	if err != nil {
 		return automation.Task{}, false
 	}
@@ -129,7 +160,7 @@ func (l *LiveAutomation) Start(ctx context.Context, site Site, workflowID string
 
 // ListSchedules 返回本地计划任务。
 func (l *LiveAutomation) ListSchedules() []automation.Schedule {
-	service, err := l.serviceOrError()
+	service, err := l.readServiceOrError()
 	if err != nil {
 		return nil
 	}

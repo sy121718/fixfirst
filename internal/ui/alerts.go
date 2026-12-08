@@ -38,44 +38,111 @@ func renderAlerts(c *ui.Context, s *Shell) {
 		s.ensureOverview(c)
 	}
 	overview, _, loading := s.overviewSnapshot()
-	items := append(deriveDataAlerts(overview), deriveAlerts(s.dep.Automation.List())...)
-	sort.SliceStable(items, func(i, j int) bool { return items[i].At.After(items[j].At) })
-	errors, warnings := 0, 0
-	for _, item := range items {
-		if item.Severity == "error" {
-			errors++
-		} else {
-			warnings++
+	// 任务警报（含报告 json.Unmarshal 与警告归并）在快照里派生好，这里只合并
+	// 首页数据警报并排序，不再读任务表。
+	refreshAutomationSnapshot(s, c, &s.alertsSnap, automationSnapshotKey, alertsSnapshot.refreshedAt, s.loadAlerts)
+	snap, status, errText := s.alertsSnap.peek()
+	switch {
+	case status == StatusError && snap.loadedAt.IsZero():
+		renderStatus(c, t, StatusError, "警报来源读取失败："+errText)
+		if ui.Button(c, "重试").Clicked() {
+			s.alertsSnap.invalidate()
 		}
+		return
+	case snap.loadedAt.IsZero():
+		renderStatus(c, t, StatusLoading, "正在读取任务以汇总警报…")
+		return
 	}
+	// 首页数据警报只有个位数；任务警报在快照里已按时间倒序排好。
+	// 因此这里不再把两股流拼成整表再整体排序，而是合并两条已排序流后只取当前页区间。
+	dataItems := deriveDataAlerts(overview)
+	sort.SliceStable(dataItems, func(i, j int) bool { return dataItems[i].At.After(dataItems[j].At) })
+	var counts alertSeverityCount
+	counts.add(dataItems)
+	counts.add(snap.items)
+	total := counts.errors + counts.warnings
+	if s.alertsPage.name == "" {
+		s.alertsPage.name = "警报列表"
+	}
+	s.alertsPage.SetTotal(total)
+	start, end := s.alertsPage.Window()
+	visible := mergeAlertWindow(dataItems, snap.items, start, end)
 	ui.Grid(c).Columns(gridColumns(c, 3)).Gap(12).Children(func() {
-		automationStat(c, t, "错误", errors, t.Danger)
-		automationStat(c, t, "警告", warnings, t.Warning)
-		automationStat(c, t, "需要处理", len(items), t.TextMuted)
+		automationStat(c, t, "错误", counts.errors, t.Danger)
+		automationStat(c, t, "警告", counts.warnings, t.Warning)
+		automationStat(c, t, "需要处理", total, t.TextMuted)
 	})
-	if loading && len(items) == 0 {
+	if loading && total == 0 {
 		renderStatus(c, t, StatusLoading, "正在读取首页数据以评估异常")
 	}
-	if len(items) > 0 && s.dep.Notifications != nil {
+	if total > 0 && s.dep.Notifications != nil {
 		ui.Row(c).Children(func() {
 			if ui.Button(c, "发送警报摘要").Clicked() {
-				s.sendAlertDigest(c, items)
+				// 摘要覆盖全部警报，只有点击时才物化整表。
+				s.sendAlertDigest(c, mergeAlertWindow(dataItems, snap.items, 0, total))
 			}
 		})
 	}
 	if s.alertNotice != "" {
 		ui.Text(c, s.alertNotice).FontSize(11).TextColor(t.TextMuted)
 	}
-	if len(items) == 0 {
+	if total == 0 {
 		emptyState(c, t, StatusEmpty, "没有需要处理的警报",
 			"搜索表现下降、任务失败或报告出现警告时，会在这里汇总。", nil)
 		return
 	}
 	ui.Column(c).Gap(8).Children(func() {
-		for _, item := range items {
+		for _, item := range visible {
 			renderAlertCard(c, s, t, item)
 		}
 	})
+	if renderPager(c, t, &s.alertsPage) {
+		c.Invalidate()
+	}
+}
+
+// alertSeverityCount 累计错误与警告条数：统计不必物化整表。
+type alertSeverityCount struct {
+	errors   int
+	warnings int
+}
+
+func (n *alertSeverityCount) add(items []alertItem) {
+	for _, item := range items {
+		if item.Severity == "error" {
+			n.errors++
+		} else {
+			n.warnings++
+		}
+	}
+}
+
+// mergeAlertWindow 取两条"按时间倒序"警报流合并后的 [start, end) 区间。
+//
+// 任务警报来自快照且已排序，数据警报只有个位数：合并退化成一次线性归并，
+// 每帧不再对上百条告警整体排序，也不物化整表。
+// 时间相同的两条按"数据警报在前"排列，与原先 append(data, tasks...) 的稳定序一致。
+func mergeAlertWindow(data, tasks []alertItem, start, end int) []alertItem {
+	if end <= start {
+		return nil
+	}
+	out := make([]alertItem, 0, end-start)
+	i, j := 0, 0
+	for idx := 0; idx < end && (i < len(data) || j < len(tasks)); idx++ {
+		takeData := j >= len(tasks) || (i < len(data) && !data[i].At.Before(tasks[j].At))
+		var item alertItem
+		if takeData {
+			item = data[i]
+			i++
+		} else {
+			item = tasks[j]
+			j++
+		}
+		if idx >= start {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 func renderAlertCard(c *ui.Context, s *Shell, t *ui.Theme, item alertItem) {

@@ -41,6 +41,9 @@ type LiveDocuments struct {
 	mu    sync.Mutex
 	store *docbase.Store
 	err   error
+	// 读路径用独立只读池，写路径仍走单写连接。
+	readStore *docbase.Store
+	readErr   error
 }
 
 // NewLiveDocuments 创建文档知识库来源。
@@ -72,6 +75,34 @@ func (l *LiveDocuments) storeOrError() (*docbase.Store, error) {
 		store.SetParseOptions(options)
 	}
 	l.store = store
+	return store, nil
+}
+
+// readStoreOrError 返回只读知识库句柄；显式注入的 store 优先，不得越过它开默认库。
+func (l *LiveDocuments) readStoreOrError() (*docbase.Store, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.store != nil {
+		return l.store, nil
+	}
+	if l.readStore != nil {
+		return l.readStore, nil
+	}
+	if l.readErr != nil {
+		return nil, l.readErr
+	}
+	db, err := localdb.OpenReadOnlyDefault()
+	if err != nil {
+		l.readErr = err
+		return nil, err
+	}
+	// 表结构由写连接迁移完成；只读池上跳过全部 DDL 与回填。
+	store, err := docbase.OpenReadOnly(db)
+	if err != nil {
+		l.readErr = err
+		return nil, err
+	}
+	l.readStore = store
 	return store, nil
 }
 
@@ -154,7 +185,7 @@ func (l *LiveDocuments) DefaultDirectory() string {
 
 // ListKnowledgeBases 返回站点的知识库容器。
 func (l *LiveDocuments) ListKnowledgeBases(ctx context.Context, siteKey string) ([]docbase.KnowledgeBase, error) {
-	store, err := l.storeOrError()
+	store, err := l.readStoreOrError()
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +212,7 @@ func (l *LiveDocuments) DeleteKnowledgeBase(ctx context.Context, siteKey, id str
 
 // List 返回指定知识库的文档。
 func (l *LiveDocuments) List(ctx context.Context, siteKey, kbID, category string) ([]docbase.Document, error) {
-	store, err := l.storeOrError()
+	store, err := l.readStoreOrError()
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +221,7 @@ func (l *LiveDocuments) List(ctx context.Context, siteKey, kbID, category string
 
 // CountByCategory 统计指定知识库各分类文档数。
 func (l *LiveDocuments) CountByCategory(ctx context.Context, siteKey, kbID string) ([]docbase.CategoryCount, error) {
-	store, err := l.storeOrError()
+	store, err := l.readStoreOrError()
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +288,7 @@ func (l *LiveDocuments) RebuildVectors(ctx context.Context, siteKey, kbID string
 
 // Wiki 构建知识库的本地关系索引。
 func (l *LiveDocuments) Wiki(ctx context.Context, siteKey, kbID string) (docbase.WikiGraph, error) {
-	store, err := l.storeOrError()
+	store, err := l.readStoreOrError()
 	if err != nil {
 		return docbase.WikiGraph{}, err
 	}

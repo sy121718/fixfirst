@@ -57,7 +57,10 @@ func newKnowledgeJourney(t *testing.T, width, height int) *knowledgeJourney {
 	s.NavTo(PanelKnowledge)
 	s.cacheLoaded, s.siteCacheAt = true, time.Now()
 	tt := ui.NewTesterWith(s.Render, width, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	return &knowledgeJourney{T: t, Tester: tt, s: s, docs: docs}
+	j := &knowledgeJourney{T: t, Tester: tt, s: s, docs: docs}
+	// 首屏数据走后台快照：先等它落地，后续步骤才能直接断言内容。
+	j.settle()
+	return j
 }
 
 func (j *knowledgeJourney) click(label string) {
@@ -66,6 +69,7 @@ func (j *knowledgeJourney) click(label string) {
 		j.Fatalf("点击 %q：%v；界面 %v", label, err, j.Texts())
 	}
 	j.Frame()
+	j.settle()
 }
 
 func (j *knowledgeJourney) typeIn(label, value string) {
@@ -83,6 +87,41 @@ func (j *knowledgeJourney) absent(labels ...string) {
 			j.Fatalf("不应挂载 %q", label)
 		}
 	}
+}
+
+// snapshotSettled 报告快照是否已经落地过一次加载（成功或失败）。
+//
+// 与 peek 的区别：peek 把"从未加载"也报成 StatusLoading，这里能把它和
+// "正在加载"区分开，避免等待一个还没被任何一帧触发的快照。
+func snapshotSettled[T any](st *snapshotState[T]) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return !st.loading && (st.loaded || st.errText != "")
+}
+
+// settle 等当前知识库页签依赖的后台加载落地。
+//
+// 知识库数据改为异步快照后，首帧只画加载态，数据在后台取。这里把等待收敛到
+// 一个 helper 里，用例本身仍按"数据已就位"的同步语义断言。
+func (j *knowledgeJourney) settle() {
+	j.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		j.Frame()
+		if j.settled() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	j.Fatalf("知识库快照未就绪，界面：%v", j.Texts())
+}
+
+// settled 只等当前页签真正用到的那一份快照，避免等一个永远不会加载的快照。
+func (j *knowledgeJourney) settled() bool {
+	if j.s.knowledgeTab == 3 {
+		return snapshotSettled(&j.s.memSnap)
+	}
+	return snapshotSettled(&j.s.kbSnap)
 }
 
 func (j *knowledgeJourney) waitFor(check func() bool) {
@@ -569,6 +608,37 @@ func TestKnowledgeSearchRefreshesAfterReturning(t *testing.T) {
 	}
 }
 
+// countedMemory 统计真实召回次数，用于验证输入防抖。
+type countedMemory struct {
+	MemorySource
+	calls atomic.Int32
+}
+
+func (m *countedMemory) Search(query string, limit int) []memory.Hit {
+	m.calls.Add(1)
+	return m.MemorySource.Search(query, limit)
+}
+
+// TestMemorySearchDebouncesTyping 验证连续输入只召回一次。
+//
+// 每次改查询都会渲染一帧，但防抖窗口把连续击键合并成最后一次召回：既不会
+// 把每个字符都变成一次本地检索，也没有任何一帧被后台加载阻塞。
+func TestMemorySearchDebouncesTyping(t *testing.T) {
+	j := newKnowledgeJourney(t, 1000, 760)
+	m := &countedMemory{MemorySource: j.s.dep.Memory}
+	j.s.dep.Memory = m
+	j.click("记忆笔记")
+	base := m.calls.Load()
+	for _, query := range []string{"演", "演示", "演示笔", "演示笔记"} {
+		j.s.memoryQuery = query
+		j.Frame()
+	}
+	j.settle()
+	if got := m.calls.Load() - base; got != 1 {
+		t.Fatalf("连续输入应只召回一次，实际 %d 次", got)
+	}
+}
+
 func (j *knowledgeJourney) waitNotification() {
 	j.Helper()
 	deadline := time.Now().Add(time.Second)
@@ -579,4 +649,6 @@ func (j *knowledgeJourney) waitNotification() {
 		j.Fatal("未收到后台操作结束的重绘通知")
 	}
 	j.Frame()
+	// 后台操作收尾会作废知识库快照，重绘后还要等新数据落地。
+	j.settle()
 }

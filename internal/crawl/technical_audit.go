@@ -2,6 +2,7 @@ package crawl
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"mygo-seo/internal/contracts"
@@ -107,7 +108,7 @@ func TechnicalAudit(in TechnicalInput) []contracts.Finding {
 			"页面权重可能被汇总到其他 URL", "确认是否刻意聚合，否则改为自身地址")
 	}
 
-	// hreflang：自指、x-default 与互指。
+	// hreflang：自指、x-default、语言码合法性与互指。
 	if len(in.Parsed.alternateLinks) > 0 {
 		check := CheckHreflang(in.Parsed, in.FinalURL, "")
 		if !check.HasSelf {
@@ -120,14 +121,25 @@ func TechnicalAudit(in TechnicalInput) []contracts.Finding {
 				"hreflang 集合缺少 x-default", "alternate 标签中没有 hreflang=x-default",
 				"未知语言访客可能看不到合适的版本", "添加 x-default 兜底版本")
 		}
+		if len(check.InvalidLangs) > 0 {
+			add("SPM-68", "hreflang", contracts.SeverityMedium, true,
+				"hreflang 语言码不符合 BCP 47",
+				"非法语言码: "+strings.Join(check.InvalidLangs, ", "),
+				"非法语言码的 alternate 会被 Google 直接忽略，整组语言定向失效",
+				"改用规范 BCP 47 语言码（如 en-UK → en-GB、zh_CN → zh-CN）")
+		}
 	}
 
-	// JSON-LD 语法与 @type。
+	// JSON-LD：语法与 @context/@type。
+	// 合法 @graph、@type 数组与顶层数组均视为有效，不再命中 SPM-62。
+	// Rich Results 字段缺失只记录在 JSONLDBlock.Warnings，不产出 finding、不扣分。
 	for _, block := range ExtractJSONLD(in.Parsed) {
 		if !block.Valid {
 			add("SPM-62", "schema", contracts.SeverityMedium, true,
-				"JSON-LD 解析失败或缺少 @type", "脚本内容: "+block.Raw,
-				"结构化数据不会生效", "修正 JSON 语法并补全 @type")
+				"JSON-LD 解析失败或缺少 @context/@type",
+				"失败原因="+block.Error+"，脚本内容: "+block.Raw,
+				"结构化数据不会生效，Rich Results 与 AI 摘要都无法引用",
+				"按 invalid_json / missing_context / missing_type 逐项修正 JSON-LD")
 		}
 	}
 	return out

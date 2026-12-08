@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -61,10 +63,13 @@ type Deps struct {
 	Sitemap       SitemapSource
 
 	OpenWorkspaceDB func() (*sql.DB, error)
-	DetailSearch    DetailSearchSource
-	TeamModel       seoteam.Runner
-	TeamProfiles    func() ([]teamProfileOption, error)
-	TeamEvidence    func(context.Context, Site, int, string, string) ([]seoteam.Evidence, error)
+	// OpenWorkspaceReadDB 是本机档案/证据库的只读入口；未注入时由 desktop 装配，
+	// 显式注入 OpenWorkspaceDB 的调用方会沿用它，避免读路径读到另一个库。
+	OpenWorkspaceReadDB func() (*sql.DB, error)
+	DetailSearch        DetailSearchSource
+	TeamModel           seoteam.Runner
+	TeamProfiles        func() ([]teamProfileOption, error)
+	TeamEvidence        func(context.Context, Site, int, string, string) ([]seoteam.Evidence, error)
 }
 
 // DataCache 保存官方站点与概览数据的本地快照，供切站时立即展示。
@@ -131,15 +136,49 @@ type Shell struct {
 	auditForms
 	profileForms
 	workspaceStorage
-	updateCheck settingsCheck
-	updateURL   string
-	siteDetail  siteDetailState
-	aiWork      aiWorkspaceState
+	updateCheck   settingsCheck
+	updateURL     string
+	siteDetail    siteDetailState
+	aiWork        aiWorkspaceState
 
 	// 本机只读数据每帧读盘代价高，按面板缓存并在进入时失效。
 	skillsCache   panelCache[[]Skill]
 	settingsCache panelCache[Settings]
 	content       contentState
+
+	// 面板只读数据的异步快照骨架：render 路径只读内存，取数在后台 goroutine。
+	sitesSnap    snapshotState[sitesSnapshot]
+	autoSnap     snapshotState[automationSnapshot]
+	alertsSnap   snapshotState[alertsSnapshot]
+	rankingsSnap snapshotState[rankingsSnapshot]
+	kbSnap       snapshotState[knowledgeSnapshot]
+	memSnap      snapshotState[memorySnapshot]
+
+	// 排名表按 20 行一页；分页状态跨帧存活，切站时由 renderRankings 复位。
+	rankPage pagedList
+
+	// 自动化任务列表按 20 行一页；跨站视图，只在筛选组切换时复位。
+	autoPage pagedList
+
+	// 文档列表与知识 Wiki 同样分页；作用域（站点/知识库/分类）变化时复位。
+	// Wiki 按分类分组同时渲染，每组各有一份页码状态，键是分类名。
+	docPage   pagedList
+	wikiPages map[string]*pagedList
+
+	// 警报收件箱按 20 条一页；跨站视图且按时间倒序，新条目进顶部靠夹取而非复位。
+	alertsPage pagedList
+
+	// 概览表格与跨站对比表按 20 行一页；行集随站点/周期变化，页码由 SetTotal 夹取。
+	overviewQueryPage   pagedList
+	overviewPagePage    pagedList
+	overviewLandingPage pagedList
+	portfolioPage       pagedList
+
+	// 记忆召回结果按 20 条一页；搜索词变化即复位到第一页。
+	memoryPage pagedList
+
+	// autoHooked 标记调度器变化回调是否已被接管；每 Shell 一次，随 Shell 回收。
+	autoHooked bool
 
 	sites          []Site
 	sitesStatus    LoadStatus
@@ -149,6 +188,10 @@ type Shell struct {
 	siteCacheAt    time.Time
 	siteNextRetry  time.Time
 	cacheLoaded    bool
+	siteAttempted  bool
+	siteCacheSeq   atomic.Uint64
+	siteCacheWrite sync.Mutex
+	siteTasks      chan siteTaskResult
 	currentSite    *Site
 
 	action          actionLayer
@@ -207,6 +250,8 @@ type Shell struct {
 	compareKey    string
 	compareStates map[string]*compareOverviewState
 	compareSem    chan struct{}
+	portfolioMu   sync.Mutex
+	portfolio     *portfolioLoad
 
 	ga4PropsMu      sync.Mutex
 	ga4Props        []dashboard.PropertyOption
@@ -331,6 +376,14 @@ type siteLoadResult struct {
 	Sites  []Site
 	Status LoadStatus
 	Err    error
+	Cached bool
+	At     time.Time
+}
+
+type siteTaskResult struct {
+	Tasks  []Task
+	Status LoadStatus
+	Err    error
 }
 
 // NewShell 创建操作面；依赖可以为空，缺失时显式显示。
@@ -399,11 +452,23 @@ func (s *Shell) LoadSites(ctx context.Context) error {
 	}
 	s.sitesStatus = StatusLoading
 	sites, status, err := s.dep.Sites.ListSites(ctx)
-	return s.applySites(context.Background(), sites, status, err)
+	return s.applySites(ctx, sites, status, err)
 }
 
-// applySites 把一次站点加载结果写入界面状态，只应由界面线程调用。
+// applySites 应用同步加载结果，保留调用方需要的任务快照。
 func (s *Shell) applySites(ctx context.Context, sites []Site, status LoadStatus, err error) error {
+	first := s.currentSite == nil
+	if err := s.applySiteList(sites, status, err); err != nil {
+		return err
+	}
+	if first && s.currentSite != nil && s.dep.Tasks != nil {
+		_ = s.loadTasks(ctx)
+	}
+	return nil
+}
+
+// applySiteList 把站点结果写入界面状态，只应由界面线程调用。
+func (s *Shell) applySiteList(sites []Site, status LoadStatus, err error) error {
 	if err != nil {
 		// 刷新失败时保留上一次成功读取的属性，界面标记为陈旧而不是清空。
 		if len(s.sites) == 0 {
@@ -445,11 +510,9 @@ func (s *Shell) applySites(ctx context.Context, sites []Site, status LoadStatus,
 			}
 		}
 		s.currentSite = chosen
-		if s.dep.Tasks != nil {
-			_ = s.loadTasks(ctx)
-		}
 	}
 	if previousSite != nil && (s.currentSite == nil || aiScope(*s.currentSite) != aiScope(*previousSite)) {
+		s.siteTasks = nil
 		s.resetSiteForms()
 		s.CloseReport()
 		s.invalidateOverview()
@@ -615,70 +678,101 @@ func (s *Shell) beginSiteLoad(c *ui.Context) {
 	if s.dep.Sites == nil || s.siteLoading {
 		return
 	}
-	s.siteLoading = true
+	s.siteLoading, s.siteAttempted = true, true
 	s.siteRefreshing = len(s.sites) > 0
 	if len(s.sites) == 0 {
 		s.sitesStatus = StatusLoading
 	}
 	s.errText = ""
-	loads := s.siteLoads // 授权切换时替换通道；旧请求只能写回它自己的代际。
+	loads := s.siteLoads // 授权切换时替换通道，旧结果只能回到自己的代际。
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		sites, status, err := s.dep.Sites.ListSites(ctx)
-		select {
-		case loads <- siteLoadResult{Sites: sites, Status: status, Err: err}:
-		default:
-			// 已有未消费的结果时丢弃本次结果；下一次刷新会重新读取。
-		}
+		loads <- siteLoadResult{Sites: sites, Status: status, Err: err, At: time.Now()}
 		c.Invalidate()
 	}()
 }
 
-// drainSiteLoad 在每帧开头消费后台结果，保证状态只在界面线程变更。
-func (s *Shell) drainSiteLoad() {
+// drainSiteLoad 在界面线程应用结果，磁盘写入交给后台。
+func (s *Shell) drainSiteLoad(c *ui.Context) {
 	select {
 	case result := <-s.siteLoads:
-		s.siteLoading = false
-		s.siteRefreshing = false
-		if result.Err == nil {
+		s.siteLoading, s.siteRefreshing = false, false
+		first := s.currentSite == nil
+		if result.Cached {
+			if len(result.Sites) == 0 {
+				return
+			}
+			s.siteCacheAt = result.At
+			result.Status = StatusReady
+		} else if result.Err != nil {
+			s.siteNextRetry = time.Now().Add(time.Minute)
+		} else {
 			s.siteNextRetry = time.Time{}
-			if s.dep.Cache != nil {
-				if err := s.dep.Cache.SaveSites(result.Sites); err == nil {
-					s.siteCacheAt = time.Now()
+			if result.Status != StatusDependencyMissing {
+				s.siteCacheAt = result.At
+				if len(result.Sites) > 0 {
+					s.saveSiteCache(result.Sites)
 				}
 			}
-		} else {
-			s.siteNextRetry = time.Now().Add(time.Minute)
 		}
-		_ = s.applySites(context.Background(), result.Sites, result.Status, result.Err)
+		_ = s.applySiteList(result.Sites, result.Status, result.Err)
+		if first && s.currentSite != nil && s.dep.Tasks != nil {
+			s.beginSiteTasks(c, *s.currentSite)
+		}
 	default:
 	}
+}
+
+// saveSiteCache 按界面发布顺序保存站点快照，旧写入不得覆盖新快照。
+func (s *Shell) saveSiteCache(sites []Site) {
+	if s.dep.Cache == nil {
+		return
+	}
+	snapshot := slices.Clone(sites)
+	seq := s.siteCacheSeq.Add(1)
+	go func() {
+		s.siteCacheWrite.Lock()
+		defer s.siteCacheWrite.Unlock()
+		if seq == s.siteCacheSeq.Load() {
+			_ = s.dep.Cache.SaveSites(snapshot)
+		}
+	}()
 }
 
 // siteRefreshInterval 是官方站点与概览数据的刷新周期。
 const siteRefreshInterval = 15 * time.Minute
 
-// ensureSiteCache 先用本地快照绘制，再按需后台刷新官方站点列表。
+// ensureSiteCache 先在后台读取本地快照，再按需刷新官方站点列表。
 func (s *Shell) ensureSiteCache(c *ui.Context) {
-	if s.dep.Sites == nil {
+	if s.dep.Sites == nil || s.siteLoading {
 		return
 	}
 	if !s.cacheLoaded {
 		s.cacheLoaded = true
-		if s.dep.Cache != nil {
-			sites, at, ok, err := s.dep.Cache.LoadSites()
-			if err == nil && ok && len(sites) > 0 {
-				s.siteCacheAt = at
-				_ = s.applySites(context.Background(), sites, StatusReady, nil)
+		if s.dep.Cache != nil && !s.siteAttempted {
+			s.siteLoading = true
+			if len(s.sites) == 0 {
+				s.sitesStatus = StatusLoading
 			}
+			loads := s.siteLoads
+			go func() {
+				sites, at, ok, err := s.dep.Cache.LoadSites()
+				if err != nil || !ok {
+					sites = nil
+				}
+				loads <- siteLoadResult{Sites: sites, Cached: true, At: at}
+				c.Invalidate()
+			}()
+			return
 		}
 	}
-	if s.sitesStatus == "" {
-		s.beginSiteLoad(c)
+	// 缺少授权时等待登录或手动刷新，避免完成回调触发下一次加载。
+	if s.siteAttempted && s.sitesStatus == StatusDependencyMissing && s.siteNextRetry.IsZero() {
 		return
 	}
-	if !s.siteNextRetry.IsZero() && time.Now().Before(s.siteNextRetry) {
+	if time.Now().Before(s.siteNextRetry) {
 		return
 	}
 	if s.siteCacheAt.IsZero() || time.Since(s.siteCacheAt) > siteRefreshInterval {
@@ -715,9 +809,20 @@ func (s *Shell) SelectSite(ctx context.Context, siteID int64) error {
 	}
 
 	// 切站不能沿用原站的草稿、费用确认或迟到的回答。
+	s.applySiteSwitch(*chosen)
+
+	if s.dep.Tasks == nil {
+		s.tasksStatus = StatusDependencyMissing
+		return nil
+	}
+	return s.loadTasks(ctx)
+}
+
+// applySiteSwitch 只做切站的状态切换（当帧生效），不发起任务列表 IO。
+func (s *Shell) applySiteSwitch(chosen Site) {
 	oldSite := s.currentSite
-	s.currentSite = chosen
-	if oldSite == nil || aiScope(*oldSite) != aiScope(*chosen) {
+	s.currentSite = &chosen
+	if oldSite == nil || aiScope(*oldSite) != aiScope(chosen) {
 		s.resetSiteForms()
 	}
 	s.CloseReport()
@@ -735,12 +840,44 @@ func (s *Shell) SelectSite(ctx context.Context, siteID int64) error {
 	s.taskPage = 0
 	s.errText = ""
 	s.setCompareSelected(chosen.Key, true)
+}
 
+// SelectSiteAsync 供 UI 点击路径使用：UI 线程只切站点状态并发起后台加载，
+// 任务列表由 beginSiteTasks 异步填充，不阻塞当前帧。同步版本 SelectSite 保持不变。
+func (s *Shell) SelectSiteAsync(c *ui.Context, siteID int64) error {
+	if s.dep.Sites == nil {
+		return ErrDependencyMissing
+	}
+	if len(s.sites) == 0 {
+		// 首屏还没拿到站点清单时必须先同步取一次，否则无法确定目标站点作用域。
+		if err := s.LoadSites(context.Background()); err != nil {
+			return err
+		}
+	}
+	var chosen *Site
+	for i := range s.sites {
+		if s.sites[i].ID == siteID {
+			site := s.sites[i]
+			chosen = &site
+			break
+		}
+	}
+	if chosen == nil {
+		return &contracts.Error{
+			Code:    contracts.CodeUnknownOperation,
+			Message: "站点不存在于当前工作区",
+			Details: mustJSON(map[string]any{"siteId": siteID}),
+		}
+	}
+	s.applySiteSwitch(*chosen)
 	if s.dep.Tasks == nil {
 		s.tasksStatus = StatusDependencyMissing
+		c.Invalidate()
 		return nil
 	}
-	return s.loadTasks(ctx)
+	s.beginSiteTasks(c, *chosen)
+	c.Invalidate()
+	return nil
 }
 
 // loadTasks 按当前站点作用域加载任务，并丢弃不属于该站点的记录。
@@ -752,9 +889,27 @@ func (s *Shell) loadTasks(ctx context.Context) error {
 		s.tasksStatus = StatusDependencyMissing
 		return ErrDependencyMissing
 	}
-	scope := s.currentSite.Scope()
+	s.siteTasks = nil
 	s.tasksStatus = StatusLoading
-	tasks, status, err := s.dep.Tasks.ListTasks(ctx, scope)
+	tasks, status, err := s.dep.Tasks.ListTasks(ctx, s.currentSite.Scope())
+	return s.applySiteTasks(tasks, status, err)
+}
+
+// beginSiteTasks 在后台加载初始站点的任务；切站或切换授权时弃用通道。
+func (s *Shell) beginSiteTasks(c *ui.Context, site Site) {
+	loads := make(chan siteTaskResult, 1)
+	s.siteTasks, s.tasksStatus = loads, StatusLoading
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		tasks, status, err := s.dep.Tasks.ListTasks(ctx, site.Scope())
+		loads <- siteTaskResult{Tasks: tasks, Status: status, Err: err}
+		c.Invalidate()
+	}()
+}
+
+func (s *Shell) applySiteTasks(tasks []Task, status LoadStatus, err error) error {
+	scope := s.currentSite.Scope()
 	kept := make([]Task, 0, len(tasks))
 	for _, task := range tasks {
 		switch {
@@ -969,8 +1124,16 @@ func (s *Shell) Render(c *ui.Context) {
 		s.automationWired = true
 	}
 	s.resetChangedGrant()
-	s.drainSiteLoad()
+	s.drainSiteLoad(c)
 	s.ensureSiteCache(c)
+	select {
+	case result := <-s.siteTasks:
+		s.siteTasks = nil
+		if s.currentSite != nil {
+			_ = s.applySiteTasks(result.Tasks, result.Status, result.Err)
+		}
+	default:
+	}
 	if s.overviewTickerOnce && s.currentSite != nil {
 		s.ensureOverview(c)
 	}
@@ -1264,7 +1427,7 @@ func (s *Shell) renderSitePicker(c *ui.Context, t *ui.Theme) {
 				if s.currentSite != nil && s.currentSite.Key == site.Key {
 					tintedBadge(c, "当前", t.Success)
 				} else if ui.Button(c, "设为当前").Label("切换到 " + site.Label).Clicked() {
-					if err := s.SelectSite(context.Background(), site.ID); err != nil {
+					if err := s.SelectSiteAsync(c, site.ID); err != nil {
 						s.setError(err)
 					}
 				}
@@ -1419,7 +1582,12 @@ func (s *Shell) reportSnapshot() (view *ReportView, errText, id, title string, r
 	return s.reportView, s.reportErr, s.reportID, s.reportTitle, s.reportRunning
 }
 
-// ensureOverview 先用本机缓存绘制，再在后台按周期刷新官方数据。
+// overviewRequestKey 区分授权、工作区、站点与周期。
+func overviewRequestKey(site Site, days int) string {
+	return fmt.Sprintf("%d|%s|%s|%d", site.WorkspaceID, site.GrantID, site.Key, days)
+}
+
+// ensureOverview 先在后台读缓存，再按需刷新官方数据。
 func (s *Shell) ensureOverview(c *ui.Context) {
 	if s.dep.Overview == nil || s.currentSite == nil {
 		return
@@ -1429,93 +1597,78 @@ func (s *Shell) ensureOverview(c *ui.Context) {
 	site := dashboard.Site{
 		WorkspaceID: s.currentSite.WorkspaceID, Key: s.currentSite.Key, Domain: s.currentSite.Domain, Label: s.currentSite.Label,
 	}
-	key := fmt.Sprintf("%s|%d", site.Key, days)
-	now := time.Now()
+	key := overviewRequestKey(*s.currentSite, days)
 
 	s.overviewMu.Lock()
-	if s.overviewKey == key {
-		stale := s.overviewCacheAt.IsZero() || now.Sub(s.overviewCacheAt) >= siteRefreshInterval
-		waitingRetry := !s.overviewForce && !s.overviewNextRetry.IsZero() && now.Before(s.overviewNextRetry)
-		if s.overviewLoading || s.overviewRefreshing || waitingRetry || (!s.overviewForce && !stale) {
-			s.overviewForce = false
+	defer s.overviewMu.Unlock()
+	loadCache := s.overviewKey != key
+	if loadCache {
+		s.overviewKey = key
+		s.overview, s.overviewErr = nil, ""
+		s.overviewCacheAt, s.overviewNextRetry = time.Time{}, time.Time{}
+		// 换站点或换周期等于换了一份行集：三张概览表的页码回到第一页。
+		// SetTotal 只能夹取越界页码，夹不住"新站点同样有第 2 页"的情况。
+		s.overviewQueryPage.Reset()
+		s.overviewPagePage.Reset()
+		s.overviewLandingPage.Reset()
+	} else if s.overviewLoading || s.overviewRefreshing || (!s.overviewForce &&
+		(time.Now().Before(s.overviewNextRetry) || time.Since(s.overviewCacheAt) < siteRefreshInterval)) {
+		return
+	}
+	force := s.overviewForce
+	s.overviewForce = false
+	s.overviewToken++
+	s.overviewLoading = s.overview == nil
+	s.overviewRefreshing = !s.overviewLoading
+	go s.fetchOverview(c, site, days, s.overviewToken, loadCache, force)
+}
+
+// fetchOverview 发布本地快照后再刷新，读写 SQLite 都不占用界面线程。
+func (s *Shell) fetchOverview(c *ui.Context, site dashboard.Site, days, token int, loadCache, force bool) {
+	if loadCache && s.dep.Cache != nil {
+		cached, at, ok, err := s.dep.Cache.LoadOverview(site.Key, days)
+		s.overviewMu.Lock()
+		if token != s.overviewToken {
 			s.overviewMu.Unlock()
 			return
 		}
-		s.overviewToken++
-		token := s.overviewToken
-		s.overviewRefreshing = true
-		s.overviewForce = false
-		s.overviewMu.Unlock()
-		s.fetchOverview(c, site, days, key, token)
-		return
-	}
-	s.overviewToken++
-	token := s.overviewToken
-	s.overviewKey = key
-	s.overview = nil
-	s.overviewErr = ""
-	s.overviewLoading = false
-	s.overviewRefreshing = false
-	force := s.overviewForce
-	s.overviewForce = false
-	s.overviewMu.Unlock()
-
-	var cached dashboard.Overview
-	var cacheAt time.Time
-	var hasCache bool
-	if s.dep.Cache != nil {
-		cached, cacheAt, hasCache, _ = s.dep.Cache.LoadOverview(site.Key, days)
-	}
-	stale := !hasCache || time.Since(cacheAt) >= siteRefreshInterval
-	s.overviewMu.Lock()
-	if token == s.overviewToken {
-		if hasCache {
-			s.overview = &cached
-			s.overviewCacheAt = cacheAt
+		if ok && err == nil {
+			s.overview, s.overviewCacheAt = &cached, at
 			s.overviewLoading = false
+			s.overviewRefreshing = force || time.Since(at) >= siteRefreshInterval
+		}
+		fresh := ok && err == nil && !s.overviewRefreshing
+		s.overviewMu.Unlock()
+		if ok && err == nil {
+			c.Invalidate()
+		}
+		if fresh {
+			return
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	overview, err := s.dep.Overview.Load(ctx, site, days)
+	s.overviewMu.Lock()
+	current := token == s.overviewToken
+	if current {
+		s.overviewLoading, s.overviewRefreshing = false, false
+		if err != nil {
+			s.overviewErr = err.Error()
+			s.overviewNextRetry = time.Now().Add(time.Minute)
 		} else {
-			s.overviewLoading = true
+			s.overview, s.overviewErr = &overview, ""
+			s.overviewCacheAt, s.overviewNextRetry = time.Now(), time.Time{}
 		}
 	}
 	s.overviewMu.Unlock()
-	if !hasCache || stale || force {
-		if hasCache {
-			s.overviewMu.Lock()
-			if token == s.overviewToken {
-				s.overviewRefreshing = true
-			}
-			s.overviewMu.Unlock()
-		}
-		s.fetchOverview(c, site, days, key, token)
-	}
-}
-
-// fetchOverview 在后台读取官方数据，成功后写入缓存。
-func (s *Shell) fetchOverview(c *ui.Context, site dashboard.Site, days int, key string, token int) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-		defer cancel()
-		overview, err := s.dep.Overview.Load(ctx, site, days)
+	if current {
+		c.Invalidate()
 		if err == nil && s.dep.Cache != nil {
 			_ = s.dep.Cache.SaveOverview(site.Key, days, overview)
 		}
-		s.overviewMu.Lock()
-		if token == s.overviewToken && s.overviewKey == key {
-			s.overviewLoading = false
-			s.overviewRefreshing = false
-			if err != nil {
-				s.overviewErr = err.Error()
-				s.overviewNextRetry = time.Now().Add(time.Minute)
-			} else {
-				s.overview = &overview
-				s.overviewErr = ""
-				s.overviewCacheAt = time.Now()
-				s.overviewNextRetry = time.Time{}
-			}
-		}
-		s.overviewMu.Unlock()
-		c.Invalidate()
-	}()
+	}
 }
 
 // startOverviewTicker 在首次打开概览后每 15 分钟请求一次重绘，
@@ -1564,6 +1717,7 @@ func (s *Shell) invalidateOverview() {
 
 // ReloadOverview 强制重新加载首页；仍先显示缓存，再在后台刷新。
 func (s *Shell) ReloadOverview(c *ui.Context) {
+	s.refreshPortfolio()
 	s.overviewMu.Lock()
 	s.overviewForce = true
 	s.overviewMu.Unlock()
@@ -1598,10 +1752,8 @@ func (s *Shell) syncSiteGA4Binding(property string) {
 		s.sites[index].MissingSources = nil
 		updated := s.sites[index]
 		s.currentSite = &updated
-		break
-	}
-	if s.dep.Cache != nil {
-		_ = s.dep.Cache.SaveSites(s.sites)
+		s.saveSiteCache(s.sites)
+		return
 	}
 }
 
@@ -1630,9 +1782,7 @@ func (s *Shell) bindOverviewGA4(c *ui.Context, property string) error {
 			s.currentSite = &updated
 		}
 	}
-	if s.dep.Cache != nil {
-		_ = s.dep.Cache.SaveSites(s.sites)
-	}
+	s.saveSiteCache(s.sites)
 	s.overviewMu.Lock()
 	s.overviewForce = true
 	s.overviewMu.Unlock()

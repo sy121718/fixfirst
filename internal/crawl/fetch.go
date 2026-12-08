@@ -170,6 +170,9 @@ type PageEvidence struct {
 	html string
 	// headers 是最终响应头（键统一小写）。
 	headers map[string]string
+	// rawHeader 保留最终响应的原始头，供 Link 头 hreflang 等多值声明使用，
+	// 不参与 JSON 输出（headers 每个键只保留首个值，会丢失多值 Link）。
+	rawHeader http.Header
 	// parsed 是解析后的文档结构。
 	parsed *parsedPage
 	// skip 记录抓取被跳过时的原因；为 nil 表示已尝试请求。
@@ -458,6 +461,7 @@ func (e *engine) fetch(ctx context.Context, requested string, respectRobots bool
 		evidence.ContentType = headers["content-type"]
 		evidence.DurationMS = time.Since(started).Milliseconds()
 		evidence.headers = headers
+		evidence.rawHeader = resp.Header
 		evidence.html = body
 		return evidence, nil, nil
 	}
@@ -472,6 +476,8 @@ func (e *engine) analyze(evidence *PageEvidence) {
 		return
 	}
 	parsed := parseHTML(evidence.html, evidence.FinalURL)
+	// HTTP Link 头的 hreflang 与 HTML head 声明同权参与检查，来源标记为 http-header。
+	MergeHreflangFromHeader(parsed, evidence.rawHeader)
 	evidence.parsed = parsed
 	evidence.Title = parsed.title
 	evidence.MetaDescription = parsed.description

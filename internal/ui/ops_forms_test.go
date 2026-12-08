@@ -38,7 +38,29 @@ func newOpsJourney(t *testing.T, panel string, dep Deps) opsJourney {
 	}
 	s.siteCacheAt = time.Now()
 	s.NavTo(panel)
-	return opsJourney{ui.NewTester(s.Render, 1280, 800), t, s}
+	v := opsJourney{ui.NewTester(s.Render, 1280, 800), t, s}
+	// 自动化与警报的数据走后端快照：先等首屏落地，用例才好按同步语义断言。
+	switch panel {
+	case PanelAutomation:
+		waitSnapshot(t, v.Tester, &s.autoSnap)
+	case PanelAlerts:
+		waitSnapshot(t, v.Tester, &s.alertsSnap)
+	}
+	return v
+}
+
+// waitSnapshot 渲染到快照落地（成功或失败），其余面板不涉及快照时不会被调用。
+func waitSnapshot[T any](t *testing.T, tt *ui.Tester, st *snapshotState[T]) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if snapshotSettled(st) {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("快照未在预算内落地")
 }
 
 func (v opsJourney) click(label string) {

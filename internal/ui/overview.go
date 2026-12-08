@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -26,7 +27,6 @@ type compareOverviewState struct {
 	Loading    bool
 	Refreshing bool
 	NextRetry  time.Time
-	Token      int
 }
 
 // renderOverview 绘制 GSC 风格的首页，并合并 GA4 指标。
@@ -161,7 +161,7 @@ func renderOverview(c *ui.Context, s *Shell) {
 	renderHealthCard(c, t, overview.Health)
 	renderSearchCharts(c, t, *overview)
 	renderGA4Section(c, s, t, *overview)
-	renderSearchTables(c, t, *overview)
+	renderSearchTables(c, s, t, *overview)
 }
 
 // renderOverviewComparison 绘制多站点 GSC/GA4 对比视图。
@@ -184,6 +184,7 @@ func (s *Shell) renderOverviewComparison(c *ui.Context, sites []Site) {
 			s.SetOverviewDays(c, overviewDayOptions[choice])
 		}
 		if ui.Button(c, "刷新").Clicked() {
+			s.refreshPortfolio()
 			s.refreshCompareOverviews()
 			c.Invalidate()
 		}
@@ -271,107 +272,93 @@ func (s *Shell) renderOverviewComparison(c *ui.Context, sites []Site) {
 	}
 }
 
-// ensureCompareOverviews 读取对比站点缓存，并在后台刷新过期数据。
+// ensureCompareOverviews 为对比站点后台读取缓存并刷新过期数据。
 func (s *Shell) ensureCompareOverviews(c *ui.Context, sites []Site, days int) {
 	if s.dep.Overview == nil || len(sites) == 0 {
 		return
 	}
 	keys := make([]string, 0, len(sites))
 	for _, site := range sites {
-		keys = append(keys, site.Key)
+		keys = append(keys, fmt.Sprintf("%d|%s|%s", site.WorkspaceID, site.GrantID, site.Key))
 	}
 	key := fmt.Sprintf("%d|%s", days, strings.Join(keys, "|"))
 	now := time.Now()
-
 	s.compareMu.Lock()
+	defer s.compareMu.Unlock()
 	if key != s.compareKey {
 		s.compareKey = key
 		s.compareStates = make(map[string]*compareOverviewState, len(sites))
-		s.compareMu.Unlock()
-		for _, site := range sites {
-			state := &compareOverviewState{}
-			if s.dep.Cache != nil {
-				overview, at, ok, err := s.dep.Cache.LoadOverview(site.Key, days)
-				if err == nil && ok {
-					state.Overview = &overview
-					state.CacheAt = at
-				}
-			}
-			s.compareMu.Lock()
-			if s.compareKey == key {
-				s.compareStates[site.Key] = state
-			}
-			s.compareMu.Unlock()
-		}
-		s.compareMu.Lock()
 	}
-	type job struct {
-		site  Site
-		token int
-	}
-	jobs := make([]job, 0, len(sites))
 	for _, site := range sites {
 		state := s.compareStates[site.Key]
-		if state == nil {
+		loadCache := state == nil
+		if loadCache {
 			state = &compareOverviewState{}
 			s.compareStates[site.Key] = state
 		}
-		if state.Loading || state.Refreshing {
+		if state.Refreshing || now.Before(state.NextRetry) || now.Sub(state.CacheAt) < siteRefreshInterval {
 			continue
 		}
-		if !state.NextRetry.IsZero() && now.Before(state.NextRetry) {
-			continue
-		}
-		stale := state.CacheAt.IsZero() || now.Sub(state.CacheAt) >= siteRefreshInterval
-		if state.Overview != nil && !stale {
-			continue
-		}
-		state.Token++
-		state.Refreshing = true
-		if state.Overview == nil {
-			state.Loading = true
-		}
-		jobs = append(jobs, job{site: site, token: state.Token})
-	}
-	s.compareMu.Unlock()
-
-	for _, item := range jobs {
-		s.fetchCompareOverview(c, item.site, days, key, item.token)
+		state.Loading, state.Refreshing = state.Overview == nil, true
+		go s.fetchCompareOverview(c, site, days, state, loadCache)
 	}
 }
 
-// fetchCompareOverview 在后台读取一个对比站点并写入缓存。
-func (s *Shell) fetchCompareOverview(c *ui.Context, site Site, days int, key string, token int) {
-	go func() {
-		s.compareSem <- struct{}{}
-		defer func() { <-s.compareSem }()
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-		defer cancel()
-		overview, err := s.dep.Overview.Load(ctx, dashboard.Site{
-			WorkspaceID: site.WorkspaceID, Key: site.Key, Domain: site.Domain, Label: site.Label,
-		}, days)
+// fetchCompareOverview 发布本地快照；界面在读取官方数据和写缓存期间仍可交互。
+func (s *Shell) fetchCompareOverview(c *ui.Context, site Site, days int, state *compareOverviewState, loadCache bool) {
+	s.compareSem <- struct{}{}
+	defer func() { <-s.compareSem }()
+	s.compareMu.Lock()
+	current := s.compareStates[site.Key] == state
+	s.compareMu.Unlock()
+	if !current {
+		return
+	}
+	if loadCache && s.dep.Cache != nil {
+		cached, at, ok, err := s.dep.Cache.LoadOverview(site.Key, days)
+		s.compareMu.Lock()
+		if s.compareStates[site.Key] != state {
+			s.compareMu.Unlock()
+			return
+		}
+		if ok && err == nil {
+			state.Overview, state.CacheAt = &cached, at
+			state.Loading = false
+			state.Refreshing = time.Since(at) >= siteRefreshInterval
+		}
+		fresh := !state.Refreshing
+		s.compareMu.Unlock()
+		if ok && err == nil {
+			c.Invalidate()
+		}
+		if fresh {
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	overview, err := s.dep.Overview.Load(ctx, dashboard.Site{
+		WorkspaceID: site.WorkspaceID, Key: site.Key, Domain: site.Domain, Label: site.Label,
+	}, days)
+	s.compareMu.Lock()
+	current = s.compareStates[site.Key] == state
+	if current {
+		state.Loading, state.Refreshing = false, false
+		if err != nil {
+			state.Err = err.Error()
+			state.NextRetry = time.Now().Add(time.Minute)
+		} else {
+			state.Overview, state.CacheAt = &overview, time.Now()
+			state.Err, state.NextRetry = "", time.Time{}
+		}
+	}
+	s.compareMu.Unlock()
+	if current {
+		c.Invalidate()
 		if err == nil && s.dep.Cache != nil {
 			_ = s.dep.Cache.SaveOverview(site.Key, days, overview)
 		}
-		s.compareMu.Lock()
-		if s.compareKey == key {
-			if state := s.compareStates[site.Key]; state != nil && state.Token == token {
-				state.Loading = false
-				state.Refreshing = false
-				if err != nil {
-					state.Err = err.Error()
-					state.NextRetry = time.Now().Add(time.Minute)
-				} else {
-					state.Overview = &overview
-					state.CacheAt = time.Now()
-					state.Err = ""
-					state.NextRetry = time.Time{}
-				}
-			}
-		}
-		s.compareMu.Unlock()
-		c.Invalidate()
-	}()
+	}
 }
 
 // compareSnapshot 返回对比状态的副本。
@@ -397,9 +384,97 @@ func (s *Shell) refreshCompareOverviews() {
 	s.compareMu.Unlock()
 }
 
-// renderCompareChart 绘制多站点趋势折线，缺失站点不补零冒充真实值。
-func renderCompareChart(c *ui.Context, t *ui.Theme, sites []Site,
-	states map[string]compareOverviewState, metric int) {
+// overviewDateLayout 是趋势点日期的布局。
+const overviewDateLayout = "2006-01-02"
+
+// overviewParseDate 解析趋势点日期；包级变量便于测试统计每帧解析次数。
+var overviewParseDate = func(value string) (time.Time, error) {
+	return time.Parse(overviewDateLayout, value)
+}
+
+// compareValue 读取对比指标在单个趋势点上的值。
+func compareValue(point dashboard.DayPoint, metric int) float64 {
+	switch metric {
+	case 1:
+		return point.Impressions
+	case 2:
+		return point.Sessions
+	case 3:
+		return point.Users
+	case 4:
+		return point.KeyEvents
+	default:
+		return point.Clicks
+	}
+}
+
+// comparePlotSeries 是一条对比曲线预计算后的 Y 坐标；颜色按主题逐帧取用。
+type comparePlotSeries struct {
+	label string
+	// sourceIndex 是该站点在 sites 中的下标，用于保持原有配色分配。
+	sourceIndex int
+	ys          []float32
+}
+
+// comparePlot 是多站点趋势对比的预计算结果；Draw 回调只做线段绘制。
+type comparePlot struct {
+	xs     []float32
+	xTicks []chart.Tick
+	yTicks []chart.Tick
+	series []comparePlotSeries
+	// keys/labels/overviews/daily 是缓存匹配依据：overviews 持有快照指针
+	// （对象始终可达，旧快照不会被回收后地址复用），daily 保留当时的逐日切片，
+	// 匹配时与当前切片做全量值比较——任何一天的增量更新都会让缓存失效。
+	keys      []string
+	labels    []string
+	overviews []*dashboard.Overview
+	daily     [][]dashboard.DayPoint
+	metric    int
+}
+
+var (
+	comparePlotCacheMu sync.Mutex
+	comparePlotCache   *comparePlot
+)
+
+// matches 判断缓存是否仍对应当前站点组合、指标与快照。
+func (p *comparePlot) matches(sites []Site, states map[string]compareOverviewState, metric int) bool {
+	if p == nil || p.metric != metric || len(p.keys) != len(sites) {
+		return false
+	}
+	for index, site := range sites {
+		if p.keys[index] != site.Key || p.labels[index] != site.Label {
+			return false
+		}
+		state, ok := states[site.Key]
+		if ok {
+			// 指针快筛 + 逐日全量比较：中间某天变化也逃不掉。
+			if p.overviews[index] != state.Overview || !sameDayPoints(p.daily[index], state.Overview.Daily) {
+				return false
+			}
+			continue
+		}
+		if p.overviews[index] != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// comparePlotFor 返回当前站点组合的预计算点列；只有快照变化时才重新解析日期。
+func comparePlotFor(sites []Site, states map[string]compareOverviewState, metric int) *comparePlot {
+	comparePlotCacheMu.Lock()
+	defer comparePlotCacheMu.Unlock()
+	if cached := comparePlotCache; cached.matches(sites, states, metric) {
+		return cached
+	}
+	plot := buildComparePlot(sites, states, metric)
+	comparePlotCache = plot
+	return plot
+}
+
+// buildComparePlot 把各站点的日序列对齐到共享日期轴，换算成绘图坐标。
+func buildComparePlot(sites []Site, states map[string]compareOverviewState, metric int) *comparePlot {
 	var rangeOverview *dashboard.Overview
 	for _, site := range sites {
 		if state, ok := states[site.Key]; ok && state.Overview != nil {
@@ -408,91 +483,116 @@ func renderCompareChart(c *ui.Context, t *ui.Theme, sites []Site,
 		}
 	}
 	if rangeOverview == nil {
-		return
+		return nil
 	}
-	start, err := time.Parse("2006-01-02", rangeOverview.Range.StartDate)
+	start, err := overviewParseDate(rangeOverview.Range.StartDate)
 	if err != nil {
-		return
+		return nil
 	}
-	end, err := time.Parse("2006-01-02", rangeOverview.Range.EndDate)
+	end, err := overviewParseDate(rangeOverview.Range.EndDate)
 	if err != nil || !end.After(start) {
-		return
+		return nil
 	}
-	type series struct {
+
+	days := make([]time.Time, 0)
+	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
+		days = append(days, day)
+	}
+	x := chart.NewTime(start, end)
+	plot := &comparePlot{
+		metric:    metric,
+		keys:      make([]string, len(sites)),
+		labels:    make([]string, len(sites)),
+		overviews: make([]*dashboard.Overview, len(sites)),
+		daily:     make([][]dashboard.DayPoint, len(sites)),
+		xs:        make([]float32, len(days)),
+		xTicks:    x.Ticks(4),
+	}
+	for index, day := range days {
+		plot.xs[index] = x.At(day)
+	}
+
+	type pendingSeries struct {
 		label  string
-		color  ui.Color
-		points []dashboard.DayPoint
+		index  int
+		values []float64
 	}
-	value := func(point dashboard.DayPoint) float64 {
-		switch metric {
-		case 1:
-			return point.Impressions
-		case 2:
-			return point.Sessions
-		case 3:
-			return point.Users
-		case 4:
-			return point.KeyEvents
-		default:
-			return point.Clicks
-		}
-	}
-	seriesList := make([]series, 0, len(sites))
+	pending := make([]pendingSeries, 0, len(sites))
 	maxValue := float64(1)
 	for index, site := range sites {
+		plot.keys[index] = site.Key
+		plot.labels[index] = site.Label
 		state, ok := states[site.Key]
 		if !ok || state.Overview == nil {
 			continue
 		}
-		seriesList = append(seriesList, series{
-			label: site.Label, color: compareSeriesColor(t, index), points: state.Overview.Daily,
-		})
-		if state.Overview.GA4.Connected || metric <= 1 {
-			for _, point := range state.Overview.Daily {
-				if v := value(point); v > maxValue {
+		overview := state.Overview
+		plot.overviews[index] = overview
+		// 复制逐日切片：缓存里留的是当时的快照值，之后无论原地改写
+		// 还是换新切片，全量比较都能发现差异。
+		plot.daily[index] = append([]dashboard.DayPoint(nil), overview.Daily...)
+		byDate := make(map[string]float64, len(overview.Daily))
+		for _, point := range overview.Daily {
+			byDate[point.Date] = compareValue(point, metric)
+		}
+		if overview.GA4.Connected || metric <= 1 {
+			for _, point := range overview.Daily {
+				if v := compareValue(point, metric); v > maxValue {
 					maxValue = v
 				}
 			}
 		}
+		values := make([]float64, len(days))
+		for i, day := range days {
+			values[i] = byDate[day.Format(overviewDateLayout)]
+		}
+		pending = append(pending, pendingSeries{label: site.Label, index: index, values: values})
 	}
-	if len(seriesList) == 0 {
+	if len(pending) == 0 {
+		return nil
+	}
+
+	y := chart.NewLinear(0, maxValue).Nice(4)
+	plot.yTicks = y.Ticks(4)
+	for _, item := range pending {
+		ys := make([]float32, len(item.values))
+		for i, value := range item.values {
+			ys[i] = y.At(value)
+		}
+		plot.series = append(plot.series, comparePlotSeries{label: item.label, sourceIndex: item.index, ys: ys})
+	}
+	return plot
+}
+
+// renderCompareChart 绘制多站点趋势折线，缺失站点不补零冒充真实值。
+func renderCompareChart(c *ui.Context, t *ui.Theme, sites []Site,
+	states map[string]compareOverviewState, metric int) {
+	plot := comparePlotFor(sites, states, metric)
+	if plot == nil || len(plot.series) == 0 {
 		return
 	}
 	uiCard(c, t, func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Wrap().Children(func() {
-			for _, item := range seriesList {
+			for _, item := range plot.series {
+				color := compareSeriesColor(t, item.sourceIndex)
 				ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-					ui.Box(c).Size(8, 8).Radius(4).Background(item.color)
+					ui.Box(c).Size(8, 8).Radius(4).Background(color)
 					ui.Text(c, item.label).FontSize(11).TextColor(t.TextMuted).SingleLine()
 				})
 			}
 		})
-		x := chart.NewTime(start, end)
-		y := chart.NewLinear(0, maxValue).Nice(4)
-		ticks := y.Ticks(4)
-		xs := make([]float32, 0)
-		for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
-			xs = append(xs, x.At(day))
-		}
 		label := func(_ chart.Side, tick chart.Tick) {
 			ui.Text(c, tick.Label).NoWrap().FontSize(10).TextColor(t.TextMuted)
 		}
-		chart.Plot(c, chart.Axes{Left: ticks, Bottom: x.Ticks(4), Label: label}, func(area ui.Element) {
+		chart.Plot(c, chart.Axes{Left: plot.yTicks, Bottom: plot.xTicks, Label: label}, func(area ui.Element) {
 			area.Draw(func(p *ui.Painter, rect ui.Rect) {
-				for _, tick := range ticks {
+				for _, tick := range plot.yTicks {
 					yy := chart.Y(rect, tick.At)
 					p.Line(rect.X, yy, rect.X+rect.W, yy, 1, hairlineColor(t).Alpha(0.7))
 				}
-				for _, item := range seriesList {
-					byDate := make(map[string]float64, len(item.points))
-					for _, point := range item.points {
-						byDate[point.Date] = value(point)
-					}
-					ys := make([]float32, 0, len(xs))
-					for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
-						ys = append(ys, y.At(byDate[day.Format("2006-01-02")]))
-					}
-					p.StrokePath(chart.Line(rect, xs, ys, chart.CurveMonotone), 2, item.color)
+				for _, item := range plot.series {
+					p.StrokePath(chart.Line(rect, plot.xs, item.ys, chart.CurveMonotone), 2,
+						compareSeriesColor(t, item.sourceIndex))
 				}
 			})
 		}).Height(240).Gap(6)
@@ -563,71 +663,151 @@ func metricDelta(current, previous float64, lowerIsBetter bool, t *ui.Theme) del
 	}
 }
 
+// trendMetric 是趋势图支持的指标，与 dashboard.DayPoint 字段一一对应。
+type trendMetric int
+
+const (
+	trendClicks trendMetric = iota
+	trendImpressions
+	trendSessions
+)
+
+// trendMetricValue 读取指标在单个趋势点上的值。
+func trendMetricValue(point dashboard.DayPoint, metric trendMetric) float64 {
+	switch metric {
+	case trendImpressions:
+		return point.Impressions
+	case trendSessions:
+		return point.Sessions
+	default:
+		return point.Clicks
+	}
+}
+
+// trendPlot 是一张趋势图预计算好的绘图数据；Draw 回调只做线段绘制。
+type trendPlot struct {
+	xs     []float32
+	ys     []float32
+	xTicks []chart.Tick
+	yTicks []chart.Tick
+}
+
+// sameDayPoints 判断两段趋势点内容是否完全一致。
+// 复用依据是内容而不是地址：快照指针换入新对象时即便底层数组地址被回收复用，
+// 也不会被误判成同一份数据；内容不同必然重算。
+func sameDayPoints(a, b []dashboard.DayPoint) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// trendPlotCache 复用同一段趋势点列的绘图数据；按内容全等匹配。
+type trendPlotCache struct {
+	points []dashboard.DayPoint
+	plots  map[trendMetric]*trendPlot
+}
+
+var (
+	trendPlotCacheMu sync.Mutex
+	trendPlotCached  trendPlotCache
+)
+
+// overviewTrendPlot 返回该段趋势点对应指标的绘图数据；内容不变就不重复解析日期。
+func overviewTrendPlot(points []dashboard.DayPoint, metric trendMetric) *trendPlot {
+	if len(points) == 0 {
+		return nil
+	}
+	trendPlotCacheMu.Lock()
+	defer trendPlotCacheMu.Unlock()
+	if !sameDayPoints(trendPlotCached.points, points) {
+		// 复制逐日切片：缓存留快照值，原地改写也能被比较出来。
+		trendPlotCached = trendPlotCache{
+			points: append([]dashboard.DayPoint(nil), points...),
+			plots:  make(map[trendMetric]*trendPlot, 3),
+		}
+	}
+	if plot, ok := trendPlotCached.plots[metric]; ok {
+		return plot
+	}
+	plot := buildTrendPlot(points, metric)
+	trendPlotCached.plots[metric] = plot
+	return plot
+}
+
+// buildTrendPlot 解析日期并换算成绘图坐标，只在快照更新时执行一次。
+func buildTrendPlot(points []dashboard.DayPoint, metric trendMetric) *trendPlot {
+	plot := &trendPlot{}
+	at := make([]time.Time, 0, len(points))
+	values := make([]float64, 0, len(points))
+	maxValue := float64(1)
+	for _, point := range points {
+		parsed, err := overviewParseDate(point.Date)
+		if err != nil {
+			continue
+		}
+		value := trendMetricValue(point, metric)
+		if value > maxValue {
+			maxValue = value
+		}
+		at = append(at, parsed)
+		values = append(values, value)
+	}
+	if len(at) == 0 {
+		return plot
+	}
+	end := at[len(at)-1]
+	if end.Equal(at[0]) {
+		end = end.AddDate(0, 0, 1)
+	}
+	x := chart.NewTime(at[0], end)
+	y := chart.NewLinear(0, maxValue).Nice(4)
+	plot.xTicks = x.Ticks(4)
+	plot.yTicks = y.Ticks(4)
+	plot.xs = make([]float32, len(at))
+	plot.ys = make([]float32, len(at))
+	for i, moment := range at {
+		plot.xs[i] = x.At(moment)
+		plot.ys[i] = y.At(values[i])
+	}
+	return plot
+}
+
 // renderSearchCharts 绘制点击与展示趋势。
 func renderSearchCharts(c *ui.Context, t *ui.Theme, overview dashboard.Overview) {
 	ui.Grid(c).Columns(gridColumns(c, 2)).Gap(12).Children(func() {
 		uiCard(c, t, func() {
-			renderTrendChart(c, t, "点击次数趋势", overview.Daily,
-				func(point dashboard.DayPoint) float64 { return point.Clicks },
-				t.Accent)
+			renderTrendChart(c, t, "点击次数趋势", overviewTrendPlot(overview.Daily, trendClicks), t.Accent)
 		})
 		uiCard(c, t, func() {
-			renderTrendChart(c, t, "展示次数趋势", overview.Daily,
-				func(point dashboard.DayPoint) float64 { return point.Impressions },
-				impressionsColor(t))
+			renderTrendChart(c, t, "展示次数趋势", overviewTrendPlot(overview.Daily, trendImpressions), impressionsColor(t))
 		})
 	})
 }
 
-// renderTrendChart 绘制一张面积折线图；不依赖图表库的默认外观。
-func renderTrendChart(c *ui.Context, t *ui.Theme, title string,
-	points []dashboard.DayPoint, value func(dashboard.DayPoint) float64, color ui.Color) {
+// renderTrendChart 绘制一张面积折线图；点列由快照预计算，这里只绘制。
+func renderTrendChart(c *ui.Context, t *ui.Theme, title string, plot *trendPlot, color ui.Color) {
 	sectionHeading(c, t, title, "")
-	type sample struct {
-		at  time.Time
-		val float64
-	}
-	samples := make([]sample, 0, len(points))
-	maxValue := float64(1)
-	for _, point := range points {
-		at, err := time.Parse("2006-01-02", point.Date)
-		if err != nil {
-			continue
-		}
-		v := value(point)
-		if v > maxValue {
-			maxValue = v
-		}
-		samples = append(samples, sample{at: at, val: v})
-	}
-	if len(samples) == 0 {
+	if plot == nil || len(plot.xs) == 0 {
 		ui.Text(c, "当前范围没有趋势数据").FontSize(12).TextColor(t.TextMuted)
 		return
-	}
-	end := samples[len(samples)-1].at
-	if end.Equal(samples[0].at) {
-		end = end.AddDate(0, 0, 1)
-	}
-	x := chart.NewTime(samples[0].at, end)
-	y := chart.NewLinear(0, maxValue).Nice(4)
-	ticks := y.Ticks(4)
-	xs := make([]float32, len(samples))
-	ys := make([]float32, len(samples))
-	for i, point := range samples {
-		xs[i] = x.At(point.at)
-		ys[i] = y.At(point.val)
 	}
 	label := func(_ chart.Side, tick chart.Tick) {
 		ui.Text(c, tick.Label).NoWrap().FontSize(10).TextColor(t.TextMuted)
 	}
-	chart.Plot(c, chart.Axes{Left: ticks, Bottom: x.Ticks(4), Label: label}, func(area ui.Element) {
+	chart.Plot(c, chart.Axes{Left: plot.yTicks, Bottom: plot.xTicks, Label: label}, func(area ui.Element) {
 		area.Draw(func(p *ui.Painter, r ui.Rect) {
-			for _, tick := range ticks {
+			for _, tick := range plot.yTicks {
 				yy := chart.Y(r, tick.At)
 				p.Line(r.X, yy, r.X+r.W, yy, 1, hairlineColor(t).Alpha(0.7))
 			}
-			p.FillPath(chart.Area(r, xs, nil, ys, chart.CurveMonotone), color.Alpha(0.14))
-			p.StrokePath(chart.Line(r, xs, ys, chart.CurveMonotone), 2, color)
+			p.FillPath(chart.Area(r, plot.xs, nil, plot.ys, chart.CurveMonotone), color.Alpha(0.14))
+			p.StrokePath(chart.Line(r, plot.xs, plot.ys, chart.CurveMonotone), 2, color)
 		})
 	}).Height(180).Gap(6)
 }
@@ -668,9 +848,7 @@ func renderGA4Section(c *ui.Context, s *Shell, t *ui.Theme, overview dashboard.O
 			overviewMetricPlain(c, t, "关键事件", formatCount(ga4.KeyEvents),
 				deltaText{Text: "GA4 全部渠道", Color: t.TextMuted})
 		})
-		renderTrendChart(c, t, "会话趋势", overview.Daily,
-			func(point dashboard.DayPoint) float64 { return point.Sessions },
-			ga4Color(t))
+		renderTrendChart(c, t, "会话趋势", overviewTrendPlot(overview.Daily, trendSessions), ga4Color(t))
 	})
 
 	if len(ga4.Landings) > 0 {
@@ -681,8 +859,8 @@ func renderGA4Section(c *ui.Context, s *Shell, t *ui.Theme, overview dashboard.O
 				formatCount(item.Users), formatCount(item.KeyEvents),
 			})
 		}
-		overviewTableCard(c, t, "GA4 热门落地页", "全部渠道", []string{"落地页", "会话", "用户", "关键事件"},
-			[]float32{2.4, 1, 1, 1}, rows)
+		overviewTableCardPaged(c, t, "GA4 热门落地页", "全部渠道", []string{"落地页", "会话", "用户", "关键事件"},
+			[]float32{2.4, 1, 1, 1}, rows, &s.overviewLandingPage)
 	}
 }
 
@@ -696,7 +874,7 @@ func overviewMetricPlain(c *ui.Context, t *ui.Theme, label, value string, delta 
 }
 
 // renderSearchTables 绘制热门查询与热门页面。
-func renderSearchTables(c *ui.Context, t *ui.Theme, overview dashboard.Overview) {
+func renderSearchTables(c *ui.Context, s *Shell, t *ui.Theme, overview dashboard.Overview) {
 	ui.Grid(c).Columns(gridColumns(c, 2)).Gap(12).Children(func() {
 		queryRows := make([][]string, 0, len(overview.Queries))
 		for _, row := range overview.Queries {
@@ -706,8 +884,8 @@ func renderSearchTables(c *ui.Context, t *ui.Theme, overview dashboard.Overview)
 				positionChange(row.Position, row.PrevPosition, row.HasPrev),
 			})
 		}
-		overviewTableCard(c, t, "热门查询", "按点击排序 · 含排名变化", []string{"查询", "点击", "展示", "CTR", "排名", "变化"},
-			[]float32{2.4, 0.9, 0.9, 0.8, 0.8, 0.9}, queryRows)
+		overviewTableCardPaged(c, t, "热门查询", "按点击排序 · 含排名变化", []string{"查询", "点击", "展示", "CTR", "排名", "变化"},
+			[]float32{2.4, 0.9, 0.9, 0.8, 0.8, 0.9}, queryRows, &s.overviewQueryPage)
 
 		pageRows := make([][]string, 0, len(overview.Pages))
 		for _, row := range overview.Pages {
@@ -715,14 +893,31 @@ func renderSearchTables(c *ui.Context, t *ui.Theme, overview dashboard.Overview)
 				displayPage(row.Page), formatCount(row.Clicks), formatCount(row.Impressions),
 			})
 		}
-		overviewTableCard(c, t, "热门页面", "按点击排序", []string{"页面", "点击", "展示"},
-			[]float32{2.6, 1, 1}, pageRows)
+		overviewTableCardPaged(c, t, "热门页面", "按点击排序", []string{"页面", "点击", "展示"},
+			[]float32{2.6, 1, 1}, pageRows, &s.overviewPagePage)
 	})
 }
 
-// overviewTableCard 绘制一张只读数据表卡片。
+// overviewTableCard 绘制一张只读数据表卡片（整表渲染，不分页）。
 func overviewTableCard(c *ui.Context, t *ui.Theme, title, note string,
 	columns []string, weights []float32, rows [][]string) {
+	overviewTableCardPaged(c, t, title, note, columns, weights, rows, nil)
+}
+
+// overviewTableCardPaged 绘制只读数据表卡片：page 非 nil 时只渲染当前页并在表尾挂翻页条。
+//
+// 分页只裁剪渲染行数，行本身仍由调用方从快照里预格式化好，不引入任何 I/O。
+func overviewTableCardPaged(c *ui.Context, t *ui.Theme, title, note string,
+	columns []string, weights []float32, rows [][]string, page *pagedList) {
+	visible := rows
+	if page != nil {
+		if page.name == "" {
+			page.name = title
+		}
+		page.SetTotal(len(rows))
+		start, end := page.Window()
+		visible = rows[start:end]
+	}
 	uiCard(c, t, func() {
 		sectionHeading(c, t, title, note)
 		if len(rows) == 0 {
@@ -738,7 +933,7 @@ func overviewTableCard(c *ui.Context, t *ui.Theme, title, note string,
 						Grow(weightAt(weights, i)).MinWidth(0).SingleLine()
 				}
 			})
-			for _, row := range rows {
+			for _, row := range visible {
 				ui.Divider(c)
 				ui.Row(c).FillWidth().Padding(7, 10).Gap(10).AlignItems(ui.Center).Children(func() {
 					for i, cell := range row {
@@ -751,6 +946,15 @@ func overviewTableCard(c *ui.Context, t *ui.Theme, title, note string,
 				})
 			}
 		})
+		if page == nil {
+			return
+		}
+		if _, pages := page.PageInfo(); pages > 1 {
+			ui.Divider(c)
+			if renderPager(c, t, page) {
+				c.Invalidate()
+			}
+		}
 	})
 }
 

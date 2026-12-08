@@ -18,6 +18,10 @@ var (
 	defaultOnce sync.Once
 	defaultDB   *sql.DB
 	defaultErr  error
+
+	readOnlyOnce sync.Once
+	readOnlyDB   *sql.DB
+	readOnlyErr  error
 )
 
 // Open 打开并初始化一个 SQLite 数据库。
@@ -51,6 +55,81 @@ func OpenDefault() (*sql.DB, error) {
 		return nil, defaultErr
 	}
 	return defaultDB, nil
+}
+
+// OpenReadOnly 打开一个只读 SQLite 连接池，供 UI 等读路径与写事务并行查询。
+// 只读池建立前会确保表迁移已完成，读路径不会因表缺失而失败。
+func OpenReadOnly(path string) (*sql.DB, error) {
+	if err := ensureMigrated(path); err != nil {
+		return nil, err
+	}
+	dsn := "file:" + path + "?_pragma=query_only(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	// 读路径允许并发；写路径仍走 Open 的单连接池串行执行。
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
+	chmodFiles(path)
+	return db, nil
+}
+
+// OpenReadOnlyDefault 打开本机配置目录下数据库的只读连接池。
+// 先经 OpenDefault 完成单例初始化与迁移，只读池直接复用已建好的表结构。
+func OpenReadOnlyDefault() (*sql.DB, error) {
+	if _, err := OpenDefault(); err != nil {
+		return nil, err
+	}
+	readOnlyOnce.Do(func() {
+		storeCfg, err := localcfg.Open()
+		if err != nil {
+			readOnlyErr = err
+			return
+		}
+		readOnlyDB, readOnlyErr = OpenReadOnly(storeCfg.Path("mygo-seo.db"))
+	})
+	if readOnlyErr != nil {
+		return nil, readOnlyErr
+	}
+	return readOnlyDB, nil
+}
+
+// localTables 是 migrate 负责创建的全部表。只读池建立前要确认它们都已存在，
+// 否则只读查询会碰到缺表；ai_chat_messages 由 aichat 包懒建，只读池不消费它。
+var localTables = []string{
+	"automation_tasks", "automation_schedules", "memory_entries",
+	"rank_keywords", "rank_checks",
+	"knowledge_documents", "knowledge_bases", "knowledge_versions",
+	"knowledge_chunks", "knowledge_embeddings", "knowledge_runs", "knowledge_hits",
+	"api_cache", "gsc_quota", "change_log",
+	"research_runs", "research_rows", "research_tasks", "research_projects", "research_batches",
+}
+
+// ensureMigrated 在只读池建立前确认表已就绪；缺表时用临时写连接复用 migrate 建表。
+func ensureMigrated(path string) error {
+	probe, err := sql.Open("sqlite", "file:"+path+"?_pragma=query_only(1)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return err
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(localTables)), ",")
+	args := make([]any, len(localTables))
+	for i, name := range localTables {
+		args[i] = name
+	}
+	var count int
+	scanErr := probe.QueryRow(
+		`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN (`+placeholders+`)`, args...,
+	).Scan(&count)
+	probe.Close()
+	if scanErr == nil && count == len(localTables) {
+		return nil
+	}
+	writer, err := Open(path)
+	if err != nil {
+		return err
+	}
+	return writer.Close()
 }
 
 // DBPath 返回本机数据库路径，供设置页展示。

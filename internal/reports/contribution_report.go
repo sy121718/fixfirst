@@ -57,12 +57,12 @@ func (s *Service) Contribution(ctx context.Context, scope contracts.Scope, raw j
 	}
 	result := ContributionBreakdown(current, previous, ContributionOptions{Dimension: dimension, Metric: metric})
 	data, err := json.Marshal(struct {
-		Status        string            `json:"status"`
-		Site          string            `json:"site"`
-		CurrentStart  string            `json:"currentStart"`
-		CurrentEnd    string            `json:"currentEnd"`
-		PreviousStart string            `json:"previousStart"`
-		PreviousEnd   string            `json:"previousEnd"`
+		Status        string             `json:"status"`
+		Site          string             `json:"site"`
+		CurrentStart  string             `json:"currentStart"`
+		CurrentEnd    string             `json:"currentEnd"`
+		PreviousStart string             `json:"previousStart"`
+		PreviousEnd   string             `json:"previousEnd"`
 		Result        ContributionResult `json:"result"`
 	}{
 		Status: contracts.StatusComplete, Site: site,
@@ -107,4 +107,3 @@ func contributionDimensions(dimension string) []string {
 		return []string{"query"}
 	}
 }
-

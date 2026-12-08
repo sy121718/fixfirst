@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/docbase"
 )
 
@@ -62,16 +61,18 @@ func renderKnowledgeCenter(c *ui.Context, s *Shell) {
 		"本机文档索引未接入；不返回空结果冒充“没有资料”。", nil)
 }
 
-// resolveDocumentKB 解析当前知识库；列表为空时返回空知识库。
-func resolveDocumentKB(s *Shell) (docbase.KnowledgeBase, []docbase.KnowledgeBase, error) {
-	bases, err := s.dep.Documents.ListKnowledgeBases(context.Background(), s.currentSite.Key)
-	if err != nil {
-		return docbase.KnowledgeBase{}, nil, err
+// resolveDocumentKB 从已加载的快照里解析当前知识库；列表为空时返回空知识库。
+//
+// 纯内存函数：知识库列表由知识库快照在后台取，这里只做选择与作用域收敛，
+// render 路径上不再触碰文档库。
+func resolveDocumentKB(s *Shell, snap knowledgeSnapshot) (docbase.KnowledgeBase, error) {
+	if snap.basesErr != nil {
+		return docbase.KnowledgeBase{}, snap.basesErr
 	}
 	var current docbase.KnowledgeBase
-	if len(bases) > 0 {
-		current = bases[0]
-		for _, base := range bases {
+	if len(snap.bases) > 0 {
+		current = snap.bases[0]
+		for _, base := range snap.bases {
 			if base.ID == s.docKB {
 				current = base
 				break
@@ -81,7 +82,7 @@ func resolveDocumentKB(s *Shell) (docbase.KnowledgeBase, []docbase.KnowledgeBase
 	if s.docKB != current.ID {
 		s.resetDocumentScope(current.ID)
 	}
-	return current, bases, nil
+	return current, nil
 }
 
 // renderKnowledgeQA 绘制基于知识库检索的文档问答与语义向量重建。
@@ -96,7 +97,13 @@ func renderKnowledgeQA(c *ui.Context, s *Shell) {
 			})
 		return
 	}
-	current, bases, err := resolveDocumentKB(s)
+	siteKey := s.currentSite.Key
+	s.refreshKnowledge(c, s.knowledgeTab, siteKey, s.docKB, "")
+	snap, ready := knowledgeReady(c, s, t, "正在读取知识库与 AI 配置…")
+	if !ready {
+		return
+	}
+	current, err := resolveDocumentKB(s, snap)
 	if err != nil {
 		renderStatus(c, t, StatusError, "知识库加载失败："+err.Error())
 		return
@@ -106,12 +113,12 @@ func renderKnowledgeQA(c *ui.Context, s *Shell) {
 			"先在文档资料页导入文档。", nil)
 		return
 	}
-	renderKnowledgeSelector(c, s, bases, current)
+	renderKnowledgeSelector(c, s, snap.bases, current)
 	if s.docKB != current.ID {
 		return
 	}
 
-	cfg, cfgErr := aicfg.Load()
+	cfg, cfgErr := snap.aiCfg, snap.aiErr
 	canChat := cfgErr == nil && cfg.ChatReady()
 	canEmbed := cfgErr == nil && cfg.EmbeddingReady()
 	uiCard(c, t, func() {
@@ -211,17 +218,23 @@ func (s *Shell) leaveKnowledgePage() {
 func (s *Shell) resetDocumentScope(kbID string) {
 	s.leaveKnowledgePage()
 	s.docKB, s.docWikiID, s.docQuery, s.docCategory = kbID, "", "", ""
+	// 换库（含切站）后列表内容整体替换，两处分页都要回到第一页。
+	s.docPage.Reset()
+	s.wikiPages = nil
 	s.docQuestion, s.docNotice = "", ""
 	// 同库切页可以返回已完成的回答和引用；换库才清除它们。
 	s.docJobMu.Lock()
 	s.docAnswer, s.docAnswerErr, s.docRebuildNote = nil, "", ""
 	s.docJobMu.Unlock()
+	// 作用域变了：文档列表、分类计数与关系图都不再属于当前视图。
+	s.kbSnap.invalidate()
 }
 
 // resetKnowledgeSite 在站点实际切换或被移除时调用，包括还没选中文档库的情况。
 func (s *Shell) resetKnowledgeSite() {
 	s.resetDocumentScope("")
 	s.memoryQuery, s.memoryNotice = "", ""
+	s.memSnap.invalidate()
 }
 
 // setDocAnswerError 设置问答错误并清除旧回答。
@@ -299,6 +312,8 @@ func (s *Shell) startDocRebuild(c *ui.Context, kbID string) {
 			}
 		}
 		s.docJobMu.Unlock()
+		// 重建后引用空间变了，Wiki 与文档列表都要按新向量重新读取。
+		s.kbSnap.invalidate()
 		c.Invalidate()
 	}()
 }
@@ -315,7 +330,13 @@ func renderKnowledgeWiki(c *ui.Context, s *Shell) {
 			})
 		return
 	}
-	current, bases, err := resolveDocumentKB(s)
+	siteKey := s.currentSite.Key
+	s.refreshKnowledge(c, s.knowledgeTab, siteKey, s.docKB, "")
+	snap, ready := knowledgeReady(c, s, t, "正在构建知识关系索引…")
+	if !ready {
+		return
+	}
+	current, err := resolveDocumentKB(s, snap)
 	if err != nil {
 		renderStatus(c, t, StatusError, "知识库加载失败："+err.Error())
 		return
@@ -325,11 +346,11 @@ func renderKnowledgeWiki(c *ui.Context, s *Shell) {
 			"先在文档资料页导入文档。", nil)
 		return
 	}
-	renderKnowledgeSelector(c, s, bases, current)
+	renderKnowledgeSelector(c, s, snap.bases, current)
 	if s.docKB != current.ID {
 		return
 	}
-	graph, err := s.dep.Documents.Wiki(context.Background(), s.currentSite.Key, current.ID)
+	graph, err := snap.wiki, snap.wikiErr
 	if err != nil {
 		renderStatus(c, t, StatusError, "关系索引加载失败："+err.Error())
 		return
@@ -405,9 +426,22 @@ func renderKnowledgeWiki(c *ui.Context, s *Shell) {
 		if len(nodes) == 0 {
 			continue
 		}
+		// 每组一份页码状态：组与组之间互不影响，控件名带分类名保证 Label 唯一。
+		name := wikiPagerName(category)
+		page := s.wikiPages[name]
+		if page == nil {
+			if s.wikiPages == nil {
+				s.wikiPages = make(map[string]*pagedList)
+			}
+			page = &pagedList{name: name}
+			s.wikiPages[name] = page
+		}
+		// 分母是这一组的节点数，不是整份关系图的节点数。
+		page.SetTotal(len(nodes))
+		start, end := page.Window()
 		sectionHeading(c, t, category.Name, fmt.Sprintf("%d 篇", len(nodes)))
 		ui.Column(c).Gap(6).Children(func() {
-			for _, node := range nodes {
+			for _, node := range nodes[start:end] {
 				node := node
 				uiCard(c, t, func() {
 					ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
@@ -427,7 +461,19 @@ func renderKnowledgeWiki(c *ui.Context, s *Shell) {
 				})
 			}
 		})
+		if _, pages := page.PageInfo(); pages > 1 {
+			ui.Column(c).FillWidth().Padding(6, 0).Children(func() {
+				if renderPager(c, t, page) {
+					c.Invalidate()
+				}
+			})
+		}
 	}
+}
+
+// wikiPagerName 生成 Wiki 分页控件的名字：带分类名，同一帧内不会出现同名控件。
+func wikiPagerName(category docbase.Category) string {
+	return "Wiki/" + category.Name
 }
 
 // findWikiNode 按 ID 查找 Wiki 节点。
@@ -462,7 +508,16 @@ func renderDocumentCenter(c *ui.Context, s *Shell) {
 			})
 		return
 	}
-	currentKB, bases, err := resolveDocumentKB(s)
+	siteKey := s.currentSite.Key
+	// 先消费已完成的写入回包：它会作废快照，紧接着的 refresh 就能用新数据
+	// 重新加载，而不是把旧列表再显示一帧。
+	s.finishDocumentWrite()
+	s.refreshKnowledge(c, s.knowledgeTab, siteKey, s.docKB, s.docCategory)
+	snap, ready := knowledgeReady(c, s, t, "正在读取文档知识库…")
+	if !ready {
+		return
+	}
+	currentKB, err := resolveDocumentKB(s, snap)
 	if err != nil {
 		renderStatus(c, t, StatusError, "知识库列表加载失败："+err.Error())
 		return
@@ -472,15 +527,14 @@ func renderDocumentCenter(c *ui.Context, s *Shell) {
 			"默认知识库尚未创建。请检查本地 SQLite 数据库权限。", nil)
 		return
 	}
-	s.finishDocumentWrite()
-	counts, countErr := s.dep.Documents.CountByCategory(context.Background(), s.currentSite.Key, currentKB.ID)
+	counts, countErr := snap.counts, snap.countsErr
 	total := 0
 	for _, item := range counts {
 		total += item.Count
 	}
 	busy := s.writingCurrentKB()
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-		renderKnowledgeSelector(c, s, bases, currentKB)
+		renderKnowledgeSelector(c, s, snap.bases, currentKB)
 		ui.Spacer(c)
 		if ui.Button(c, "新建知识库").Disabled(busy).Clicked() {
 			s.openKnowledgeForm(actionNewKB)
@@ -510,7 +564,7 @@ func renderDocumentCenter(c *ui.Context, s *Shell) {
 		renderDocFilter(c, s, counts)
 	})
 	renderDocumentList(c, s)
-	s.renderDocumentActions(c, currentKB, bases[0].ID)
+	s.renderDocumentActions(c, currentKB, snap.bases[0].ID)
 }
 
 // renderDocumentList 先呈现文档或带引用的检索结果，不把写入字段放进列表。
@@ -536,6 +590,7 @@ func renderDocumentList(c *ui.Context, s *Shell) {
 			emptyState(c, t, StatusEmpty, "没有匹配的文档分块", "更换关键词、分类，或清除筛选查看全部文档。", func() {
 				if ui.Button(c, "清除筛选").Clicked() {
 					s.docQuery, s.docCategory = "", ""
+					s.docPage.Reset()
 				}
 			})
 			return
@@ -550,7 +605,17 @@ func renderDocumentList(c *ui.Context, s *Shell) {
 	}
 
 	s.invalidateDocumentSearch()
-	documents, err := s.dep.Documents.List(context.Background(), s.currentSite.Key, s.docKB, s.docCategory)
+	// 文档列表已经在知识库快照里取好，这里只读内存，不再发起查询。
+	snap, status, errText := s.kbSnap.peek()
+	if status == StatusLoading {
+		renderStatus(c, t, StatusLoading, "正在读取文档列表…")
+		return
+	}
+	if status == StatusError {
+		renderStatus(c, t, StatusError, "文档加载失败："+errText)
+		return
+	}
+	documents, err := snap.documents, snap.docsErr
 	if err != nil {
 		renderStatus(c, t, StatusError, "文档加载失败："+err.Error())
 		return
@@ -564,6 +629,7 @@ func renderDocumentList(c *ui.Context, s *Shell) {
 			emptyState(c, t, StatusEmpty, "该分类下暂无文档", "可以切换分类或查看全部文档。", func() {
 				if ui.Button(c, "清除筛选").Clicked() {
 					s.docCategory = ""
+					s.docPage.Reset()
 				}
 			})
 		} else {
@@ -574,9 +640,16 @@ func renderDocumentList(c *ui.Context, s *Shell) {
 		return
 	}
 	busy := s.writingCurrentKB()
+	// 分页只看快照里的行数：作用域（站点/知识库/分类）由快照 key 保证，
+	// 这里只负责页码，翻页不重新取数。
+	if s.docPage.name == "" {
+		s.docPage.name = "文档列表"
+	}
+	s.docPage.SetTotal(len(documents))
+	start, end := s.docPage.Window()
 	uiCard(c, t, func() {
 		sectionHeading(c, t, heading, fmt.Sprintf("%d 篇", len(documents)))
-		for _, document := range documents {
+		for _, document := range documents[start:end] {
 			ui.Divider(c)
 			ui.Row(c.Key(document.ID)).AlignItems(ui.Center).Gap(12).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
@@ -595,6 +668,15 @@ func renderDocumentList(c *ui.Context, s *Shell) {
 				if ui.Button(c, "删除").Label("删除文档：" + document.Title).Disabled(busy).Clicked() {
 					s.openKnowledgeForm(actionDeleteDoc)
 					s.docToDelete = document
+				}
+			})
+		}
+		// 只有超过一页时才占用版面；翻页本身不触发取数，只需一次重绘。
+		if _, pages := s.docPage.PageInfo(); pages > 1 {
+			ui.Divider(c)
+			ui.Column(c).FillWidth().Padding(6, 12).Children(func() {
+				if renderPager(c, t, &s.docPage) {
+					c.Invalidate()
 				}
 			})
 		}
@@ -713,6 +795,8 @@ func renderDocFilter(c *ui.Context, s *Shell, counts []docbase.CategoryCount) {
 		for index, label := range labels {
 			if label == selected {
 				s.docCategory = ids[index]
+				// 换分类就换了一份列表：页码必须回到第一页，否则会停在空页。
+				s.docPage.Reset()
 				break
 			}
 		}

@@ -43,13 +43,13 @@ func TestPinnedDialerRejectsResolvedPrivateIP(t *testing.T) {
 
 func TestCSVFormulaInjection(t *testing.T) {
 	cases := map[string]string{
-		"=SUM(A1)":  "'=SUM(A1)",
-		"+cmd|":     "'+cmd|",
-		"-1+1":      "'-1+1",
-		"@SUM(A1)":  "'@SUM(A1)",
-		"normal":    "normal",
-		"":          "",
-		"\t=1+1":    "'\t=1+1",
+		"=SUM(A1)": "'=SUM(A1)",
+		"+cmd|":    "'+cmd|",
+		"-1+1":     "'-1+1",
+		"@SUM(A1)": "'@SUM(A1)",
+		"normal":   "normal",
+		"":         "",
+		"\t=1+1":   "'\t=1+1",
 	}
 	for in, want := range cases {
 		if got := EscapeCSVFormula(in); got != want {

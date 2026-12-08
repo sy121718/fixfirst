@@ -18,6 +18,10 @@ type LocalDataCache struct {
 	mu    sync.Mutex
 	store *datacache.Store
 	err   error
+
+	// 读路径用独立只读池，避免与写连接争抢唯一写口；写路径仍走单写连接。
+	readStore *datacache.Store
+	readErr   error
 }
 
 // NewLocalDataCache 创建本地数据缓存。
@@ -41,9 +45,33 @@ func (l *LocalDataCache) storeOrError() (*datacache.Store, error) {
 	return l.store, nil
 }
 
+// readStoreOrError 返回只读缓存句柄；只读池失效时不影响写路径的 store。
+func (l *LocalDataCache) readStoreOrError() (*datacache.Store, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	// 显式注入的 store 优先：读路径不得越过注入源去打开默认库，
+	// 否则测试 fixture / preview / 自定义路径会读到另一个库。
+	if l.store != nil {
+		return l.store, nil
+	}
+	if l.readStore != nil {
+		return l.readStore, nil
+	}
+	if l.readErr != nil {
+		return nil, l.readErr
+	}
+	db, err := localdb.OpenReadOnlyDefault()
+	if err != nil {
+		l.readErr = err
+		return nil, err
+	}
+	l.readStore = datacache.New(db)
+	return l.readStore, nil
+}
+
 // LoadSites 读取最近一次成功获取的站点列表。
 func (l *LocalDataCache) LoadSites() ([]Site, time.Time, bool, error) {
-	store, err := l.storeOrError()
+	store, err := l.readStoreOrError()
 	if err != nil {
 		return nil, time.Time{}, false, err
 	}
@@ -79,7 +107,7 @@ func (l *LocalDataCache) SaveSites(sites []Site) error {
 
 // LoadOverview 读取一个站点在指定周期内的首页快照。
 func (l *LocalDataCache) LoadOverview(siteKey string, days int) (dashboard.Overview, time.Time, bool, error) {
-	store, err := l.storeOrError()
+	store, err := l.readStoreOrError()
 	if err != nil {
 		return dashboard.Overview{}, time.Time{}, false, err
 	}
@@ -110,7 +138,7 @@ func (l *LocalDataCache) SaveOverview(siteKey string, days int, overview dashboa
 
 // LoadContent 读取按授权、工作区与站点隔离的内容快照。
 func (l *LocalDataCache) LoadContent(scope contracts.Scope) ([]ContentItem, time.Time, bool) {
-	store, err := l.storeOrError()
+	store, err := l.readStoreOrError()
 	if err != nil {
 		return nil, time.Time{}, false
 	}

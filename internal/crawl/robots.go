@@ -67,6 +67,21 @@ func (c *robotsCache) lookup(ctx context.Context, e *engine, target *url.URL) (*
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
+	if entry.decision == nil {
+		return &robotsDecision{Allowed: true}, nil
+	}
+	// robots.txt 本身暂时不可判定（5xx/429/网络不可达）时，整站判定必须继承
+	// 延迟语义：此处先于路径规则短路，否则 robotsEvaluateRFC 会返回
+	// Allowed:true 并丢掉 Deferred/Reason，令 fetch.go 的 robots_deferred
+	// 保护形同虚设（RFC 9309 §2.3.1.4：暂不可用时不得视为无限制）。
+	if entry.decision.Deferred {
+		decision := *entry.decision
+		decision.Allowed = false
+		if decision.Reason == "" {
+			decision.Reason = "robots.txt 暂不可用，暂缓抓取"
+		}
+		return &decision, nil
+	}
 	// 同样的 robots 文本对不同路径给出不同判定，逐次计算。
 	// 按 RFC 9309 只遵守最特定的一个 UA 组（最长 UA 名匹配）。
 	decision, matched := robotsEvaluateRFC(entry.groups, e.opts.UserAgent, target)
@@ -105,8 +120,11 @@ func (c *robotsCache) fetchRobots(ctx context.Context, e *engine, origin string,
 		if ctx.Err() != nil {
 			return nil, nil, "", ctx.Err()
 		}
-		// robots.txt 不可达时按允许处理（Google 对 5xx 采用短期缓存，这里保守放行）。
-		decision.Reason = "robots.txt 不可达，按允许处理"
+		// RFC 9309 §2.3.1.4：robots.txt 暂时不可达（连接被拒、超时、TLS 失败等）
+		// 不得视为“无限制”，而是暂缓抓取，等待 robots.txt 恢复后再判定。
+		decision.Allowed = false
+		decision.Deferred = true
+		decision.Reason = fmt.Sprintf("robots.txt 不可达，暂缓抓取: %v", err)
 		return decision, nil, "", nil
 	}
 	defer resp.Body.Close()
@@ -114,7 +132,10 @@ func (c *robotsCache) fetchRobots(ctx context.Context, e *engine, origin string,
 
 	body, _, readErr := crawlReadBody(io.LimitReader(resp.Body, crawlMaxRobotsBytes), crawlMaxRobotsBytes)
 	if readErr != nil {
-		decision.Reason = "robots.txt 读取失败，按允许处理"
+		// 拿到状态行但响应体残缺，等同于无法判定规则，同样暂缓抓取。
+		decision.Allowed = false
+		decision.Deferred = true
+		decision.Reason = fmt.Sprintf("robots.txt 响应体读取失败，暂缓抓取: %v", readErr)
 		return decision, nil, "", nil
 	}
 
@@ -122,11 +143,13 @@ func (c *robotsCache) fetchRobots(ctx context.Context, e *engine, origin string,
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
 		// 正常 robots.txt。
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
+		// 429/5xx 代表限流或服务端故障，规则未知，暂缓抓取（RFC 9309 §2.3.1.4）。
+		decision.Allowed = false
 		decision.Deferred = true
-		decision.Reason = fmt.Sprintf("robots.txt 返回 HTTP %d", resp.StatusCode)
+		decision.Reason = fmt.Sprintf("robots.txt 返回 HTTP %d，暂缓抓取", resp.StatusCode)
 		return decision, nil, body, nil
 	default:
-		// 4xx（除 429）视为没有 robots.txt。
+		// 4xx（除 429）视为没有 robots.txt，按无限制处理（RFC 9309 §2.3.1）。
 		return decision, nil, body, nil
 	}
 

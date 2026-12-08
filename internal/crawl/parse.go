@@ -1,6 +1,7 @@
 package crawl
 
 import (
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -53,6 +54,8 @@ type canonicalCandidate struct {
 type alternateCandidate struct {
 	Lang string
 	Href string
+	// Source 标注声明来源：html-head / html-body / http-header。
+	Source string
 }
 
 // parseHTML 解析 HTML 并提取标题、描述、标题层级、canonical、robots 与链接。
@@ -183,7 +186,7 @@ func (p *parsedPage) handleLink(node *html.Node, inHead bool) {
 		}
 	}
 	if !isCanonical {
-		p.collectAlternates(node)
+		p.collectAlternates(node, inHead)
 		return
 	}
 	raw := strings.TrimSpace(attr(node, "href"))
@@ -194,8 +197,8 @@ func (p *parsedPage) handleLink(node *html.Node, inHead bool) {
 	p.canonicalLinks = append(p.canonicalLinks, canonicalCandidate{source: source, raw: raw})
 }
 
-// collectAlternates 收集 link[rel=alternate][hreflang] 声明。
-func (p *parsedPage) collectAlternates(node *html.Node) {
+// collectAlternates 收集 link[rel=alternate][hreflang] 声明；inHead 标识声明位置。
+func (p *parsedPage) collectAlternates(node *html.Node, inHead bool) {
 	rel := strings.ToLower(attr(node, "rel"))
 	isAlternate := false
 	for _, token := range strings.Fields(rel) {
@@ -210,7 +213,120 @@ func (p *parsedPage) collectAlternates(node *html.Node) {
 	if lang == "" {
 		return
 	}
-	p.alternateLinks = append(p.alternateLinks, alternateCandidate{Lang: lang, Href: strings.TrimSpace(attr(node, "href"))})
+	source := "html-head"
+	if !inHead {
+		source = "html-body"
+	}
+	p.alternateLinks = append(p.alternateLinks, alternateCandidate{
+		Lang:   lang,
+		Href:   strings.TrimSpace(attr(node, "href")),
+		Source: source,
+	})
+}
+
+// MergeHreflangFromHeader 从 HTTP Link 响应头提取 rel="alternate"; hreflang="..." 声明，
+// 去重后合并进页面的 hreflang 候选集合，来源标记为 http-header。
+// 抓取侧接线点：internal/crawl/fetch.go 的 analyze() 在 parseHTML 之后调用本函数。
+func MergeHreflangFromHeader(parsed *parsedPage, header http.Header) {
+	if parsed == nil || header == nil {
+		return
+	}
+	for _, value := range header.Values("Link") {
+		for _, alt := range parseLinkHeaderAlternates(value) {
+			duplicated := false
+			for _, existing := range parsed.alternateLinks {
+				if strings.EqualFold(existing.Lang, alt.Lang) && strings.EqualFold(existing.Href, alt.Href) {
+					duplicated = true
+					break
+				}
+			}
+			if duplicated {
+				continue
+			}
+			parsed.alternateLinks = append(parsed.alternateLinks, alternateCandidate{
+				Lang:   alt.Lang,
+				Href:   alt.Href,
+				Source: "http-header",
+			})
+		}
+	}
+}
+
+// parseLinkHeaderAlternates 从单个 Link 头值中提取带 hreflang 的 alternate 声明。
+// Link 头形如：</en/page>; rel="alternate"; hreflang="en", </de/page>; rel="alternate"; hreflang="de"
+func parseLinkHeaderAlternates(header string) []alternateCandidate {
+	var out []alternateCandidate
+	for _, segment := range splitLinkHeader(header) {
+		open := strings.IndexByte(segment, '<')
+		close := strings.IndexByte(segment, '>')
+		if open < 0 || close < open {
+			continue
+		}
+		target := strings.TrimSpace(segment[open+1 : close])
+		if target == "" {
+			continue
+		}
+		params := linkHeaderParams(segment[close+1:])
+		if !hasRelToken(params["rel"], "alternate") {
+			continue
+		}
+		lang := strings.ToLower(strings.TrimSpace(params["hreflang"]))
+		if lang == "" {
+			continue
+		}
+		out = append(out, alternateCandidate{Lang: lang, Href: target, Source: "http-header"})
+	}
+	return out
+}
+
+// splitLinkHeader 按顶层逗号切分 Link 头，尖括号内的逗号不切分。
+func splitLinkHeader(header string) []string {
+	var segments []string
+	depth := 0
+	start := 0
+	for index := 0; index < len(header); index++ {
+		switch header[index] {
+		case '<':
+			depth++
+		case '>':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				segments = append(segments, header[start:index])
+				start = index + 1
+			}
+		}
+	}
+	return append(segments, header[start:])
+}
+
+// linkHeaderParams 解析 Link 头分段中的 key=value 参数，键小写、值去引号。
+func linkHeaderParams(raw string) map[string]string {
+	params := map[string]string{}
+	for _, part := range strings.Split(raw, ";") {
+		key, value, ok := strings.Cut(part, "=")
+		if !ok {
+			continue
+		}
+		key = strings.ToLower(strings.TrimSpace(key))
+		if key == "" {
+			continue
+		}
+		params[key] = strings.Trim(strings.TrimSpace(value), `"'`)
+	}
+	return params
+}
+
+// hasRelToken 判断 rel 值中是否包含指定关系词。
+func hasRelToken(rel, token string) bool {
+	for _, field := range strings.Fields(strings.ToLower(rel)) {
+		if field == token {
+			return true
+		}
+	}
+	return false
 }
 
 // handleAnchor 记录页面链接，并按主机划分内链与外链。

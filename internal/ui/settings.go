@@ -218,9 +218,26 @@ func renderSettingsCenter(c *ui.Context, s *Shell) {
 		emptyState(c, t, StatusDependencyMissing, "设置来源未接入", "无法读取账号与运行环境状态。", nil)
 		return
 	}
-	settings, status, err := s.settingsCache.get(time.Now(), func() (Settings, LoadStatus, error) {
+	// 设置快照在后台读取：首帧只做有界等待，慢磁盘不冻结窗口。
+	snapshot := s.settingsCache.load(time.Now(), func() (Settings, LoadStatus, error) {
 		return s.dep.Settings.LoadSettings(context.Background())
-	})
+	}, c.Invalidate)
+	if !snapshot.HasValue {
+		if snapshot.Status == StatusError && snapshot.Err != nil {
+			emptyState(c, t, StatusError, "设置读取失败", errText(snapshot.Err), nil)
+			return
+		}
+		emptyState(c, t, StatusLoading, "正在读取本机设置",
+			"读取账号与本机环境状态，完成后自动刷新。", nil)
+		return
+	}
+	if snapshot.Stale {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Badge(c, "刷新中").TextColor(t.TextMuted)
+			ui.Text(c, "以下为上次读取的设置快照，正在后台刷新。").FontSize(12).TextColor(t.TextMuted)
+		})
+	}
+	settings, status, err := snapshot.Value, snapshot.Status, snapshot.Err
 	status = normalizeStatus(status, err, 1)
 	switch status {
 	case StatusError:

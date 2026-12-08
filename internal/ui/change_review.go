@@ -84,12 +84,17 @@ func (s *Shell) loadChangeReview(site Site) {
 	}
 	state.siteKey, state.loaded, state.err = site.Key, false, ""
 	state.events, state.impacts = nil, nil
-	if s.dep.OpenWorkspaceDB == nil {
+	// 读变更记录走只读入口；直接注入 OpenWorkspaceDB 的调用方回退到同一库。
+	openReadDB := s.dep.OpenWorkspaceReadDB
+	if openReadDB == nil {
+		openReadDB = s.dep.OpenWorkspaceDB
+	}
+	if openReadDB == nil {
 		state.err = "本机改动记录库未接入。"
 		state.loaded = true
 		return
 	}
-	db, err := s.dep.OpenWorkspaceDB()
+	db, err := openReadDB()
 	if err != nil {
 		state.err = "打开本机改动记录库失败：" + err.Error()
 		state.loaded = true

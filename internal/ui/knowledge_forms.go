@@ -9,7 +9,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/docbase"
 	"mygo-seo/internal/docparse"
 )
@@ -105,6 +104,8 @@ func (s *Shell) renderKnowledgeForm(c *ui.Context, spec actionSpec, submitLabel 
 func (s *Shell) renderDocumentActions(c *ui.Context, kb docbase.KnowledgeBase, defaultKB string) {
 	t := c.Theme()
 	siteKey, docs := s.currentSite.Key, s.dep.Documents
+	// 视觉增强开关来自知识库快照（tab 0 已读盘），表单闭包不再每帧读配置。
+	snap, _, _ := s.kbSnap.peek()
 	switch {
 	case s.actionOpen(actionNewKB):
 		spec := actionSpec{ID: actionNewKB, Title: "新建知识库", Dirty: s.docKBName != "" || s.docKBDescription != ""}
@@ -178,7 +179,7 @@ func (s *Shell) renderDocumentActions(c *ui.Context, kb docbase.KnowledgeBase, d
 			})
 			formField(c, t, "分类", func() { renderWriteCategory(c, "导入分类", &s.docImportCategory) })
 			ui.Text(c, "支持 "+strings.Join(docparse.SupportedExtensions(), " / ")+"；复杂格式由内置 Docling 解析。扫描件/图片需先在设置 → AI 提供方启用文档 OCR/视觉增强；SVG/CAD/GLB 为纯 Go 解析。相同路径的文件更新版本。").FontSize(13).TextColor(t.TextMuted)
-			if cfg, cfgErr := aicfg.Load(); cfgErr == nil && cfg.DoclingVision {
+			if snap.aiErr == nil && snap.aiCfg.DoclingVision {
 				settingsNote(c, "已启用文档 OCR/视觉增强：扫描页/疑难页会发送到已配置的多模态模型，OCR 与视觉各自最多 20 页。", t.Warning)
 			}
 		}, func() {
@@ -232,6 +233,9 @@ func (s *Shell) renderDocumentActions(c *ui.Context, kb docbase.KnowledgeBase, d
 				s.resetDocumentScope(defaultKB)
 			} else {
 				s.invalidateDocumentSearch()
+				// 少一行就少一行：先把页码夹到剩下的范围里，重载完成前也不会停在空页。
+				s.docPage.SetTotal(max(0, s.docPage.total-1))
+				s.kbSnap.invalidate()
 			}
 			s.docNotice = "已删除" + kind + "：" + name
 		})
@@ -293,6 +297,9 @@ func (s *Shell) finishDocumentWrite() {
 		}
 		if result.changed && job.site == s.currentSite.Key && job.kb == s.docKB {
 			s.invalidateDocumentSearch()
+			// 导入/新增改变了分类计数、文档列表与共现关系：立即作废快照，
+			// 让下一帧就重新读取，而不是等用户下次进面板。
+			s.kbSnap.invalidate()
 		}
 		if job != s.docWrite {
 			continue

@@ -55,24 +55,30 @@ func renderRankings(c *ui.Context, s *Shell) {
 			})
 		return
 	}
-	keywords := s.dep.Rankings.ListKeywords(s.currentSite.Key)
-	pairs := rankPairs(s.dep.Rankings, s.currentSite.Key, keywords)
-	tracked, top10, improved, missing := 0, 0, 0, 0
-	for _, kw := range keywords {
-		tracked++
-		latest, hasLatest := pairs[kw.ID][0], !pairs[kw.ID][0].At.IsZero()
-		if !hasLatest || !latest.Found {
-			missing++
-			continue
-		}
-		if latest.Position <= 10 && latest.Position > 0 {
-			top10++
-		}
-		previous, hasPrevious := pairs[kw.ID][1], !pairs[kw.ID][1].At.IsZero()
-		if !hasPrevious || !previous.Found || latest.Position < previous.Position {
-			improved++
-		}
+	// 取数与统计都在后台快照里完成，render 路径零查询、零排序。
+	s.refreshRankings(c)
+	snap, loadState, errText := s.rankingsSnap.peek()
+	// 快照作用域一变（切站时 snapshotRefresh 会清空旧值，siteKey 随之归零），
+	// 就把页码复位：新站点从第一页开始，不沿用上一站翻到的页码。
+	if snap.siteKey != s.currentSite.Key {
+		s.rankPage.Reset()
 	}
+	switch loadState {
+	case StatusLoading:
+		// 明确画加载态：绝不把"还没读到"伪装成"没有关键词"。
+		emptyState(c, t, StatusLoading, "正在读取关键词",
+			"后台读取完成后自动更新，位置与费用仍保存在本机。", nil)
+		return
+	case StatusError:
+		emptyState(c, t, StatusError, "关键词列表加载失败", errText, func() {
+			if ui.Button(c, "重试").Clicked() {
+				s.rankingsSnap.invalidate()
+			}
+		})
+		return
+	}
+	keywords, pairs := snap.keywords, snap.pairs
+	tracked, top10, improved, missing := snap.tracked, snap.top10, snap.improved, snap.missing
 	ui.Text(c, "这是本地扩展能力：独立关键词 SERP 排名。冻结契约中的“排名”仍指 Google Search Console 平均位置。").
 		FontSize(10).TextColor(t.TextMuted)
 	ui.Grid(c).Columns(gridColumns(c, 4)).Gap(12).Children(func() {
@@ -158,6 +164,8 @@ func renderRankKeywordAction(c *ui.Context, s *Shell, t *ui.Theme, site Site) {
 				s.rankNotice = "关键词已存在"
 			default:
 				s.closeAction()
+				// 新增成功：作废快照，下一帧后台重载，新关键词立刻出现在列表里。
+				s.rankingsSnap.invalidate()
 			}
 		}
 	})
@@ -197,6 +205,13 @@ func renderRankCheckAction(c *ui.Context, s *Shell, t *ui.Theme, site Site, coun
 }
 
 func renderRankTable(c *ui.Context, s *Shell, t *ui.Theme, keywords []rank.Keyword, pairs map[string][2]rank.Check) {
+	// 分页状态由表格自己同步：总数变化（新增/删除关键词后快照重载）时 SetTotal
+	// 会把越界页码夹回合法范围，因此不会出现空表 + 页码停在旧值。
+	if s.rankPage.name == "" {
+		s.rankPage.name = "关键词列表"
+	}
+	s.rankPage.SetTotal(len(keywords))
+	start, end := s.rankPage.Window()
 	ui.Column(c).FillWidth().Clip().Radius(12).Background(cardColor(t)).
 		Border(1, hairlineColor(t).Alpha(0.55)).Children(func() {
 		ui.Row(c).FillWidth().Padding(8, 12).Gap(10).Background(subtleColor(t)).Children(func() {
@@ -209,7 +224,7 @@ func renderRankTable(c *ui.Context, s *Shell, t *ui.Theme, keywords []rank.Keywo
 					Grow(grow).MinWidth(0)
 			}
 		})
-		for _, kw := range keywords {
+		for _, kw := range keywords[start:end] {
 			kw := kw
 			latest, hasLatest := pairs[kw.ID][0], !pairs[kw.ID][0].At.IsZero()
 			previous, hasPrevious := pairs[kw.ID][1], !pairs[kw.ID][1].At.IsZero()
@@ -234,6 +249,17 @@ func renderRankTable(c *ui.Context, s *Shell, t *ui.Theme, keywords []rank.Keywo
 				ui.Text(c, checked).FontSize(10).TextColor(t.TextMuted).Grow(1).MinWidth(0)
 				if ui.Button(c, "删除").Padding(2, 8).Radius(6).Clicked() {
 					s.dep.Rankings.RemoveKeyword(kw.ID)
+					// 删除后立刻失效：统计数（跟踪/未上榜）要跟着重算。
+					s.rankingsSnap.invalidate()
+				}
+			})
+		}
+		// 翻页条挂在表格底部；只有发生翻页时才请求重绘，其余帧不产生额外渲染。
+		if _, pages := s.rankPage.PageInfo(); pages > 1 {
+			ui.Divider(c)
+			ui.Column(c).FillWidth().Padding(6, 12).Children(func() {
+				if renderPager(c, t, &s.rankPage) {
+					c.Invalidate()
 				}
 			})
 		}
@@ -341,6 +367,8 @@ func (s *Shell) startRankCheck(c *ui.Context) {
 		s.rankMu.Lock()
 		s.rankChecks[siteKey] = result
 		s.rankMu.Unlock()
+		// 付费检查结束后位置与历史都变了：作废排名快照，下一帧后台重载。
+		s.rankingsSnap.invalidate()
 		c.Invalidate()
 	}()
 }

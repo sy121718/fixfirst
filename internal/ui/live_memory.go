@@ -15,6 +15,9 @@ type LiveMemory struct {
 	mu    sync.Mutex
 	store *memory.Store
 	err   error
+	// 读路径用独立只读池，写路径仍走单写连接。
+	readStore *memory.Store
+	readErr   error
 }
 
 // NewLiveMemory 创建本地记忆来源。
@@ -50,9 +53,37 @@ func (l *LiveMemory) storeOrError() (*memory.Store, error) {
 	return store, nil
 }
 
+// readStoreOrError 返回只读记忆句柄；显式注入的 store 优先，不得越过它开默认库。
+func (l *LiveMemory) readStoreOrError() (*memory.Store, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.store != nil {
+		return l.store, nil
+	}
+	if l.readStore != nil {
+		return l.readStore, nil
+	}
+	if l.readErr != nil {
+		return nil, l.readErr
+	}
+	db, err := localdb.OpenReadOnlyDefault()
+	if err != nil {
+		l.readErr = err
+		return nil, err
+	}
+	// 只读池上跳过旧 JSON 导入；向量回填内部吞掉写入失败，不影响召回。
+	store, err := memory.OpenSQLite(db, "")
+	if err != nil {
+		l.readErr = err
+		return nil, err
+	}
+	l.readStore = store
+	return store, nil
+}
+
 // Search 按关键词召回。
 func (l *LiveMemory) Search(query string, limit int) []memory.Hit {
-	store, err := l.storeOrError()
+	store, err := l.readStoreOrError()
 	if err != nil {
 		return nil
 	}

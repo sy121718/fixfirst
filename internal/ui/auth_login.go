@@ -60,7 +60,10 @@ func (s *Shell) resetChangedGrant() {
 	}
 	s.siteLoads = make(chan siteLoadResult, 1)
 	s.sites, s.currentSite, s.sitesStatus = nil, nil, ""
-	s.siteLoading, s.siteRefreshing, s.cacheLoaded = false, false, false
+	s.siteLoading, s.siteRefreshing, s.cacheLoaded, s.siteAttempted = false, false, false, false
+	s.siteCacheSeq.Add(1)
+	s.siteTasks = nil
+	s.clearPortfolio()
 	s.siteCacheAt, s.siteNextRetry = time.Time{}, time.Time{}
 	s.tasks, s.task, s.selectedTask, s.tasksStatus = nil, nil, "", ""
 	s.events, s.cursor, s.approvals, s.apprStatus = nil, 0, nil, ""

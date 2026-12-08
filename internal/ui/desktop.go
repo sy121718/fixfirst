@@ -70,6 +70,15 @@ func NewDesktopShell(opts DesktopOptions) *Shell {
 	if dep.Sitemap == nil {
 		dep.Sitemap = LiveSitemapSource{}
 	}
+	// 读入口先定：显式注入 OpenWorkspaceDB 的调用方（测试 fixture、preview）必须沿用同一库，
+	// 否则读路径会退到默认库；未注入时才用只读池。
+	if dep.OpenWorkspaceReadDB == nil {
+		if dep.OpenWorkspaceDB != nil {
+			dep.OpenWorkspaceReadDB = dep.OpenWorkspaceDB
+		} else {
+			dep.OpenWorkspaceReadDB = localdb.OpenReadOnlyDefault
+		}
+	}
 	if dep.OpenWorkspaceDB == nil {
 		dep.OpenWorkspaceDB = localdb.OpenDefault
 	}
