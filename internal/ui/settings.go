@@ -240,13 +240,13 @@ func renderSettingsCenter(c *ui.Context, s *Shell) {
 		})
 		return
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(16).Children(func() {
+	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(16).Children(func() {
 		ui.Column(c).Width(190).Shrink(0).Children(func() {
 			side := ui.Sidebar(c, &s.settingsTab, func() {
 				for _, tab := range settingsTabs {
 					ui.SidebarItem(c, tab.ID, settingsTabIcon(tab.ID), tab.Label)
 				}
-			}).Grow(1).Background(cardColor(t)).Radius(10).Label("设置分区")
+			}).Background(cardColor(t)).Radius(10).Label("设置分区")
 			side.Border(1, hairlineColor(t).Alpha(0.55))
 		})
 		ui.Column(c).Grow(1).MinWidth(0).Gap(18).Children(func() {
