@@ -100,11 +100,11 @@ func aiJourneyConfig(t *testing.T, tt *ui.Tester, team bool) {
 	requireSettingsButton(t, tt, "核对发送内容", true)
 	if team {
 		auditClick(t, tt, "原生团队")
-		aiJourneySelect(t, tt, "搜索分析员的模型配置", "演示模型 A [first]")
-		aiJourneySelect(t, tt, "技术分析员的模型配置", "演示模型 B [second]")
-		aiJourneySelect(t, tt, "独立复核员的模型配置", "演示模型 B [second]")
+		aiJourneySelect(t, tt, "搜索分析员的模型配置", "演示模型 A")
+		aiJourneySelect(t, tt, "技术分析员的模型配置", "演示模型 B")
+		aiJourneySelect(t, tt, "独立复核员的模型配置", "演示模型 B")
 	} else {
-		aiJourneySelect(t, tt, "分析员的模型配置", "演示模型 A [first]")
+		aiJourneySelect(t, tt, "分析员的模型配置", "演示模型 A")
 	}
 	auditClick(t, tt, "核对发送内容")
 }

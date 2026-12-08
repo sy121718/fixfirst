@@ -229,6 +229,60 @@ func TestUnavailableProfileTargetIsNotAnEmptyList(t *testing.T) {
 	}
 }
 
+func TestProfileEditorModelsReuseSavedKeyOnlyAtSameAddress(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("MYGO_SEO_HOME", root)
+	var savedAuth, otherAuth atomic.Value
+	respond := func(auth *atomic.Value) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
+				t.Errorf("模型列表请求 = %s %s", r.Method, r.URL.Path)
+			}
+			auth.Store(r.Header.Get("Authorization"))
+			_, _ = io.WriteString(w, `{"data":[{"id":"m1"},{"id":"m2"}]}`)
+		}
+	}
+	saved := httptest.NewServer(respond(&savedAuth))
+	defer saved.Close()
+	other := httptest.NewServer(respond(&otherAuth))
+	defer other.Close()
+
+	profile, err := (ProfileEditor{Name: "云端", Backend: ai.BackendOpenAI, BaseURL: saved.URL, Model: "m1", NewKey: "saved-secret"}).Save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := EditProfile(profile.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, profilesFileName)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	models, err := e.Models(context.Background())
+	if err != nil || len(models) != 2 || models[0] != "m1" || models[1] != "m2" {
+		t.Fatalf("Models = %v, %v", models, err)
+	}
+	if got, _ := savedAuth.Load().(string); got != "Bearer saved-secret" {
+		t.Fatalf("编辑未改地址时应复用已保存密钥，Authorization = %q", got)
+	}
+
+	e.BaseURL = other.URL
+	if _, err := e.Models(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := otherAuth.Load().(string); got != "" {
+		t.Fatalf("换地址后不应复用旧密钥，Authorization = %q", got)
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("读取模型列表不应改写配置")
+	}
+}
+
 func TestUnusableLegacyIsNotAnAuthorizedProfile(t *testing.T) {
 	t.Setenv("MYGO_SEO_HOME", t.TempDir())
 	for _, cfg := range []Config{{}, {Backend: "unknown", ChatModel: "model", APIKey: "sample-key"}, {Backend: "openai", ChatModel: "model"}, {Backend: "ollama", ChatModel: "model", BaseURL: "bad url"}} {

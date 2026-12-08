@@ -17,6 +17,8 @@ var (
 	modelName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,127}$`)
 	quantity  = regexp.MustCompile(`^-?[0-9]{1,15}(\.[0-9]{1,8})?%?$`)
 	sensitive = regexp.MustCompile(`(?i)(sk-[a-z0-9_-]{6,}|gh[pousr]_|github_pat_|AIza[0-9a-z_-]{12,}|AKIA[0-9A-Z]{12,}|eyJ[a-z0-9_-]+\.|-----BEGIN|bearer\s|authorization\s*[:=]|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|secret\s*[:=]|token\s*[:=]|password|cookie\s*[:=]|密码|密钥|令牌|<think|chain.of.thought|私有思维)`)
+	// 角色提示词允许用户写“不要输出密码/密钥”之类的分析要求，因此只拦截明显的凭据模式与链接。
+	roleSensitive = regexp.MustCompile(`(?i)(sk-[a-z0-9_-]{6,}|gh[pousr]_|github_pat_|AIza[0-9a-z_-]{12,}|AKIA[0-9A-Z]{12,}|eyJ[a-z0-9_-]+\.|-----BEGIN|bearer\s|authorization\s*[:=]|api[_ -]?key\s*[:=]|access[_ -]?token\s*[:=]|refresh[_ -]?token\s*[:=]|client[_ -]?secret\s*[:=])`)
 )
 
 func plain(s string, max int) bool {
@@ -104,6 +106,36 @@ func validatePromptText(text string, max int) error {
 	return nil
 }
 
+// ValidateRolePrompts 校验角色附加提示词；预览与启动共用同一规则。
+func ValidateRolePrompts(prompts map[string]string) error {
+	total := 0
+	for role, text := range prompts {
+		switch role {
+		case "search", "technical", "review", "single":
+		default:
+			return errors.New("角色提示词包含未知角色")
+		}
+		if !validRolePrompt(text) {
+			return errors.New("角色提示词必须是纯文本，不能含链接、凭据或控制字符")
+		}
+		total += len(text)
+	}
+	if total > 24<<10 {
+		return errors.New("角色提示词总长度超限")
+	}
+	return nil
+}
+
+// validRolePrompt 允许换行与变量占位符，但仍然拒绝链接、凭据模式和控制字符。
+func validRolePrompt(text string) bool {
+	if !utf8.ValidString(text) || len(text) > 8<<10 || strings.Contains(text, "://") || roleSensitive.MatchString(text) {
+		return false
+	}
+	return strings.IndexFunc(text, func(r rune) bool {
+		return r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp))
+	}) < 0
+}
+
 func checkRequest(r Request) (single bool, budget int, err error) {
 	if !r.Confirmed {
 		return false, 0, errors.New("必须由用户确认本次摘要、配置及外发后才能启动")
@@ -115,6 +147,9 @@ func checkRequest(r Request) (single bool, budget int, err error) {
 		return false, 0, err
 	}
 	if err := ValidateQuestion(r.Question); err != nil {
+		return false, 0, err
+	}
+	if err := ValidateRolePrompts(r.RolePrompts); err != nil {
 		return false, 0, err
 	}
 	if r.Template == "" && r.Question == "" {

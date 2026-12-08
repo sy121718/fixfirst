@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"sync"
 
 	"mygo-seo/internal/ai"
@@ -70,17 +69,26 @@ func (s *Shell) chatRecords() (*aichat.Store, error) {
 
 type teamProfileOption struct {
 	ID, Label string
-	profile   aicfg.ChatProfile // 打开确认窗时所见的连接版本，无密钥，不写入 SQLite。
+	profile   aicfg.ChatProfile // 兼容旧测试注入；生产路径使用 model。
+	model     aicfg.ModelOption // 打开确认窗时所见的供应商版本，无密钥，不写入 SQLite。
+}
+
+// client 优先使用供应商快照；旧测试只给了 profile 时仍按其原逻辑解析。
+func (o teamProfileOption) client() (*ai.Client, error) {
+	if o.model.Ref.Provider != "" {
+		return o.model.Client()
+	}
+	return o.profile.Client()
 }
 
 func localTeamProfiles() ([]teamProfileOption, error) {
-	profiles, err := aicfg.ChatProfiles()
+	options, err := aicfg.ModelOptions()
 	if err != nil {
 		return nil, err
 	}
-	opts := make([]teamProfileOption, 0, len(profiles))
-	for _, p := range profiles {
-		opts = append(opts, teamProfileOption{ID: p.ID, Label: fmt.Sprintf("%s · %s", p.Name, p.Model), profile: p})
+	opts := make([]teamProfileOption, 0, len(options))
+	for _, option := range options {
+		opts = append(opts, teamProfileOption{ID: option.Ref.String(), Label: option.Label, model: option})
 	}
 	return opts, nil
 }
@@ -94,8 +102,7 @@ func (s *Shell) teamProfileOptions() ([]teamProfileOption, error) {
 
 type localTeamModels map[string]*ai.Client
 
-func (m localTeamModels) Chat(ctx context.Context, profile, system, user string) (seoteam.Reply, error) {
-	c := m[profile]
+func teamChat(ctx context.Context, c *ai.Client, system, user string) (seoteam.Reply, error) {
 	if c == nil {
 		return seoteam.Reply{}, errors.New("模型不在本次授权范围，未发出请求")
 	}
@@ -103,34 +110,94 @@ func (m localTeamModels) Chat(ctx context.Context, profile, system, user string)
 	return seoteam.Reply{Text: r.Text, Model: r.Model, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens}, err
 }
 
-// teamRunner 在用户确认时绑定整次运行的端点、凭据和模型；执行中不重读全局设置。
-func (s *Shell) teamRunner() seoteam.Runner {
+func (m localTeamModels) Chat(ctx context.Context, profile, system, user string) (seoteam.Reply, error) {
+	key := profile
+	if ref, err := aicfg.ResolveModel(profile); err == nil {
+		key = ref.String()
+	}
+	return teamChat(ctx, m[key], system, user)
+}
+
+// localTeamRuns 按引擎角色冻结模型与请求参数；同一模型被不同角色使用也不会串参数。
+type localTeamRuns struct {
+	clients map[string]*ai.Client
+	roles   map[string]*ai.Client
+	tools   map[string][]roleTool
+}
+
+func (r localTeamRuns) Chat(ctx context.Context, profile, system, user string) (seoteam.Reply, error) {
+	key := profile
+	if ref, err := aicfg.ResolveModel(profile); err == nil {
+		key = ref.String()
+	}
+	return teamChat(ctx, r.clients[key], system, user)
+}
+
+func (r localTeamRuns) ChatWithOptions(ctx context.Context, profile, system, user string, opts seoteam.CallOptions) (seoteam.Reply, error) {
+	if c := r.roles[opts.Role]; c != nil {
+		if len(r.tools[opts.Role]) > 0 {
+			result, logs, err := chatWithRoleTools(ctx, c, system, user, r.tools[opts.Role])
+			return seoteam.Reply{Text: result.Text, Model: result.Model, InputTokens: result.InputTokens,
+				OutputTokens: result.OutputTokens, Tools: logs}, err
+		}
+		return teamChat(ctx, c, system, user)
+	}
+	return r.Chat(ctx, profile, system, user)
+}
+
+// teamRunner 在用户确认时绑定整次运行的端点、凭据、模型与角色参数；执行中不重读全局设置。
+func (s *Shell) teamRunner(req seoteam.Request) seoteam.Runner {
 	if _, production := s.dep.TeamModel.(localTeamModels); !production {
 		return s.dep.TeamModel
 	}
-	var frozen = localTeamModels{}
+	configs, err := aicfg.RoleConfigs()
+	if err != nil {
+		return nil
+	}
 	d := &s.aiWork.draft
-	for i := range aiRoleChoices(d.engine) {
-		id := d.routes[i]
-		if frozen[id] != nil {
-			continue
+	engineRoles := []string{"single"}
+	configRoles := []string{aicfg.RoleMain}
+	if d.engine == seoteam.EngineTeam {
+		engineRoles = []string{"search", "technical", "review"}
+		configRoles = []string{aicfg.RoleSearch, aicfg.RoleTechnical, aicfg.RoleReview}
+	}
+	runs := localTeamRuns{clients: map[string]*ai.Client{}, roles: map[string]*ai.Client{}, tools: map[string][]roleTool{}}
+	for i, engineRole := range engineRoles {
+		cfg := configs[configRoles[i]]
+		roleTools, toolErr := buildRoleTools(cfg.Skills, cfg.Tools, roleToolEvidence(engineRole, req.Evidence))
+		if toolErr != nil {
+			return nil
 		}
+		raw := d.routes[i]
+		key := raw
+		if ref, err := aicfg.ResolveModel(raw); err == nil {
+			key = ref.String()
+		}
+		var client *ai.Client
 		for _, option := range d.profiles {
-			if option.ID != id {
+			if option.ID != key && option.ID != raw {
 				continue
 			}
-			client, err := option.profile.Client()
+			if option.model.Ref.Provider != "" {
+				client, err = option.model.ClientWith(cfg.ReasoningEffort, cfg.MaxOutputTokens)
+			} else {
+				client, err = option.client()
+			}
 			if err != nil {
 				return nil
 			}
-			frozen[id] = client
 			break
 		}
-		if frozen[id] == nil {
+		if client == nil {
 			return nil
 		}
+		runs.roles[engineRole] = client
+		runs.tools[engineRole] = roleTools
+		if runs.clients[key] == nil {
+			runs.clients[key] = client
+		}
 	}
-	return frozen
+	return runs
 }
 
 func (s *Shell) dshTeamStatus() string { return dshteam.LocalStatus().Description }

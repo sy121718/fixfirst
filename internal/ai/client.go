@@ -58,6 +58,10 @@ type Config struct {
 	RerankURL string
 	// RerankModel 是 rerank 模型名，可空。
 	RerankModel string
+	// ReasoningEffort 是可选思考强度（low/medium/high）；仅 OpenAI 兼容请求透传。
+	ReasoningEffort string
+	// MaxOutputTokens 是可选最大输出 token；0 表示不设置。
+	MaxOutputTokens int
 	// Timeout 是单次请求超时，默认 30s。
 	Timeout time.Duration
 	// HTTP 是可注入的 HTTP 客户端。
@@ -94,6 +98,10 @@ func New(cfg Config) (*Client, error) {
 	cfg.EmbeddingModel = strings.TrimSpace(cfg.EmbeddingModel)
 	cfg.ChatModel = strings.TrimSpace(cfg.ChatModel)
 	cfg.RerankModel = strings.TrimSpace(cfg.RerankModel)
+	cfg.ReasoningEffort = strings.ToLower(strings.TrimSpace(cfg.ReasoningEffort))
+	if cfg.MaxOutputTokens < 0 {
+		cfg.MaxOutputTokens = 0
+	}
 
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = DefaultTimeout
@@ -219,18 +227,32 @@ func (c *Client) ollamaURL(path string) string {
 	return c.cfg.BaseURL + path
 }
 
-// postJSON 发送 JSON 请求并解码响应。bearer 为 true 且配置了密钥时
-// 附加 Authorization 头；错误信息中的响应体会移除密钥。
+// postJSON 发送 JSON 请求并解码响应。
 func (c *Client) postJSON(ctx context.Context, endpoint string, payload any, out any, bearer bool) error {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return fmt.Errorf("ai: 编码请求失败: %w", err)
+	return c.doJSON(ctx, http.MethodPost, endpoint, payload, out, bearer)
+}
+
+// getJSON 发送只读 JSON 请求并解码响应。
+func (c *Client) getJSON(ctx context.Context, endpoint string, out any, bearer bool) error {
+	return c.doJSON(ctx, http.MethodGet, endpoint, nil, out, bearer)
+}
+
+// doJSON 发送 JSON 请求并解码响应。bearer 为 true 且配置了密钥时
+// 附加 Authorization 头；错误信息中的响应体会移除密钥。
+func (c *Client) doJSON(ctx context.Context, method, endpoint string, payload any, out any, bearer bool) error {
+	var body io.Reader
+	if payload != nil {
+		data, err := json.Marshal(payload)
+		if err != nil {
+			return fmt.Errorf("ai: 编码请求失败: %w", err)
+		}
+		body = bytes.NewReader(data)
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(reqCtx, method, endpoint, body)
 	if err != nil {
 		return fmt.Errorf("ai: 构造请求 %s 失败: %w", endpoint, err)
 	}
@@ -277,6 +299,40 @@ func truncate(text string, limit int) string {
 		return text
 	}
 	return text[:limit] + "…"
+}
+
+// ChatToolSpec 是模型可调用的只读工具定义。
+type ChatToolSpec struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters"`
+}
+
+// ChatToolCall 是模型请求的一次工具调用；参数保留原始 JSON 以便审计。
+type ChatToolCall struct {
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+// ChatMessage 是工具循环中的一条消息；tool 消息用 ToolCallID 关联调用。
+type ChatMessage struct {
+	Role       string
+	Content    string
+	ToolCallID string
+	ToolCalls  []ChatToolCall
+}
+
+// ChatStep 是一次可能带工具调用的模型响应。
+type ChatStep struct {
+	Text, Model                            string
+	ToolCalls                              []ChatToolCall
+	InputTokens, OutputTokens, TotalTokens *int
+}
+
+// SupportsTools 报告当前后端是否支持工具调用。
+func (c *Client) SupportsTools() bool {
+	return c.backend == BackendOpenAI
 }
 
 // chatMessage 是 OpenAI 与 Ollama 共用的消息结构。

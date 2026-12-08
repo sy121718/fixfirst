@@ -136,7 +136,7 @@ func TestRunBindsTheApprovedModelEndpoint(t *testing.T) {
 	s := NewShell(Deps{TeamModel: localTeamModels{}})
 	s.aiWork.draft = aiRunDraft{profiles: opts, engine: seoteam.EngineSingle}
 	s.aiWork.draft.routes[0] = p.ID
-	r := s.teamRunner()
+	r := s.teamRunner(seoteam.Request{})
 	if r == nil {
 		t.Fatal("第一次确认未冻结模型")
 	}
@@ -148,7 +148,7 @@ func TestRunBindsTheApprovedModelEndpoint(t *testing.T) {
 	if _, err := ed.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if s.teamRunner() != nil {
+	if s.teamRunner(seoteam.Request{}) != nil {
 		t.Fatal("新端点沿用了旧确认")
 	}
 	if _, err := r.Chat(t.Context(), p.ID, "规则", "只读摘要"); err != nil {

@@ -370,6 +370,182 @@ func TestEmbedTimeout(t *testing.T) {
 	}
 }
 
+func TestChatStepToolCall(t *testing.T) {
+	calls := 0
+	srv, header := newTestServer(t, map[string]http.HandlerFunc{
+		"/v1/chat/completions": func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			var payload struct {
+				Messages   []map[string]any `json:"messages"`
+				Tools      []map[string]any `json:"tools"`
+				ToolChoice string           `json:"tool_choice"`
+				Stream     bool             `json:"stream"`
+			}
+			decodeBody(t, r, &payload)
+			if len(payload.Tools) != 1 || payload.ToolChoice != "auto" || payload.Stream {
+				t.Errorf("工具请求 = %+v", payload)
+			}
+			if calls == 1 {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"model": "m",
+					"choices": []map[string]any{{"message": map[string]any{
+						"content": "",
+						"tool_calls": []map[string]any{{"id": "c1", "type": "function",
+							"function": map[string]string{"name": "use_skill", "arguments": `{"name":"geo"}`}}},
+					}}},
+				})
+				return
+			}
+			if len(payload.Messages) != 4 || payload.Messages[2]["role"] != "assistant" || payload.Messages[3]["role"] != "tool" {
+				t.Errorf("第二轮消息 = %+v", payload.Messages)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"choices": []map[string]any{{"message": map[string]string{"role": "assistant", "content": `{"findings":[]}`}}},
+				"usage":   map[string]int{"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
+			})
+		},
+	})
+	client, err := New(Config{Backend: BackendOpenAI, BaseURL: srv.URL, APIKey: "sk-tool", ChatModel: "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := []ChatToolSpec{{Name: "use_skill", Description: "d", Parameters: json.RawMessage(`{"type":"object"}`)}}
+	messages := []ChatMessage{{Role: "system", Content: "s"}, {Role: "user", Content: "u"}}
+	step, err := client.ChatStep(context.Background(), messages, tools)
+	if err != nil || len(step.ToolCalls) != 1 || step.ToolCalls[0].Name != "use_skill" || string(step.ToolCalls[0].Arguments) != `{"name":"geo"}` {
+		t.Fatalf("step = %+v, %v", step, err)
+	}
+	if got := header.Get("Authorization"); got != "Bearer sk-tool" {
+		t.Fatalf("Authorization = %q", got)
+	}
+	messages = append(messages, ChatMessage{Role: "assistant", ToolCalls: step.ToolCalls}, ChatMessage{Role: "tool", ToolCallID: "c1", Content: "说明"})
+	step, err = client.ChatStep(context.Background(), messages, tools)
+	if err != nil || step.Text != `{"findings":[]}` || step.InputTokens == nil || *step.InputTokens != 10 {
+		t.Fatalf("final = %+v, %v", step, err)
+	}
+}
+
+func TestChatRequestParams(t *testing.T) {
+	srv, _ := newTestServer(t, map[string]http.HandlerFunc{
+		"/v1/chat/completions": func(w http.ResponseWriter, r *http.Request) {
+			var payload struct {
+				ReasoningEffort string `json:"reasoning_effort"`
+				MaxTokens       int    `json:"max_tokens"`
+			}
+			decodeBody(t, r, &payload)
+			if payload.ReasoningEffort != "high" || payload.MaxTokens != 2048 {
+				t.Errorf("参数 = %+v", payload)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"choices": []map[string]any{{"message": map[string]string{"role": "assistant", "content": "ok"}}},
+			})
+		},
+	})
+	client, err := New(Config{Backend: BackendOpenAI, BaseURL: srv.URL, APIKey: "sk", ChatModel: "m", ReasoningEffort: "high", MaxOutputTokens: 2048})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Chat(context.Background(), "", "问题"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOllamaChatMaxTokens(t *testing.T) {
+	srv, _ := newTestServer(t, map[string]http.HandlerFunc{
+		"/api/chat": func(w http.ResponseWriter, r *http.Request) {
+			var payload struct {
+				Options struct {
+					NumPredict int `json:"num_predict"`
+				} `json:"options"`
+			}
+			decodeBody(t, r, &payload)
+			if payload.Options.NumPredict != 512 {
+				t.Errorf("num_predict = %d", payload.Options.NumPredict)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": "ok"}})
+		},
+	})
+	client, err := New(Config{Backend: BackendOllama, BaseURL: srv.URL, ChatModel: "m", MaxOutputTokens: 512})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Chat(context.Background(), "", "问题"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenAIModelsSortedAndAuthenticated(t *testing.T) {
+	srv, header := newTestServer(t, map[string]http.HandlerFunc{
+		"/v1/models": func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				t.Errorf("方法 = %s，期望 GET", r.Method)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]string{
+					{"id": "zeta"}, {"id": "alpha"}, {"id": ""}, {"id": "zeta"},
+				},
+			})
+		},
+	})
+	client, err := New(Config{Backend: BackendOpenAI, BaseURL: srv.URL + "/v1", APIKey: "sk-list"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	models, err := client.Models(context.Background())
+	if err != nil {
+		t.Fatalf("Models: %v", err)
+	}
+	if len(models) != 2 || models[0] != "alpha" || models[1] != "zeta" {
+		t.Errorf("models = %v，期望去重排序后的 [alpha zeta]", models)
+	}
+	if got := header.Get("Authorization"); got != "Bearer sk-list" {
+		t.Errorf("Authorization = %q", got)
+	}
+}
+
+func TestOllamaModels(t *testing.T) {
+	srv, header := newTestServer(t, map[string]http.HandlerFunc{
+		"/api/tags": func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				t.Errorf("方法 = %s，期望 GET", r.Method)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"models": []map[string]string{{"name": "llama3:8b"}, {"name": "qwen3"}},
+			})
+		},
+	})
+	client, err := New(Config{Backend: BackendOllama, BaseURL: srv.URL})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	models, err := client.Models(context.Background())
+	if err != nil {
+		t.Fatalf("Models: %v", err)
+	}
+	if len(models) != 2 || models[0] != "llama3:8b" || models[1] != "qwen3" {
+		t.Errorf("models = %v", models)
+	}
+	if got := header.Get("Authorization"); got != "" {
+		t.Errorf("Ollama 不应携带 Authorization，实际 %q", got)
+	}
+}
+
+func TestModelsErrorRedactsKey(t *testing.T) {
+	srv, _ := newTestServer(t, map[string]http.HandlerFunc{
+		"/v1/models": func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "denied for sk-list-secret", http.StatusUnauthorized)
+		},
+	})
+	client, err := New(Config{Backend: BackendOpenAI, BaseURL: srv.URL, APIKey: "sk-list-secret"})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	_, err = client.Models(context.Background())
+	if err == nil || strings.Contains(err.Error(), "sk-list-secret") {
+		t.Fatalf("错误应存在且不泄露密钥: %v", err)
+	}
+}
+
 func TestNewDefaultsAndValidation(t *testing.T) {
 	client, err := New(Config{})
 	if err != nil {

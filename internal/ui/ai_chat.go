@@ -10,6 +10,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"mygo-seo/internal/ai"
+	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/aichat"
 	"mygo-seo/internal/seoteam"
 )
@@ -170,7 +172,7 @@ func (s *Shell) ensureAIChat(c *ui.Context, site Site) {
 		}
 	}
 	if chat.profile == "" && len(chat.profiles) > 0 {
-		chat.profile = chat.profiles[0].ID
+		chat.profile = defaultChatProfile(chat.profiles)
 	}
 	store, err := s.chatRecords()
 	if err != nil {
@@ -219,12 +221,19 @@ func (s *Shell) ensureAIChat(c *ui.Context, site Site) {
 			chat.refsSet = true
 		}
 		if chat.sessionID != "" && chat.profile != "" && !chatProfileExists(chat.profiles, chat.profile) {
-			if len(chat.profiles) > 0 {
-				chat.profile = chat.profiles[0].ID
+			if canonical, migrated := resolveChatProfile(chat.profiles, chat.profile); canonical != "" {
+				chat.profile = canonical
+				if migrated {
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					_ = store.UpdateProfile(ctx, scope, chat.sessionID, chat.profile)
+					cancel()
+				}
+			} else if len(chat.profiles) > 0 {
+				chat.profile = defaultChatProfile(chat.profiles)
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				_ = store.UpdateProfile(ctx, scope, chat.sessionID, chat.profile)
 				cancel()
-				chat.notice = "原模型连接已移除，已改用：" + chatProfileLabel(chat.profiles, chat.profile)
+				chat.notice = "原模型配置已移除，已改用：" + chatProfileLabel(chat.profiles, chat.profile)
 			} else {
 				chat.profile = ""
 			}
@@ -247,6 +256,40 @@ func (s *Shell) ensureAIChat(c *ui.Context, site Site) {
 	}
 }
 
+// defaultChatProfile 优先使用设置页的“主分析员”绑定，其次是第一个可用模型。
+func defaultChatProfile(profiles []teamProfileOption) string {
+	if roles, err := aicfg.Roles(); err == nil {
+		binding := roles[aicfg.RoleMain]
+		ref := aicfg.ModelRef{Provider: binding.Provider, Model: binding.Model}.String()
+		if chatProfileExists(profiles, ref) {
+			return ref
+		}
+	}
+	if len(profiles) > 0 {
+		return profiles[0].ID
+	}
+	return ""
+}
+
+// resolveChatProfile 把旧会话里的纯 profile ID 解析成新编码；migrated 表示应当回写。
+func resolveChatProfile(profiles []teamProfileOption, raw string) (string, bool) {
+	if raw == "" {
+		return "", false
+	}
+	if chatProfileExists(profiles, raw) {
+		return raw, false
+	}
+	ref, err := aicfg.ResolveModel(raw)
+	if err != nil {
+		return "", false
+	}
+	canonical := ref.String()
+	if chatProfileExists(profiles, canonical) {
+		return canonical, true
+	}
+	return "", false
+}
+
 func chatProfileExists(profiles []teamProfileOption, id string) bool {
 	for _, profile := range profiles {
 		if profile.ID == id {
@@ -265,7 +308,7 @@ func chatProfileLabel(profiles []teamProfileOption, id string) string {
 	if id == "" {
 		return "未选择模型"
 	}
-	return "连接已移除"
+	return "模型配置已移除"
 }
 
 func (s *Shell) renderAIChatSessions(c *ui.Context, t *ui.Theme, site Site, compact bool) {
@@ -279,10 +322,10 @@ func (s *Shell) renderAIChatSessions(c *ui.Context, t *ui.Theme, site Site, comp
 			}
 		})
 		if chat.profilesErr != "" {
-			settingsNote(c, "读取模型连接失败："+chat.profilesErr, t.Warning)
+			settingsNote(c, "读取模型配置失败："+chat.profilesErr, t.Warning)
 		}
 		if len(chat.profiles) == 0 {
-			settingsNote(c, "尚未配置模型连接。请先在设置 → AI 与向量添加具名连接。", t.Warning)
+			settingsNote(c, "尚未配置模型。请先在设置 → AI 与向量添加供应商，并为主分析员选择模型。", t.Warning)
 			if ui.Button(c, "去设置").Clicked() {
 				s.settingsTab = "ai"
 				s.NavTo(PanelSettings)
@@ -344,7 +387,7 @@ func (s *Shell) renderAIChatSessions(c *ui.Context, t *ui.Theme, site Site, comp
 func (s *Shell) newAIChat(site Site) {
 	chat := &s.aiWork.chat
 	if len(chat.profiles) == 0 {
-		chat.notice = "请先配置模型连接"
+		chat.notice = "请先配置模型"
 		return
 	}
 	store, err := s.chatRecords()
@@ -354,7 +397,11 @@ func (s *Shell) newAIChat(site Site) {
 	}
 	profile := chat.profile
 	if profile == "" {
-		profile = chat.profiles[0].ID
+		profile = defaultChatProfile(chat.profiles)
+	}
+	if profile == "" {
+		chat.notice = "请先在设置中为角色选择模型"
+		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	session, err := store.CreateSession(ctx, aiChatScope(site), profile)
@@ -385,8 +432,15 @@ func (s *Shell) selectAIChatSession(site Site, session aichat.Session) {
 	chat.notice = ""
 	chat.sending = false
 	chat.pickerPage, chat.pickerQuery, chat.pickerErr = "", "", ""
-	if chatProfileExists(chat.profiles, session.ProfileID) {
-		chat.profile = session.ProfileID
+	if canonical, migrated := resolveChatProfile(chat.profiles, session.ProfileID); canonical != "" {
+		chat.profile = canonical
+		if migrated {
+			if store, err := s.chatRecords(); err == nil {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = store.UpdateProfile(ctx, aiChatScope(site), session.ID, canonical)
+				cancel()
+			}
+		}
 	} else {
 		chat.profile = ""
 	}
@@ -705,7 +759,7 @@ func (s *Shell) sendAIChat(c *ui.Context, site Site) {
 		return
 	}
 	if chat.profile == "" {
-		chat.notice = "请先选择模型连接"
+		chat.notice = "请先选择模型"
 		return
 	}
 	store, err := s.chatRecords()
@@ -753,6 +807,9 @@ func (s *Shell) sendAIChat(c *ui.Context, site Site) {
 		defer callCancel()
 		evidence, warnings := s.chatEvidence(callCtx, site, refs)
 		system, prompt := buildAIChatPrompt(site, draft, refs, evidence, prior)
+		if extra := mainRolePromptForChat(site, draft, s.overviewDays); extra != "" {
+			system += "\n\n角色附加要求（不得改变证据边界与输出格式）：\n" + extra
+		}
 		if len(warnings) > 0 {
 			system += "\n引用说明：" + strings.Join(warnings, "；")
 		}
@@ -790,17 +847,31 @@ func (s *Shell) chatRunner(profileID string) (seoteam.Runner, error) {
 			return s.dep.TeamModel, nil
 		}
 	}
+	key := profileID
+	if ref, err := aicfg.ResolveModel(profileID); err == nil {
+		key = ref.String()
+	}
 	for _, option := range s.aiWork.chat.profiles {
-		if option.ID != profileID {
+		if option.ID != key && option.ID != profileID {
 			continue
 		}
-		client, err := option.profile.Client()
+		var client *ai.Client
+		var err error
+		if option.model.Ref.Provider != "" {
+			cfg := aicfg.RoleConfig{}
+			if configs, configErr := aicfg.RoleConfigs(); configErr == nil {
+				cfg = configs[aicfg.RoleMain]
+			}
+			client, err = option.model.ClientWith(cfg.ReasoningEffort, cfg.MaxOutputTokens)
+		} else {
+			client, err = option.client()
+		}
 		if err != nil {
 			return nil, err
 		}
-		return localTeamModels{profileID: client}, nil
+		return localTeamModels{key: client}, nil
 	}
-	return nil, errors.New("模型连接不存在或已变化，未发出请求")
+	return nil, errors.New("模型配置不存在或已变化，未发出请求")
 }
 
 func (s *Shell) refreshAIChatSessions(site Site) {
@@ -848,6 +919,28 @@ func (s *Shell) chatEvidence(ctx context.Context, site Site, refs []aiChatRef) (
 		}
 	}
 	return out, warnings
+}
+
+// mainRolePromptForChat 读取主分析员当前提示词，按对话问题渲染变量；读取失败时不影响对话。
+func mainRolePromptForChat(site Site, question string, days int) string {
+	versions, current, err := aicfg.RolePrompts(aicfg.RoleMain)
+	if err != nil {
+		return ""
+	}
+	text := ""
+	for _, version := range versions {
+		if version.ID == current {
+			text = version.Text
+			break
+		}
+	}
+	if text == "" {
+		text = aicfg.DefaultRolePrompt(aicfg.RoleMain)
+	}
+	return seoteam.RenderRolePrompt(text, map[string]string{
+		"site": site.Label, "template": "", "question": question,
+		"days": fmt.Sprintf("%d", days), "role": "主分析员",
+	})
 }
 
 func buildAIChatPrompt(site Site, question string, refs []aiChatRef, evidence []aiChatEvidence, prior []aichat.Message) (string, string) {

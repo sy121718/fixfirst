@@ -35,19 +35,39 @@ type Request struct {
 	Template, Question, Engine   string
 	Analyst, Technical, Reviewer string
 	Evidence                     []Evidence
-	MaxCalls                     int
-	Confirmed                    bool
+	// RolePrompts 是用户设置的角色附加提示词，键为引擎角色 search/technical/review/single。
+	// 固定 JSON 协议仍由引擎追加在正文之后，调用方不能覆盖。
+	RolePrompts map[string]string
+	MaxCalls    int
+	Confirmed   bool
 }
 
-// Runner 仅按本次选定配置进行无工具的文本调用，必须响应 ctx；不得保存或返回私有推理。
+// Runner 按本次选定配置进行文本调用，必须响应 ctx；不得保存或返回私有推理。
+// 只读工具由可选的 RunnerWithOptions 实现执行，并通过 Reply.Tools 回报审计摘要。
 type Runner interface {
 	Chat(ctx context.Context, profile, system, user string) (Reply, error)
 }
 
-// Reply 只包含最终结构化答复和适配器取得的真实元数据；用量未知为 nil，不估算。
+// CallOptions 告诉适配器这次调用属于哪个角色，用于按角色追加请求参数。
+type CallOptions struct {
+	Role string
+}
+
+// RunnerWithOptions 是可选的扩展接口；实现方可以按角色应用思考强度或输出上限。
+type RunnerWithOptions interface {
+	ChatWithOptions(ctx context.Context, profile, system, user string, opts CallOptions) (Reply, error)
+}
+
+// ToolLog 是一次只读工具调用的审计摘要；不做原始响应或私有推理保存。
+type ToolLog struct {
+	Name, Args, Result, Error string
+}
+
+// Reply 只包含最终结构化答复、工具调用摘要和适配器取得的真实元数据；用量未知为 nil，不估算。
 type Reply struct {
 	Text, Model               string
 	InputTokens, OutputTokens *int
+	Tools                     []ToolLog
 }
 
 // Run 是 SQLite 记录的运行头；Status 可为 running/completed/partial/failed/canceled/timeout/interrupted。

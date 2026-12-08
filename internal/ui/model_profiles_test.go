@@ -1,11 +1,11 @@
 package ui
 
 import (
-	"bytes"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -24,96 +24,172 @@ func clickProfile(t *testing.T, tt *ui.Tester, label string) {
 	}
 }
 
-func TestModelProfilesLocalCRUDAndExplicitCheck(t *testing.T) {
-	t.Setenv("MYGO_SEO_HOME", t.TempDir())
-	const key = "fake-credential-for-forms"
+func TestModelProviderFetchSaveEditDelete(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("MYGO_SEO_HOME", root)
+	const key = "fake-provider-credential"
 	const base = "https://private.example.invalid/team"
 	var calls atomic.Int32
 	original := http.DefaultTransport
 	http.DefaultTransport = settingsRoundTrip(func(r *http.Request) (*http.Response, error) {
 		calls.Add(1)
-		body, _ := io.ReadAll(r.Body)
-		if r.URL.String() != base+"/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer "+key || !bytes.Contains(body, []byte("连接测试")) {
-			t.Error("测试未使用保存的端点、密钥和固定文本")
+		if r.Method != http.MethodGet || r.URL.String() != base+"/v1/models" || r.Header.Get("Authorization") != "Bearer "+key {
+			t.Error("获取模型列表未使用草稿地址、凭据或 GET")
 		}
-		return &http.Response{StatusCode: 403, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(key + base))}, nil
+		return &http.Response{StatusCode: 200, Header: make(http.Header),
+			Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"chat-b"},{"id":"chat-a"}]}`))}, nil
 	})
 	defer func() { http.DefaultTransport = original }()
+
 	s := NewShell(Deps{})
 	tt := settingsTester(s, renderSettingsAI)
-	tt.SetSize(1060, 1160)
-	clickProfile(t, tt, "新建模型连接")
-	field, ok := tt.AccessByRole(ui.RoleTextField, "连接 API Key")
-	if !ok || !field.Password {
-		t.Fatal("凭据输入框必须使用掩码")
-	}
-	replaceSettingsField(t, tt, "连接名称", "写作")
-	replaceSettingsField(t, tt, "连接模型", "requested")
+	tt.SetSize(1060, 1500)
+	clickProfile(t, tt, "新建模型供应商")
+	replaceSettingsField(t, tt, "供应商名称", "云端")
 	replaceSettingsField(t, tt, "服务基址", base)
 	replaceSettingsField(t, tt, "连接 API Key", key)
-	clickProfile(t, tt, "取消")
-	clickProfile(t, tt, "继续编辑")
-	clickProfile(t, tt, "保存模型连接")
-	list, err := aicfg.ChatProfiles()
-	if err != nil || len(list) != 1 || list[0].Name != "写作" || list[0].Model != "requested" {
-		t.Fatal("继续编辑应保留草稿并只在保存时写入")
+	if calls.Load() != 0 {
+		t.Fatal("填写表单不应联网")
+	}
+	clickProfile(t, tt, "获取可用模型")
+	waitSettingsText(t, tt, "草稿中共 2 个模型")
+	if list, err := aicfg.Providers(); err != nil || len(list) != 0 {
+		t.Fatal("获取模型列表不应保存供应商")
+	}
+	clickProfile(t, tt, "保存模型供应商")
+	providers, err := aicfg.Providers()
+	if err != nil || len(providers) != 1 || providers[0].Name != "云端" ||
+		len(providers[0].Models) != 2 || providers[0].Models[0] != "chat-a" || providers[0].Models[1] != "chat-b" {
+		t.Fatalf("保存后的供应商 = %+v, %v", providers, err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("只有显式获取模型列表可以联网，实际 %d 次", calls.Load())
 	}
 	if texts := strings.Join(tt.Texts(), "\n"); strings.Contains(texts, key) || strings.Contains(texts, base) {
 		t.Fatal("设置摘要泄露凭据或端点")
 	}
-	clickProfile(t, tt, "编辑 写作")
-	replaceSettingsField(t, tt, "连接名称", "不保存")
-	requireSettingsButton(t, tt, "测试已保存连接", true)
-	clickProfile(t, tt, "取消")
-	clickProfile(t, tt, "放弃修改")
-	clickProfile(t, tt, "编辑 写作")
-	if calls.Load() != 0 {
-		t.Fatal("列表、打开、保存或取消触发了网络请求")
+
+	clickProfile(t, tt, "编辑 云端")
+	replaceSettingsField(t, tt, "供应商名称", "云端二号")
+	clickProfile(t, tt, "保存模型供应商")
+	providers, err = aicfg.Providers()
+	if err != nil || len(providers) != 1 || providers[0].Name != "云端二号" || len(providers[0].Models) != 2 {
+		t.Fatalf("编辑后的供应商 = %+v, %v", providers, err)
 	}
-	clickProfile(t, tt, "测试已保存连接")
-	waitSettingsText(t, tt, "连接测试失败")
-	clickProfile(t, tt, "取消")
-	if texts := strings.Join(tt.Texts(), "\n"); strings.Contains(texts, key) || strings.Contains(texts, base) || calls.Load() != 1 {
-		t.Fatal("测试结果不应展示服务回显或重复请求")
+	if calls.Load() != 1 {
+		t.Fatal("保存或打开供应商不应联网")
 	}
-	clickProfile(t, tt, "删除 写作")
-	clickProfile(t, tt, "取消")
-	if list, err := aicfg.ChatProfiles(); err != nil || len(list) != 1 {
-		t.Fatal("取消不应删除")
-	}
-	clickProfile(t, tt, "删除 写作")
-	clickProfile(t, tt, "确认删除连接")
-	if list, err := aicfg.ChatProfiles(); err != nil || len(list) != 0 || calls.Load() != 1 {
-		t.Fatal("删除应仅影响本机连接")
+
+	clickProfile(t, tt, "删除 云端二号")
+	clickProfile(t, tt, "确认删除供应商")
+	if providers, err := aicfg.Providers(); err != nil || len(providers) != 0 {
+		t.Fatalf("删除后的供应商 = %+v, %v", providers, err)
 	}
 }
 
-func TestModelProfileReadFailurePreservesDraftAndFile(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("MYGO_SEO_HOME", root)
-	if _, err := (aicfg.ProfileEditor{Name: "本地", Backend: ai.BackendOllama, Model: "local"}).Save(); err != nil {
+func TestModelRoleEditorSavesModelPromptAndParams(t *testing.T) {
+	t.Setenv("MYGO_SEO_HOME", t.TempDir())
+	setupSkillRoot(t)
+	p, err := (aicfg.ProviderEditor{Name: "本地", Backend: ai.BackendOllama, BaseURL: "http://127.0.0.1:11434", Models: []string{"m1", "m2"}}).SaveProvider()
+	if err != nil {
 		t.Fatal(err)
 	}
 	s := NewShell(Deps{})
 	tt := settingsTester(s, renderSettingsAI)
-	tt.SetSize(1060, 1160)
+	tt.SetSize(1100, 1600)
+	tt.Frame()
+	for _, role := range aicfg.RoleKeys {
+		binding := s.roles[role]
+		if binding.Provider != p.ID || binding.Model != "m1" {
+			t.Fatalf("角色 %s 默认值 = %+v", role, binding)
+		}
+	}
+	clickProfile(t, tt, "编辑角色 "+modelRoleLabels[aicfg.RoleMain])
+	field, ok := tt.AccessByRole(ui.RoleComboBox, modelRoleLabels[aicfg.RoleMain]+"模型")
+	if !ok || field.Bounds.H <= 0 {
+		t.Fatal("未找到主分析员模型输入框")
+	}
+	r := field.Bounds
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("m-manual")
+	tt.Frame()
+	replaceSettingsField(t, tt, "角色提示词", "附加要求：优先核对 {{site}} 的采集覆盖。")
+	clickProfile(t, tt, "技能")
+	clickProfile(t, tt, "geo · 示例技能")
+	clickProfile(t, tt, "工具")
+	clickProfile(t, tt, "use_skill · 加载已选技能的说明（只读）")
+	clickProfile(t, tt, "参数")
+	replaceSettingsField(t, tt, "最大输出 token", "2048")
+	clickProfile(t, tt, "保存角色")
+	waitSettingsText(t, tt, "设置已保存")
+
+	roles, err := aicfg.Roles()
+	if err != nil || roles[aicfg.RoleMain].Model != "m-manual" {
+		t.Fatalf("手填模型未保存: %+v, %v", roles, err)
+	}
+	if roles[aicfg.RoleSearch].Model != "m1" {
+		t.Fatal("修改一个角色不应影响其他角色")
+	}
+	configs, err := aicfg.RoleConfigs()
+	if err != nil || configs[aicfg.RoleMain].MaxOutputTokens != 2048 ||
+		!slices.Equal(configs[aicfg.RoleMain].Skills, []string{"geo"}) ||
+		!slices.Equal(configs[aicfg.RoleMain].Tools, []string{"use_skill"}) {
+		t.Fatalf("请求参数或技能未保存: %+v, %v", configs, err)
+	}
+	versions, current, err := aicfg.RolePrompts(aicfg.RoleMain)
+	if err != nil || len(versions) != 1 || current != versions[0].ID ||
+		!strings.Contains(versions[0].Text, "{{site}}") {
+		t.Fatalf("提示词版本未保存: %+v, %s, %v", versions, current, err)
+	}
+}
+
+func TestResolveChatProfileMigratesLegacyID(t *testing.T) {
+	t.Setenv("MYGO_SEO_HOME", t.TempDir())
+	p, err := (aicfg.ProfileEditor{Name: "本地", Backend: ai.BackendOllama, BaseURL: "http://127.0.0.1:11434", Model: "legacy"}).Save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts, err := localTeamProfiles()
+	if err != nil || len(opts) != 1 {
+		t.Fatalf("opts = %+v, %v", opts, err)
+	}
+	canonical, migrated := resolveChatProfile(opts, p.ID)
+	want := aicfg.ModelRef{Provider: p.ID, Model: "legacy"}.String()
+	if canonical != want || !migrated || !chatProfileExists(opts, canonical) {
+		t.Fatalf("旧会话解析 = %q, %t，期望 %q", canonical, migrated, want)
+	}
+}
+
+func TestModelProviderReadFailurePreservesDraftAndFile(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("MYGO_SEO_HOME", root)
+	if _, err := (aicfg.ProviderEditor{Name: "本地", Backend: ai.BackendOllama, BaseURL: "http://127.0.0.1:11434", Models: []string{"local"}}).SaveProvider(); err != nil {
+		t.Fatal(err)
+	}
+	s := NewShell(Deps{})
+	tt := settingsTester(s, renderSettingsAI)
+	tt.SetSize(1100, 1600)
 	clickProfile(t, tt, "编辑 本地")
-	replaceSettingsField(t, tt, "连接名称", "草稿")
-	file := filepath.Join(root, "chat-profiles.json")
+	replaceSettingsField(t, tt, "供应商名称", "草稿")
+	file := filepath.Join(root, providersFileNameForTest())
 	if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	clickProfile(t, tt, "保存模型连接")
-	if !tt.HasText("保存模型连接") || s.profileDraft.Name != "草稿" {
+	clickProfile(t, tt, "保存模型供应商")
+	if !tt.HasText("保存模型供应商") || s.providerDraft.Name != "草稿" {
 		t.Fatal("读取失败应留下草稿")
 	}
 	clickProfile(t, tt, "取消")
 	clickProfile(t, tt, "放弃修改")
-	clickProfile(t, tt, "刷新模型连接")
-	if tt.HasText("新建模型连接") || !tt.HasText("重试读取模型连接") {
-		t.Fatal("读取失败不应展示空表单写入入口")
+	clickProfile(t, tt, "刷新模型供应商")
+	if tt.HasText("新建模型供应商") || !tt.HasText("重试读取模型供应商") {
+		t.Fatal("读取失败不应展示空列表写入入口")
 	}
 	if got, err := os.ReadFile(file); err != nil || string(got) != "{" {
 		t.Fatal("现有坏文件被覆盖")
 	}
 }
+
+// providersFileNameForTest 避免在测试里复制实现里的文件名常量。
+func providersFileNameForTest() string { return "model-providers.json" }

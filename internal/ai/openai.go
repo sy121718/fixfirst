@@ -2,9 +2,201 @@ package ai
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
+	"strings"
 )
+
+// ChatStep 执行一次可能带工具调用的 OpenAI 兼容请求；只读工具由调用方执行。
+func (c *Client) ChatStep(ctx context.Context, messages []ChatMessage, tools []ChatToolSpec) (ChatStep, error) {
+	if c.backend != BackendOpenAI {
+		return ChatStep{}, errors.New("ai: 工具调用只支持 OpenAI 兼容接口")
+	}
+	if c.cfg.APIKey == "" {
+		return ChatStep{}, fmt.Errorf("%w: OpenAI 兼容后端缺少 API key", ErrNotConfigured)
+	}
+	if c.cfg.ChatModel == "" {
+		return ChatStep{}, fmt.Errorf("%w: 缺少对话模型", ErrNotConfigured)
+	}
+	if err := validateChatTools(tools); err != nil {
+		return ChatStep{}, err
+	}
+	total := 0
+	wireMessages := make([]map[string]any, 0, len(messages))
+	for _, message := range messages {
+		switch message.Role {
+		case "system", "user", "assistant", "tool":
+		default:
+			return ChatStep{}, errors.New("ai: 工具循环消息角色无效")
+		}
+		total += len(message.Content)
+		if total > 256<<10 {
+			return ChatStep{}, errors.New("ai: 工具循环上下文过大")
+		}
+		wire := map[string]any{"role": message.Role, "content": message.Content}
+		if message.ToolCallID != "" {
+			wire["tool_call_id"] = message.ToolCallID
+		}
+		if len(message.ToolCalls) > 0 {
+			calls := make([]map[string]any, 0, len(message.ToolCalls))
+			for _, call := range message.ToolCalls {
+				calls = append(calls, map[string]any{
+					"id": call.ID, "type": "function",
+					"function": map[string]string{"name": call.Name, "arguments": string(call.Arguments)},
+				})
+			}
+			wire["tool_calls"] = calls
+		}
+		wireMessages = append(wireMessages, wire)
+	}
+
+	payload := map[string]any{
+		"model":    c.cfg.ChatModel,
+		"messages": wireMessages,
+		"stream":   false,
+	}
+	if c.cfg.ReasoningEffort != "" {
+		payload["reasoning_effort"] = c.cfg.ReasoningEffort
+	}
+	if c.cfg.MaxOutputTokens > 0 {
+		payload["max_tokens"] = c.cfg.MaxOutputTokens
+	}
+	if len(tools) > 0 {
+		defs := make([]map[string]any, 0, len(tools))
+		for _, tool := range tools {
+			defs = append(defs, map[string]any{
+				"type": "function",
+				"function": map[string]any{
+					"name": tool.Name, "description": tool.Description, "parameters": tool.Parameters,
+				},
+			})
+		}
+		payload["tools"] = defs
+		payload["tool_choice"] = "auto"
+	}
+	var resp struct {
+		Model   string `json:"model"`
+		Choices []struct {
+			Message struct {
+				Content   string `json:"content"`
+				ToolCalls []struct {
+					ID       string `json:"id"`
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
+			} `json:"message"`
+		} `json:"choices"`
+		Usage struct {
+			Prompt     *int `json:"prompt_tokens"`
+			Completion *int `json:"completion_tokens"`
+			Total      *int `json:"total_tokens"`
+		} `json:"usage"`
+	}
+	if err := c.postJSON(ctx, c.openAIURL("/v1/chat/completions"), payload, &resp, true); err != nil {
+		return ChatStep{}, err
+	}
+	if len(resp.Choices) == 0 {
+		return ChatStep{}, errors.New("ai: chat 返回空 choices")
+	}
+	step := ChatStep{
+		Text: resp.Choices[0].Message.Content, Model: resp.Model,
+		InputTokens: resp.Usage.Prompt, OutputTokens: resp.Usage.Completion, TotalTokens: resp.Usage.Total,
+	}
+	for i, call := range resp.Choices[0].Message.ToolCalls {
+		name := strings.TrimSpace(call.Function.Name)
+		if name == "" {
+			return ChatStep{}, errors.New("ai: 工具调用缺少名称")
+		}
+		args := strings.TrimSpace(call.Function.Arguments)
+		if args == "" {
+			args = "{}"
+		}
+		if !json.Valid([]byte(args)) {
+			return ChatStep{}, errors.New("ai: 工具调用参数不是有效 JSON")
+		}
+		id := call.ID
+		if id == "" {
+			id = fmt.Sprintf("call_%d", i+1)
+		}
+		step.ToolCalls = append(step.ToolCalls, ChatToolCall{ID: id, Name: name, Arguments: json.RawMessage(args)})
+	}
+	return step, nil
+}
+
+// validateChatTools 在发请求前拒绝重复、空名或非法 schema 的工具。
+func validateChatTools(tools []ChatToolSpec) error {
+	if len(tools) > 8 {
+		return errors.New("ai: 单次最多 8 个工具")
+	}
+	seen := make(map[string]bool, len(tools))
+	for _, tool := range tools {
+		if strings.TrimSpace(tool.Name) == "" || seen[tool.Name] {
+			return errors.New("ai: 工具名不能为空或重复")
+		}
+		seen[tool.Name] = true
+		var schema any
+		if len(tool.Parameters) == 0 || json.Unmarshal(tool.Parameters, &schema) != nil {
+			return errors.New("ai: 工具参数 schema 无效")
+		}
+	}
+	return nil
+}
+
+// Models 只读取服务声明的模型名，供设置界面辅助选择；不发送对话、文档或站点内容。
+// OpenAI 兼容接口使用 /v1/models，Ollama 使用 /api/tags。
+func (c *Client) Models(ctx context.Context) ([]string, error) {
+	var names []string
+	if c.backend == BackendOllama {
+		var resp struct {
+			Models []struct {
+				Name string `json:"name"`
+			} `json:"models"`
+		}
+		if err := c.getJSON(ctx, c.ollamaURL("/api/tags"), &resp, false); err != nil {
+			return nil, err
+		}
+		for _, m := range resp.Models {
+			names = append(names, m.Name)
+		}
+	} else {
+		var resp struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if err := c.getJSON(ctx, c.openAIURL("/v1/models"), &resp, true); err != nil {
+			return nil, err
+		}
+		for _, m := range resp.Data {
+			names = append(names, m.ID)
+		}
+	}
+	names = sortedModelNames(names)
+	if len(names) == 0 {
+		return nil, errors.New("ai: 服务未返回模型名")
+	}
+	return names, nil
+}
+
+// sortedModelNames 丢弃空项与重复项，并按不区分大小写的名称排序。
+func sortedModelNames(names []string) []string {
+	seen := make(map[string]bool, len(names))
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i]) < strings.ToLower(out[j]) })
+	return out
+}
 
 // embedOpenAI 调用 OpenAI 兼容的 /v1/embeddings 接口。
 func (c *Client) embedOpenAI(ctx context.Context, texts []string) ([][]float32, error) {
@@ -71,6 +263,12 @@ func (c *Client) chatOpenAI(ctx context.Context, system, user string) (ChatResul
 	payload := map[string]any{
 		"model":    c.cfg.ChatModel,
 		"messages": buildMessages(system, user),
+	}
+	if c.cfg.ReasoningEffort != "" {
+		payload["reasoning_effort"] = c.cfg.ReasoningEffort
+	}
+	if c.cfg.MaxOutputTokens > 0 {
+		payload["max_tokens"] = c.cfg.MaxOutputTokens
 	}
 	var resp struct {
 		Model   string `json:"model"`
@@ -142,6 +340,9 @@ func (c *Client) chatOllama(ctx context.Context, system, user string) (ChatResul
 		"model":    c.cfg.ChatModel,
 		"messages": buildMessages(system, user),
 		"stream":   false,
+	}
+	if c.cfg.MaxOutputTokens > 0 {
+		payload["options"] = map[string]any{"num_predict": c.cfg.MaxOutputTokens}
 	}
 	var resp struct {
 		Model      string      `json:"model"`

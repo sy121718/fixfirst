@@ -282,6 +282,21 @@ func (s *Shell) renderAIEvent(c *ui.Context, d *seoteam.Detail, e seoteam.Event)
 				}
 			}
 		}
+		var tools []seoteam.Event
+		for _, tool := range d.Events {
+			if tool.Kind == "tool" && tool.ParentID == e.ID {
+				tools = append(tools, tool)
+			}
+		}
+		if len(tools) > 0 {
+			sectionHeading(c, c.Theme(), "只读工具调用", fmt.Sprintf("%d 次", len(tools)))
+			for _, tool := range tools {
+				aiNote(c, tool.Summary+" · "+aiStatusLabel(tool.Status))
+				if tool.Output != "" {
+					aiNote(c, tool.Output)
+				}
+			}
+		}
 		ui.Collapsible(c, "查看实际提示与已校验的结构化回复", &s.aiWork.showPayload, func() {
 			aiNote(c, "实际系统提示："+e.System)
 			aiNote(c, "实际成员输入："+e.User)

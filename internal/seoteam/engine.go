@@ -29,7 +29,7 @@ func (s *Store) StartTracked(ctx context.Context, req Request, runner Runner, st
 		return Run{}, err
 	}
 	if runner == nil {
-		return Run{}, errors.New("未提供已授权的无工具模型适配器")
+		return Run{}, errors.New("未提供已授权的模型适配器")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -138,6 +138,14 @@ type outcome struct {
 	verdicts   []verdict
 }
 
+func clipToolOutput(text string) string {
+	const max = 4000
+	if len(text) <= max {
+		return text
+	}
+	return text[:max] + "…"
+}
+
 func skipped(role, reason string) outcome {
 	return outcome{event: Event{Role: role, Status: "skipped", Summary: reason}}
 }
@@ -149,18 +157,39 @@ func (s *Store) call(ctx context.Context, runner Runner, runID string, req Reque
 	if ctx.Err() != nil {
 		return skipped(a.role, "已取消或超时，未发起调用")
 	}
-	system := "角色：" + roleLabel[a.role] + "。" + analysisRules
-	if a.role == "review" {
-		system = reviewRules
-	}
+	system := RoleSystemPrompt(a.role, req.RolePrompts[a.role])
 	e := Event{ID: a.role, ParentID: "workflow", Kind: "call", Role: a.role, Profile: a.profile,
 		System: system, User: message(req, input, candidates), StartedAt: time.Now()}
 	if err := s.transaction(ctx, func(tx *sql.Tx) error { return insertEvent(tx, runID, e) }); err != nil {
 		return outcome{event: Event{Role: a.role, Status: "failed", Summary: "未能记账，未发起调用"}}
 	}
-	reply, callErr := runner.Chat(ctx, a.profile, e.System, e.User)
+	var reply Reply
+	var callErr error
+	if withOptions, ok := runner.(RunnerWithOptions); ok {
+		reply, callErr = withOptions.ChatWithOptions(ctx, a.profile, e.System, e.User, CallOptions{Role: a.role})
+	} else {
+		reply, callErr = runner.Chat(ctx, a.profile, e.System, e.User)
+	}
 	ended := time.Now()
 	e.EndedAt, e.DurationMS = &ended, ended.Sub(e.StartedAt).Milliseconds()
+	for i, log := range reply.Tools {
+		status, summary := "completed", "工具 "+log.Name
+		if log.Error != "" {
+			status, summary = "failed", "工具 "+log.Name+" 失败"
+		}
+		toolEvent := Event{
+			ID: fmt.Sprintf("%s-t%d", a.role, i+1), ParentID: a.role, Kind: "tool", Role: a.role,
+			Profile: a.profile, Status: status, Summary: summary,
+			Output:    clipToolOutput("参数：" + log.Args + "\n结果：" + log.Result),
+			StartedAt: e.StartedAt, EndedAt: &ended,
+		}
+		_ = s.transaction(ctx, func(tx *sql.Tx) error {
+			if err := insertEvent(tx, runID, toolEvent); err != nil {
+				return err
+			}
+			return endEvent(tx, runID, toolEvent)
+		})
+	}
 	if modelName.MatchString(reply.Model) && !strings.Contains(reply.Model, "://") && !sensitive.MatchString(reply.Model) {
 		e.Model = reply.Model
 	}

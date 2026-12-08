@@ -26,7 +26,7 @@ func TestAIWorkspaceQuestionReview(t *testing.T) {
 		t.Fatal("准备页默认不应展开问题表单")
 	}
 	auditClick(t, tt, "配置并核对分析")
-	aiJourneySelect(t, tt, "分析员的模型配置", "演示模型 A [first]")
+	aiJourneySelect(t, tt, "分析员的模型配置", "演示模型 A")
 	if !tt.HasText("不要填 URL、原始数据行、凭据") {
 		t.Fatal("未提示问题和数据边界")
 	}
@@ -115,7 +115,7 @@ func TestAIWorkspaceFollowupUsesMemberSnapshot(t *testing.T) {
 	}
 	requireSettingsButton(t, tt, "核对发送内容", true)
 	auditType(t, tt, "分析问题", question)
-	aiJourneySelect(t, tt, "分析员的模型配置", "演示模型 A [first]")
+	aiJourneySelect(t, tt, "分析员的模型配置", "演示模型 A")
 	auditClick(t, tt, "核对发送内容")
 	waitSettingsText(t, tt, aiAgree)
 	if !tt.HasText("最多 1 次模型调用") || !tt.HasText("checked=7; errors=1") || tt.HasText("clicks=18") || reads.Load() != 0 || charged.Load() != 0 {

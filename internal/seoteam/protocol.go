@@ -4,12 +4,40 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // 只让模型选择公开观点和本次引用；私有推理、任意文字、执行指令和供应商状态均不属于协议。
 const analysisRules = `你是原生 SEO 分析员，不是执行代理。仅分析用户消息内已授权的聚合证据。不要调用工具、访问链接、发出命令、写 SQL、猜测指标或写出思维过程。只返回 JSON：{"findings":[{"kind":"fact","point":"observed","evidence_ids":["输入中的编号"]}]}。最多 8 项。fact 仅能用 observed，引用一条输入证据；假设用 hypothesis，建议用 recommendation，这两类 point 可为 check_trend、check_coverage、check_engagement、check_followup 或 insufficient。没有证据不能写事实。可选 priority 只表示模型建议的跟进优先级，只能为 high、medium 或 low；没有依据则省略，不作事实或执行状态。编号必须来自当前上下文，不得返回其他字段。`
 
 const reviewRules = `你是独立 SEO 复核员，未参与分析。只根据所给最少聚合摘要与结构化候选逐项核对，不使用工具，不输出思维过程。只返回 JSON：{"reviews":[{"id":"候选编号","decision":"accept"}]}。每个候选恰好出现一次。decision 只可为 accept、reject、conflict、insufficient。不一致的事实选 conflict，无充分证据选 insufficient；不要增造发现、引用、执行状态或用量。`
+
+// RoleSystemPrompt 组合角色附加提示与代码固定的 JSON 协议；协议始终排在最后。
+func RoleSystemPrompt(role, extra string) string {
+	label := roleLabel[role]
+	if label == "" {
+		label = role
+	}
+	rules := analysisRules
+	if role == "review" {
+		rules = reviewRules
+	}
+	extra = strings.TrimSpace(extra)
+	if extra == "" {
+		return "角色：" + label + "。" + rules
+	}
+	return "角色：" + label + "。\n" + extra + "\n" + rules
+}
+
+// RenderRolePrompt 替换用户提示词中的简单变量；未知占位符原样保留。
+func RenderRolePrompt(text string, vars map[string]string) string {
+	for _, key := range []string{"site", "template", "question", "days", "role"} {
+		if value, ok := vars[key]; ok {
+			text = strings.ReplaceAll(text, "{{"+key+"}}", value)
+		}
+	}
+	return strings.TrimSpace(text)
+}
 
 type brief struct {
 	ID      string `json:"id"`

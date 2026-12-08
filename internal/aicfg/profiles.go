@@ -1,6 +1,7 @@
 package aicfg
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -79,11 +80,8 @@ func (e ProfileEditor) Validate() error {
 	if e.Name == "" || e.Model == "" || strings.IndexFunc(e.Name+e.Model, unicode.IsControl) != -1 {
 		return errors.New("请填写单行的连接名称和对话模型。")
 	}
-	if e.BaseURL != "" {
-		u, err := url.Parse(e.BaseURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(e.BaseURL, "#") {
-			return errors.New("服务地址须是完整 HTTP(S) 地址，不含账号、查询参数或片段。")
-		}
+	if err := baseURLProblem(e.BaseURL); err != nil {
+		return err
 	}
 	switch e.Backend {
 	case ai.BackendOpenAI:
@@ -99,6 +97,18 @@ func (e ProfileEditor) Validate() error {
 	}
 	if e.NewKey != "" && (strings.Contains(e.Name, e.NewKey) || strings.Contains(e.Model, e.NewKey) || strings.Contains(e.BaseURL, e.NewKey)) {
 		return errors.New("请勿把 API Key 填入名称、模型或服务地址。")
+	}
+	return nil
+}
+
+// baseURLProblem 校验可保存或可探测的服务地址；空地址表示使用默认值。
+func baseURLProblem(base string) error {
+	if base == "" {
+		return nil
+	}
+	u, err := url.Parse(base)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(base, "#") {
+		return errors.New("服务地址须是完整 HTTP(S) 地址，不含账号、查询参数或片段。")
 	}
 	return nil
 }
@@ -252,6 +262,38 @@ func (e ProfileEditor) SavedClient() (*ai.Client, error) {
 		return nil, errProfileChanged
 	}
 	return p.chatClient(0)
+}
+
+// Models 只向草稿当前填写的后端与地址读取模型名，不写文件。
+// 编辑既有 OpenAI 连接且地址未变时可复用已保存密钥；换了地址则不会把旧密钥带过去。
+func (e ProfileEditor) Models(ctx context.Context) ([]string, error) {
+	e = e.normalized()
+	if err := baseURLProblem(e.BaseURL); err != nil {
+		return nil, err
+	}
+	key := ""
+	switch e.Backend {
+	case ai.BackendOpenAI:
+		key = e.NewKey
+		if key == "" && e.id != "" && e.keyAt != "" && e.keyAt == openAIBase(e.BaseURL) {
+			p, err := namedProfile(e.id)
+			if err != nil {
+				return nil, err
+			}
+			if p.revision() != e.revision {
+				return nil, errProfileChanged
+			}
+			key = p.APIKey
+		}
+	case ai.BackendOllama:
+	default:
+		return nil, errors.New("请明确选择 OpenAI 兼容或 Ollama 后端。")
+	}
+	client, err := ai.New(ai.Config{Backend: e.Backend, BaseURL: e.BaseURL, APIKey: key})
+	if err != nil {
+		return nil, err
+	}
+	return client.Models(ctx)
 }
 
 // EditProfile 打开具名连接的草稿；保留字段版本用于拒绝过时的保存或删除。

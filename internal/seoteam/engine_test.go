@@ -54,6 +54,84 @@ const searchReply = `{"findings":[{"kind":"fact","point":"observed","evidence_id
 const techReply = `{"findings":[{"kind":"recommendation","point":"check_coverage","evidence_ids":["E2"]}]}`
 const reviewReply = `{"reviews":[{"id":"S1","decision":"accept"},{"id":"T1","decision":"accept"}]}`
 
+type optionsChat struct {
+	role, system string
+	reply        string
+	tools        []ToolLog
+}
+
+func (c *optionsChat) Chat(context.Context, string, string, string) (Reply, error) {
+	return Reply{Text: c.reply, Tools: c.tools}, nil
+}
+
+func (c *optionsChat) ChatWithOptions(_ context.Context, _, system, _ string, opts CallOptions) (Reply, error) {
+	c.role, c.system = opts.Role, system
+	return Reply{Text: c.reply, Tools: c.tools}, nil
+}
+
+func TestToolLogsArePersisted(t *testing.T) {
+	_, s := testStore(t)
+	req := teamRequest()
+	req.Engine = EngineSingle
+	req.Technical, req.Reviewer = "", ""
+	runner := &optionsChat{reply: searchReply, tools: []ToolLog{{Name: "use_skill", Args: `{"name":"geo"}`, Result: "技能说明"}}}
+	runID, err := s.Start(t.Context(), req, runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, err := s.Detail(t.Context(), req.Scope, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, event := range detail.Events {
+		if event.Kind == "tool" && event.ParentID == "single" {
+			found = true
+			if event.Status != "completed" || !strings.Contains(event.Summary, "use_skill") || !strings.Contains(event.Output, "技能说明") {
+				t.Fatalf("工具事件 = %+v", event)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("缺少工具事件: %+v", detail.Events)
+	}
+}
+
+func TestRolePromptCompositionAndOptions(t *testing.T) {
+	system := RoleSystemPrompt("search", "额外要求：只核对 E1。")
+	if !strings.Contains(system, "额外要求：只核对 E1。") || strings.Index(system, "只返回 JSON") < strings.Index(system, "额外要求") {
+		t.Fatalf("角色提示词应在固定协议之前: %s", system)
+	}
+	if review := RoleSystemPrompt("review", ""); !strings.Contains(review, "独立 SEO 复核员") {
+		t.Fatal("复核角色应使用复核协议")
+	}
+	if got := RenderRolePrompt("站点 {{site}} / {{unknown}}", map[string]string{"site": "A"}); got != "站点 A / {{unknown}}" {
+		t.Fatalf("变量渲染 = %q", got)
+	}
+	if err := ValidateRolePrompts(map[string]string{"search": "不要输出密码或密钥"}); err != nil {
+		t.Fatal("普通中文要求应允许", err)
+	}
+	if err := ValidateRolePrompts(map[string]string{"search": "访问 https://example.test"}); err == nil {
+		t.Fatal("角色提示词不能含链接")
+	}
+	if err := ValidateRolePrompts(map[string]string{"other": "x"}); err == nil {
+		t.Fatal("未知角色应被拒绝")
+	}
+
+	_, s := testStore(t)
+	req := teamRequest()
+	req.Engine = EngineSingle
+	req.Technical, req.Reviewer = "", ""
+	req.RolePrompts = map[string]string{"single": "单模型附加要求"}
+	runner := &optionsChat{reply: searchReply}
+	if _, err := s.Start(t.Context(), req, runner); err != nil {
+		t.Fatal(err)
+	}
+	if runner.role != "single" || !strings.Contains(runner.system, "单模型附加要求") {
+		t.Fatalf("引擎未把角色提示词和选项交给适配器: role=%s system=%s", runner.role, runner.system)
+	}
+}
+
 func TestOptionalPriorityOnlyAcceptsPublicEnum(t *testing.T) {
 	for _, token := range []string{`"high"`, `"medium"`, `"low"`, `""`, `null`, `2`, `"do not persist this"`} {
 		text := strings.Replace(searchReply, `"kind":`, `"priority":`+token+`,"kind":`, 1)

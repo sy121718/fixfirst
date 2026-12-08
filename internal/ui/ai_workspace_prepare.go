@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/seoteam"
 )
 
@@ -57,11 +59,12 @@ type aiRunDraft struct {
 }
 
 type aiRunPreview struct {
-	req     seoteam.Request
-	cancel  context.CancelFunc
-	loading chan aiEvidenceResult
-	err     string
-	agreed  bool
+	req             seoteam.Request
+	roleFingerprint string
+	cancel          context.CancelFunc
+	loading         chan aiEvidenceResult
+	err             string
+	agreed          bool
 }
 
 type aiEvidenceResult struct {
@@ -99,11 +102,37 @@ func (s *Shell) openAIConfig() {
 	p.draft = aiRunDraft{template: template, engine: seoteam.EngineSingle, dsh: s.dshTeamStatus()}
 	opts, err := s.teamProfileOptions()
 	if err != nil {
-		p.draft.problem = "读取具名模型配置失败：" + err.Error()
+		p.draft.problem = "读取模型配置失败：" + err.Error()
 	} else {
 		p.draft.profiles = slices.Clone(opts)
 	}
+	s.seedRoleRoutes(&p.draft)
 	s.openAction(aiConfigAction)
+}
+
+// roleConfigKeys 把执行引擎的角色顺序映射到设置中的角色键。
+func roleConfigKeys(engine string) []string {
+	if engine == seoteam.EngineTeam {
+		return []string{aicfg.RoleSearch, aicfg.RoleTechnical, aicfg.RoleReview}
+	}
+	return []string{aicfg.RoleMain}
+}
+
+// seedRoleRoutes 用设置页保存的角色默认值填充当前引擎的路由；运行时仍可覆盖。
+func (s *Shell) seedRoleRoutes(d *aiRunDraft) {
+	roles, err := aicfg.Roles()
+	if err != nil {
+		return
+	}
+	keys := roleConfigKeys(d.engine)
+	for i, role := range keys {
+		binding := roles[role]
+		ref := aicfg.ModelRef{Provider: binding.Provider, Model: binding.Model}.String()
+		if ref == "" {
+			continue
+		}
+		d.routes[i] = ref
+	}
 }
 
 func aiTargetLabel(kind, target string) string {
@@ -222,6 +251,8 @@ func (s *Shell) renderAIPrepare(c *ui.Context) {
 				}
 				if segmented(c, &i, "单模型", "原生团队").Label("原生执行模式").Changed() {
 					d.engine = []string{seoteam.EngineSingle, seoteam.EngineTeam}[i]
+					d.routes = [3]string{}
+					s.seedRoleRoutes(d)
 				}
 			})
 		}
@@ -274,14 +305,13 @@ func aiRoleChoices(engine string) []string {
 func aiProfileLabel(id string, opts []teamProfileOption) string {
 	for _, opt := range opts {
 		if opt.ID == id && id != "" {
-			label := opt.Label
-			if opt.profile.Backend != "" {
-				label += " · " + string(opt.profile.Backend)
-			}
-			return label + " [" + opt.ID + "]"
+			return opt.Label
 		}
 	}
-	return ""
+	if id == "" {
+		return ""
+	}
+	return "模型配置已移除"
 }
 
 func renderAIProfile(c *ui.Context, title string, id *string, opts []teamProfileOption) {
@@ -313,9 +343,47 @@ func (d *aiRunDraft) routeProblem() string {
 		}
 	}
 	if d.engine == seoteam.EngineTeam && d.routes[0] == d.routes[1] && d.routes[1] == d.routes[2] {
-		return "三个角色都指向同一配置。请改用单模型，或至少选择两份授权配置。"
+		return "三个角色都指向同一模型。请改用单模型，或至少选择两个不同的模型。"
 	}
 	return ""
+}
+
+// rolePromptsFor 读取设置中当前生效的角色提示词，按本次站点、模板和问题渲染变量。
+func (s *Shell) rolePromptsFor(req seoteam.Request, site Site, days int) (map[string]string, error) {
+	pairs := []struct{ engine, config string }{{engine: "single", config: aicfg.RoleMain}}
+	if req.Engine == seoteam.EngineTeam {
+		pairs = []struct{ engine, config string }{
+			{engine: "search", config: aicfg.RoleSearch},
+			{engine: "technical", config: aicfg.RoleTechnical},
+			{engine: "review", config: aicfg.RoleReview},
+		}
+	}
+	vars := map[string]string{
+		"site": site.Label, "template": aiTemplateLabel(req.Template),
+		"question": req.Question, "days": fmt.Sprintf("%d", days),
+	}
+	out := make(map[string]string, len(pairs))
+	for _, pair := range pairs {
+		versions, current, err := aicfg.RolePrompts(pair.config)
+		if err != nil {
+			return nil, err
+		}
+		text := ""
+		for _, version := range versions {
+			if version.ID == current {
+				text = version.Text
+				break
+			}
+		}
+		if text == "" {
+			text = aicfg.DefaultRolePrompt(pair.config)
+		}
+		vars["role"] = modelRoleLabels[pair.config]
+		if rendered := seoteam.RenderRolePrompt(text, vars); rendered != "" {
+			out[pair.engine] = rendered
+		}
+	}
+	return out, nil
 }
 
 func (s *Shell) prepareAIPreview(c *ui.Context, site Site) {
@@ -335,17 +403,32 @@ func (s *Shell) prepareAIPreview(c *ui.Context, site Site) {
 	if seoteam.ValidateQuestion(req.Question) != nil {
 		return
 	}
+	prompts, err := s.rolePromptsFor(req, site, p.days)
+	if err != nil {
+		d.problem = "读取角色提示词失败：" + err.Error()
+		return
+	}
+	if err := seoteam.ValidateRolePrompts(prompts); err != nil {
+		d.problem = "角色提示词无效：" + err.Error()
+		return
+	}
+	req.RolePrompts = prompts
+	roleFingerprint, fpErr := aicfg.RoleSettingsFingerprint()
+	if fpErr != nil {
+		d.problem = "读取角色设置失败：" + fpErr.Error()
+		return
+	}
 	if p.kind == "followup" {
 		if len(p.followEvidence) == 0 || req.Engine != seoteam.EngineSingle {
 			return
 		}
 		req.Evidence = slices.Clone(p.followEvidence)
-		d.preview = &aiRunPreview{req: req}
+		d.preview = &aiRunPreview{req: req, roleFingerprint: roleFingerprint}
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	done := make(chan aiEvidenceResult, 1)
-	d.preview = &aiRunPreview{req: req, cancel: cancel, loading: done}
+	d.preview = &aiRunPreview{req: req, roleFingerprint: roleFingerprint, cancel: cancel, loading: done}
 	days, kind, target := p.days, p.kind, p.target
 	go func() {
 		defer cancel()
@@ -371,8 +454,25 @@ func (s *Shell) renderAIPreview(c *ui.Context) {
 	}
 	ui.Text(c, aiTemplateLabel(r.Template)+" · "+aiEngineLabel(r.Engine)).FillWidth().FontWeight(600)
 	aiNote(c, "将发送的问题："+r.Question)
+	configs, _ := aicfg.RoleConfigs()
+	keys := roleConfigKeys(r.Engine)
+	hasTools := false
 	for i, role := range aiRoleChoices(r.Engine) {
-		aiNote(c, role+"："+aiProfileLabel(d.routes[i], d.profiles))
+		line := role + "：" + aiProfileLabel(d.routes[i], d.profiles)
+		if i < len(keys) {
+			conf := configs[keys[i]]
+			if len(conf.Skills) > 0 {
+				line += " · 技能 " + strings.Join(conf.Skills, "、")
+			}
+			if len(conf.Tools) > 0 {
+				line += " · 工具 " + strings.Join(conf.Tools, "、")
+				hasTools = true
+			}
+		}
+		aiNote(c, line)
+	}
+	if hasTools {
+		aiNote(c, "只读工具调用会记入运行详情；最终仍按固定 JSON 协议校验。Ollama 不执行工具。")
 	}
 	aiNote(c, fmt.Sprintf("最多 %d 次模型调用，整次限时 2 分钟。不自动换模型或重试；供应商未提供金额估算或硬金额上限。", r.MaxCalls))
 	if v.loading != nil {
@@ -446,13 +546,18 @@ func (s *Shell) startAIAnalysis(c *ui.Context) {
 		}
 		return
 	}
-	runner := s.teamRunner()
-	if runner == nil {
-		v.err = "未接入已授权的模型执行器，未开始分析。"
+	fingerprint, fpErr := aicfg.RoleSettingsFingerprint()
+	if fpErr != nil || fingerprint != v.roleFingerprint {
+		v.err = "角色设置已变化，请关闭后重新核对本次调用。"
 		return
 	}
 	req := v.req
 	req.Confirmed = true
+	runner := s.teamRunner(req)
+	if runner == nil {
+		v.err = "未接入已授权的模型执行器，未开始分析。"
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	job := &aiRunJob{started: make(chan string, 1), done: make(chan aiRunEnd, 1), cancel: cancel}
 	if s.aiWork.jobs == nil {
