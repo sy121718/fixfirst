@@ -143,7 +143,7 @@ func renderAutomationWorkspace(c *ui.Context, s *Shell, t *ui.Theme, tasks []aut
 		})
 		return
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(12).Children(func() {
+	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(12).Children(func() {
 		ui.Column(c).Width(380).Shrink(0).Gap(8).Children(func() {
 			for _, task := range filtered {
 				renderAutomationRow(c, s, t, task)
