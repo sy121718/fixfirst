@@ -45,31 +45,31 @@ func seedPagingDocuments(t *testing.T, j *knowledgeJourney, name string, count i
 	return kb.ID
 }
 
-// TestDocumentListPaging 验证文档列表按页渲染：首页 20 行、第二页内容不同、末页行数正确。
+// TestDocumentListPaging 验证文档列表按页渲染：首页 10 行、第二页内容不同、末页行数正确。
 func TestDocumentListPaging(t *testing.T) {
 	j := newKnowledgeJourney(t, 1000, 3200)
 	seedPagingDocuments(t, j, "分页", 100, "brand")
 
-	if cur, pages := j.s.docPage.PageInfo(); cur != 1 || pages != 5 {
-		t.Fatalf("100 篇按 20 行一页应为 5 页且停在第 1 页，实际 %d/%d", cur, pages)
+	if cur, pages := j.s.docPage.PageInfo(); cur != 1 || pages != 10 {
+		t.Fatalf("100 篇按 10 行一页应为 10 页且停在第 1 页，实际 %d/%d", cur, pages)
 	}
-	// 列表按最新在前：首页是第 100 篇到第 81 篇。
+	// 列表按最新在前：首页是第 100 篇到第 91 篇。
 	if !j.HasText("分页 文档 99") {
 		t.Fatalf("首页应显示最新一篇：%v", j.Texts())
 	}
-	if j.HasText("分页 文档 79") {
-		t.Fatal("首页不该渲染第 21 篇")
+	if j.HasText("分页 文档 89") {
+		t.Fatal("首页不该渲染第 11 篇")
 	}
 
 	j.click("文档列表下一页")
 	if cur, _ := j.s.docPage.PageInfo(); cur != 2 {
 		t.Fatalf("点下一页后应停在第 2 页，实际第 %d 页", cur)
 	}
-	if j.HasText("分页 文档 99") || !j.HasText("分页 文档 79") {
+	if j.HasText("分页 文档 99") || !j.HasText("分页 文档 89") {
 		t.Fatalf("第 2 页内容应与首页不同：%v", j.Texts())
 	}
 
-	// 直接翻到末页：100 篇的最后一页应只剩 20 篇（第 81–100 篇）。
+	// 直接翻到末页：100 篇的最后一页应只剩 10 篇（第 91–100 篇）。
 	j.s.docPage.SetTotal(100)
 	for {
 		cur, pages := j.s.docPage.PageInfo()
@@ -79,8 +79,8 @@ func TestDocumentListPaging(t *testing.T) {
 		j.click("文档列表下一页")
 	}
 	start, end := j.s.docPage.Window()
-	if start != 80 || end != 100 {
-		t.Fatalf("末页窗口应为 [80,100)，实际 [%d,%d)", start, end)
+	if start != 90 || end != 100 {
+		t.Fatalf("末页窗口应为 [90,100)，实际 [%d,%d)", start, end)
 	}
 	if !j.HasText("分页 文档 00") {
 		t.Fatalf("末页应显示最早一篇：%v", j.Texts())
@@ -97,7 +97,7 @@ func TestDocumentListPagingClampsAfterDelete(t *testing.T) {
 		t.Fatalf("25 篇应能翻到第 2 页，实际第 %d 页", cur)
 	}
 	// 删到只剩一页：页码必须夹回第 1 页。
-	j.s.docPage.SetTotal(20)
+	j.s.docPage.SetTotal(10)
 	if cur, pages := j.s.docPage.PageInfo(); cur != 1 || pages != 1 {
 		t.Fatalf("行数降到一页后应回到第 1/1 页，实际 %d/%d", cur, pages)
 	}
@@ -153,10 +153,10 @@ func TestWikiPagingPerCategory(t *testing.T) {
 
 	// 翻品牌组：只影响品牌组，技术组页码纹丝不动。
 	j.click(brandName + "下一页")
-	if !j.HasText("品牌节点 20") || j.HasText("品牌节点 19") {
-		t.Fatalf("品牌组应翻到组内第 21 篇：%v", j.Texts())
+	if !j.HasText("品牌节点 10") || j.HasText("品牌节点 09") {
+		t.Fatalf("品牌组应翻到组内第 11 篇：%v", j.Texts())
 	}
-	if !j.HasText("技术节点 00") || j.HasText("技术节点 20") {
+	if !j.HasText("技术节点 00") || j.HasText("技术节点 10") {
 		t.Fatalf("翻品牌组不该带动技术组：%v", j.Texts())
 	}
 	if cur, _ := j.s.wikiPages[techName].PageInfo(); cur != 1 {
@@ -165,10 +165,10 @@ func TestWikiPagingPerCategory(t *testing.T) {
 
 	// 再翻技术组：品牌组的页码要保住（这正是共享 page 做不到的）。
 	j.click(techName + "下一页")
-	if !j.HasText("技术节点 20") {
-		t.Fatalf("技术组应翻到组内第 21 篇：%v", j.Texts())
+	if !j.HasText("技术节点 10") {
+		t.Fatalf("技术组应翻到组内第 11 篇：%v", j.Texts())
 	}
-	if !j.HasText("品牌节点 20") {
+	if !j.HasText("品牌节点 10") {
 		t.Fatalf("翻技术组不该把品牌组夹回第 1 页：%v", j.Texts())
 	}
 	if cur, _ := j.s.wikiPages[brandName].PageInfo(); cur != 2 {

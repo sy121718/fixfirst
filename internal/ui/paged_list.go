@@ -15,9 +15,10 @@ type pagedList struct {
 	page     int
 	pageSize int
 	total    int
-	// sizes 非空时，翻页条提供每页行数选择；选项即 sizes 的值。
-	sizes []int
 }
+
+// listPageSizes 是全部列表可选的每页行数。
+var listPageSizes = []int{10, 20, 50, 100, 200}
 
 // newPagedList 建立分页状态；total 是筛选后的总行数。
 func newPagedList(name string, total int) *pagedList {
@@ -126,35 +127,38 @@ func renderPager(c *ui.Context, t *ui.Theme, p *pagedList) bool {
 }
 
 // renderPageSizeChoice 绘制每页行数选择；页大小变化时回到第一页并返回 true。
-// sizes 为空时不渲染，保持未接入选择器的列表原样。
 func renderPageSizeChoice(c *ui.Context, t *ui.Theme, p *pagedList) bool {
-	if len(p.sizes) == 0 {
-		return false
+	size, changed := renderPageSizeSelect(c, t, p.name+"每页行数", p.effectiveSize())
+	if changed {
+		p.pageSize = size
+		p.Reset()
 	}
-	labels := make([]string, len(p.sizes))
+	return changed
+}
+
+// renderPageSizeSelect 绘制每页行数选择，返回选择后的页大小与是否变化。
+// current 不在选项里时（如性能基准的整表渲染）只显示默认项，不改动现有页大小。
+func renderPageSizeSelect(c *ui.Context, t *ui.Theme, name string, current int) (int, bool) {
+	labels := make([]string, len(listPageSizes))
 	selected := ""
-	for i, size := range p.sizes {
+	for i, size := range listPageSizes {
 		labels[i] = strconv.Itoa(size)
-		if size == p.effectiveSize() {
+		if size == current {
 			selected = labels[i]
 		}
 	}
 	if selected == "" {
-		// 非标准页大小（如性能基准的整表渲染）不改变现有选择。
 		selected = labels[0]
 	}
 	changed := false
 	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "每页").FontSize(12).TextColor(t.TextMuted)
-		if ui.Select(c, &selected, labels).Width(72).Label(p.name + "每页行数").Changed() {
-			size, err := strconv.Atoi(selected)
-			if err == nil && size > 0 {
-				p.pageSize = size
-				p.Reset()
-				changed = true
+		if ui.Select(c, &selected, labels).Width(72).Label(name).Changed() {
+			if size, err := strconv.Atoi(selected); err == nil && size > 0 {
+				current, changed = size, true
 			}
 		}
 		ui.Text(c, "条").FontSize(12).TextColor(t.TextMuted)
 	})
-	return changed
+	return current, changed
 }

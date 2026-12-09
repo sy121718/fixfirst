@@ -42,6 +42,7 @@ type researchState struct {
 	tasks         []researchdata.Task
 	loadedRunID   string
 	rowPage       int
+	rowPageSize   int
 	historyAction string
 	runs          []researchdata.Run
 	since         int

@@ -100,42 +100,42 @@ func (v opsJourney) lastAutoPage() {
 	}
 }
 
-// 200 条任务：首页 20 行、第 2 页换一批、末页窗口落在 [180,200)。
+// 200 条任务：首页 10 行、第 2 页换一批、末页窗口落在 [190,200)。
 func TestAutomationTaskListPaginates(t *testing.T) {
 	v, _ := newAutomationPanel(t)
 
-	if start, end := v.s.autoPage.Window(); start != 0 || end != 20 {
-		t.Fatalf("首页窗口 = [%d,%d)，期望 [0,20)", start, end)
+	if start, end := v.s.autoPage.Window(); start != 0 || end != 10 {
+		t.Fatalf("首页窗口 = [%d,%d)，期望 [0,10)", start, end)
 	}
-	if !v.HasText("200 条 · 第 1 / 10 页") {
+	if !v.HasText("200 条 · 第 1 / 20 页") {
 		t.Fatal("首页未显示总条数与页码")
 	}
-	if !v.HasText("site-000 · ") || v.HasText("site-020 · ") {
-		t.Fatal("首页渲染的行不在 [0,20) 窗口内")
+	if !v.HasText("site-000 · ") || v.HasText("site-010 · ") {
+		t.Fatal("首页渲染的行不在 [0,10) 窗口内")
 	}
 
 	v.nextAutoPage()
-	if start, end := v.s.autoPage.Window(); start != 20 || end != 40 {
-		t.Fatalf("第 2 页窗口 = [%d,%d)，期望 [20,40)", start, end)
+	if start, end := v.s.autoPage.Window(); start != 10 || end != 20 {
+		t.Fatalf("第 2 页窗口 = [%d,%d)，期望 [10,20)", start, end)
 	}
-	if v.HasText("site-000 · ") || !v.HasText("site-020 · ") || !v.HasText("site-039 · ") {
-		t.Fatal("第 2 页没有换成 [20,40) 的行")
+	if v.HasText("site-000 · ") || !v.HasText("site-010 · ") || !v.HasText("site-019 · ") {
+		t.Fatal("第 2 页没有换成 [10,20) 的行")
 	}
-	if v.HasText("site-040 · ") {
+	if v.HasText("site-020 · ") {
 		t.Fatal("第 2 页渲染到了窗口之外的行")
 	}
-	if !v.HasText("200 条 · 第 2 / 10 页") {
+	if !v.HasText("200 条 · 第 2 / 20 页") {
 		t.Fatal("翻页后页码没有更新")
 	}
 
 	v.lastAutoPage()
-	if start, end := v.s.autoPage.Window(); start != 180 || end != 200 {
-		t.Fatalf("末页窗口 = [%d,%d)，期望 [180,200)", start, end)
+	if start, end := v.s.autoPage.Window(); start != 190 || end != 200 {
+		t.Fatalf("末页窗口 = [%d,%d)，期望 [190,200)", start, end)
 	}
-	if !v.HasText("site-199 · ") || v.HasText("site-179 · ") {
-		t.Fatal("末页渲染的行不在 [180,200) 窗口内")
+	if !v.HasText("site-199 · ") || v.HasText("site-189 · ") {
+		t.Fatal("末页渲染的行不在 [190,200) 窗口内")
 	}
-	if !v.HasText("200 条 · 第 10 / 10 页") {
+	if !v.HasText("200 条 · 第 20 / 20 页") {
 		t.Fatal("末页页码显示错误")
 	}
 }
@@ -147,8 +147,8 @@ func TestAutomationFilterResetsPage(t *testing.T) {
 
 	v.nextAutoPage()
 	v.nextAutoPage()
-	if start, end := v.s.autoPage.Window(); start != 40 || end != 60 {
-		t.Fatalf("切筛选前窗口 = [%d,%d)，期望 [40,60)", start, end)
+	if start, end := v.s.autoPage.Window(); start != 20 || end != 30 {
+		t.Fatalf("切筛选前窗口 = [%d,%d)，期望 [20,30)", start, end)
 	}
 
 	v.clickSegment("失败")
@@ -158,10 +158,10 @@ func TestAutomationFilterResetsPage(t *testing.T) {
 	if v.s.autoPage.page != 0 {
 		t.Fatalf("切筛选组后页码 = %d，期望复位到 0", v.s.autoPage.page)
 	}
-	if start, end := v.s.autoPage.Window(); start != 0 || end != 20 {
-		t.Fatalf("切筛选组后窗口 = [%d,%d)，期望 [0,20)", start, end)
+	if start, end := v.s.autoPage.Window(); start != 0 || end != 10 {
+		t.Fatalf("切筛选组后窗口 = [%d,%d)，期望 [0,10)", start, end)
 	}
-	if !v.HasText("40 条 · 第 1 / 2 页") {
+	if !v.HasText("40 条 · 第 1 / 4 页") {
 		t.Fatal("切筛选组后页码或总条数没有刷新")
 	}
 	if !v.HasText("site-010 · ") || v.HasText("site-000 · ") {
@@ -169,7 +169,7 @@ func TestAutomationFilterResetsPage(t *testing.T) {
 	}
 }
 
-// 末页不满一页：150 条已完成任务 → 8 页，第 8 页只有 10 行（[140,150)）。
+// 150 条已完成任务 → 15 页，末页窗口 [140,150)。
 func TestAutomationLastPageRowsPartial(t *testing.T) {
 	v, _ := newAutomationPanel(t)
 
@@ -186,7 +186,7 @@ func TestAutomationLastPageRowsPartial(t *testing.T) {
 	if !v.HasText("site-190 · ") || !v.HasText("site-199 · ") || v.HasText("site-189 · ") {
 		t.Fatal("末页渲染的行不在已完成组的 [140,150) 窗口内")
 	}
-	if !v.HasText("150 条 · 第 8 / 8 页") {
+	if !v.HasText("150 条 · 第 15 / 15 页") {
 		t.Fatal("末页页码显示错误")
 	}
 }
@@ -206,10 +206,10 @@ func TestAutomationLayoutSwitchKeepsPage(t *testing.T) {
 	if v.s.autoPage.page != 2 {
 		t.Fatalf("切到 compact 后页码 = %d，期望仍是 2", v.s.autoPage.page)
 	}
-	if start, end := v.s.autoPage.Window(); start != 40 || end != 60 {
-		t.Fatalf("compact 下窗口 = [%d,%d)，期望与宽屏一致 [40,60)", start, end)
+	if start, end := v.s.autoPage.Window(); start != 20 || end != 30 {
+		t.Fatalf("compact 下窗口 = [%d,%d)，期望与宽屏一致 [20,30)", start, end)
 	}
-	if !v.HasText("site-040 · ") || v.HasText("site-020 · ") {
+	if !v.HasText("site-020 · ") || v.HasText("site-000 · ") {
 		t.Fatal("compact 布局渲染的行与宽屏不是同一个窗口")
 	}
 
@@ -218,7 +218,7 @@ func TestAutomationLayoutSwitchKeepsPage(t *testing.T) {
 	if v.s.autoPage.page != 2 {
 		t.Fatalf("切回宽屏后页码 = %d，期望仍是 2", v.s.autoPage.page)
 	}
-	if start, end := v.s.autoPage.Window(); start != 40 || end != 60 {
-		t.Fatalf("切回宽屏后窗口 = [%d,%d)，期望 [40,60)", start, end)
+	if start, end := v.s.autoPage.Window(); start != 20 || end != 30 {
+		t.Fatalf("切回宽屏后窗口 = [%d,%d)，期望 [20,30)", start, end)
 	}
 }

@@ -154,10 +154,10 @@ type Shell struct {
 	kbSnap       snapshotState[knowledgeSnapshot]
 	memSnap      snapshotState[memorySnapshot]
 
-	// 排名表按 20 行一页；分页状态跨帧存活，切站时由 renderRankings 复位。
+	// 排名表默认 10 行一页；分页状态跨帧存活，切站时由 renderRankings 复位。
 	rankPage pagedList
 
-	// 自动化任务列表按 20 行一页；跨站视图，只在筛选组切换时复位。
+	// 自动化任务列表默认 10 行一页；跨站视图，只在筛选组切换时复位。
 	autoPage pagedList
 
 	// 文档列表与知识 Wiki 同样分页；作用域（站点/知识库/分类）变化时复位。
@@ -165,16 +165,16 @@ type Shell struct {
 	docPage   pagedList
 	wikiPages map[string]*pagedList
 
-	// 警报收件箱按 20 条一页；跨站视图且按时间倒序，新条目进顶部靠夹取而非复位。
+	// 警报收件箱默认 10 条一页；跨站视图且按时间倒序，新条目进顶部靠夹取而非复位。
 	alertsPage pagedList
 
-	// 概览表格与跨站对比表按 20 行一页；行集随站点/周期变化，页码由 SetTotal 夹取。
+	// 概览表格与跨站对比表默认 10 行一页；行集随站点/周期变化，页码由 SetTotal 夹取。
 	overviewQueryPage   pagedList
 	overviewPagePage    pagedList
 	overviewLandingPage pagedList
 	portfolioPage       pagedList
 
-	// 记忆召回结果按 20 条一页；搜索词变化即复位到第一页。
+	// 记忆召回结果默认 10 条一页；搜索词变化即复位到第一页。
 	memoryPage pagedList
 
 	// autoHooked 标记调度器变化回调是否已被接管；每 Shell 一次，随 Shell 回收。
@@ -215,6 +215,7 @@ type Shell struct {
 	selectedApproval string
 	showDiff         bool
 	taskPage         int
+	taskPageSize     int
 
 	authMu      sync.Mutex
 	authStatus  string
@@ -367,8 +368,8 @@ const (
 const (
 	// MaxEventRows 是事件日志保留的条数上限，避免长任务拖垮界面。
 	MaxEventRows = 500
-	// TaskPageSize 是任务列表的分页大小。
-	TaskPageSize = 20
+	// TaskPageSize 是所有列表的默认每页行数。
+	TaskPageSize = 10
 )
 
 // siteLoadResult 是后台站点加载的结果，只由界面线程消费。
@@ -392,9 +393,9 @@ func NewShell(dep Deps) *Shell {
 		panel: PanelOverview, overviewDays: 28, capabilitySurface: 1,
 		themeID: "ink-gold", compareStates: map[string]*compareOverviewState{},
 		sitePickStates: map[string]*ui.CheckState{}, compareSem: make(chan struct{}, 3),
-		overviewQueryPage:   pagedList{pageSize: overviewTablePageSize, sizes: overviewPageSizes},
-		overviewPagePage:    pagedList{pageSize: overviewTablePageSize, sizes: overviewPageSizes},
-		overviewLandingPage: pagedList{pageSize: overviewTablePageSize, sizes: overviewPageSizes},
+		overviewQueryPage:   pagedList{pageSize: overviewTablePageSize},
+		overviewPagePage:    pagedList{pageSize: overviewTablePageSize},
+		overviewLandingPage: pagedList{pageSize: overviewTablePageSize},
 		research:            newResearchState()}
 }
 

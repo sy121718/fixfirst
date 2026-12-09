@@ -17,7 +17,6 @@ const (
 	researchRunDrawer     = "research-run"
 	researchResultDrawer  = "research-result"
 	researchHistoryDrawer = "research-history"
-	researchPageSize      = 20
 )
 
 var researchCountryOptions = []struct{ Code, Label string }{
@@ -489,7 +488,11 @@ func (s *Shell) renderResearchRows(c *ui.Context, t *ui.Theme, site Site, run re
 		}
 		return
 	}
-	pages := (len(s.research.rows) + researchPageSize - 1) / researchPageSize
+	size := s.research.rowPageSize
+	if size <= 0 {
+		size = TaskPageSize
+	}
+	pages := (len(s.research.rows) + size - 1) / size
 	page := s.research.rowPage
 	if page >= pages {
 		page = pages - 1
@@ -498,8 +501,8 @@ func (s *Shell) renderResearchRows(c *ui.Context, t *ui.Theme, site Site, run re
 		page = 0
 	}
 	s.research.rowPage = page
-	start := page * researchPageSize
-	end := min(start+researchPageSize, len(s.research.rows))
+	start := page * size
+	end := min(start+size, len(s.research.rows))
 	allowTrack := run.Action == research.ActionRankedKeywords && s.dep.Rankings != nil
 	if len(view.Columns) > 3 {
 		ui.Text(c, "表格可左右滚动查看全部列。").FontSize(10).TextColor(t.TextMuted)
@@ -550,9 +553,12 @@ func (s *Shell) renderResearchRows(c *ui.Context, t *ui.Theme, site Site, run re
 		})
 	})
 	if pages > 1 {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
 			ui.Text(c, fmt.Sprintf("第 %d / %d 页", page+1, pages)).FontSize(11).TextColor(t.TextMuted)
 			ui.Spacer(c)
+			if newSize, changed := renderPageSizeSelect(c, t, "研究结果每页行数", size); changed {
+				s.research.rowPageSize, s.research.rowPage = newSize, 0
+			}
 			if ui.Button(c, "上一页").Disabled(page == 0).Clicked() {
 				s.research.rowPage--
 			}

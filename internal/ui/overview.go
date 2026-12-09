@@ -390,9 +390,6 @@ const overviewDateLayout = "2006-01-02"
 // overviewTablePageSize 是概览三张表的默认每页行数。
 const overviewTablePageSize = 10
 
-// overviewPageSizes 是概览表可选的每页行数。
-var overviewPageSizes = []int{10, 20, 50, 100, 200}
-
 // overviewParseDate 解析趋势点日期；包级变量便于测试统计每帧解析次数。
 var overviewParseDate = func(value string) (time.Time, error) {
 	return time.Parse(overviewDateLayout, value)

@@ -108,7 +108,7 @@ func renderAutomationWorkspace(c *ui.Context, s *Shell, t *ui.Theme, snap automa
 		filter = 0
 	}
 	filtered := snap.groups[filter]
-	// 任务列表按 20 行一页；compact 与宽屏两套布局共用同一份窗口，宽度变化不会让页码跳。
+	// 任务列表默认 10 行一页；compact 与宽屏两套布局共用同一份窗口，宽度变化不会让页码跳。
 	if s.autoPage.name == "" {
 		s.autoPage.name = "任务列表"
 	}

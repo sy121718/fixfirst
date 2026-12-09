@@ -71,9 +71,9 @@ func TestOverviewTablesPageByTen(t *testing.T) {
 // TestOverviewPageSizesApplyToWindow 验证概览表可选每页 10/20/50/100/200，
 // 并且总数不参与截断，只影响分页窗口。
 func TestOverviewPageSizesApplyToWindow(t *testing.T) {
-	page := &pagedList{pageSize: overviewTablePageSize, sizes: overviewPageSizes}
+	page := &pagedList{pageSize: overviewTablePageSize}
 	page.SetTotal(200)
-	for _, size := range overviewPageSizes {
+	for _, size := range listPageSizes {
 		page.pageSize = size
 		page.Reset()
 		start, end := page.Window()

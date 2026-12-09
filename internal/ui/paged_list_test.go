@@ -23,8 +23,8 @@ func TestPagedListWindow(t *testing.T) {
 		{"末页不满", 45, 20, 2, 40, 45, 2},
 		{"页码越界夹到末页", 45, 20, 99, 40, 45, 2},
 		{"负页码回到首页", 45, 20, -3, 0, 20, 0},
-		{"pageSize 为 0 回落到 20", 45, 0, 1, 20, 40, 1},
-		{"pageSize 为负回落到 20", 45, -5, 2, 40, 45, 2},
+		{"pageSize 为 0 回落到 10", 45, 0, 1, 10, 20, 1},
+		{"pageSize 为负回落到 10", 45, -5, 2, 20, 30, 2},
 		{"恰好一页", 20, 20, 0, 0, 20, 0},
 		{"只有一行", 1, 20, 0, 0, 1, 0},
 		{"自定义每页行数", 10, 3, 2, 6, 9, 2},
@@ -46,8 +46,8 @@ func TestPagedListWindow(t *testing.T) {
 // Prev/Next 到边界不动，PageInfo 与 Reset/SetTotal 的语义。
 func TestPagedListNavigation(t *testing.T) {
 	p := newPagedList("关键词", 45)
-	if cur, pages := p.PageInfo(); cur != 1 || pages != 3 {
-		t.Fatalf("PageInfo() = (%d, %d)，期望 (1, 3)", cur, pages)
+	if cur, pages := p.PageInfo(); cur != 1 || pages != 5 {
+		t.Fatalf("PageInfo() = (%d, %d)，期望 (1, 5)", cur, pages)
 	}
 	p.Prev() // 已在首页，不动。
 	if p.page != 0 {
@@ -58,9 +58,12 @@ func TestPagedListNavigation(t *testing.T) {
 	if p.page != 2 {
 		t.Fatalf("两次 Next 后页码 = %d，期望 2", p.page)
 	}
+	for p.page < p.lastPage() {
+		p.Next()
+	}
 	p.Next() // 已在末页，不动。
-	if p.page != 2 {
-		t.Fatalf("末页 Next 后页码 = %d，期望 2", p.page)
+	if p.page != 4 {
+		t.Fatalf("末页 Next 后页码 = %d，期望 4", p.page)
 	}
 	p.Reset()
 	if p.page != 0 {
@@ -70,7 +73,7 @@ func TestPagedListNavigation(t *testing.T) {
 	// 内容变少后页码夹取到新的末页。
 	p.Next()
 	p.Next()
-	p.SetTotal(30)
+	p.SetTotal(15)
 	if p.page != 1 {
 		t.Fatalf("内容变少后页码 = %d，期望夹取到 1", p.page)
 	}
@@ -111,7 +114,7 @@ func TestRenderPagerVisibility(t *testing.T) {
 func TestRenderPagerClickAdvancesPage(t *testing.T) {
 	p := newPagedList("关键词", 45)
 	tt := ui.NewTester(func(c *ui.Context) { renderPager(c, c.Theme(), p) }, 640, 200)
-	if !tt.HasText("45 条 · 第 1 / 3 页") {
+	if !tt.HasText("45 条 · 第 1 / 5 页") {
 		t.Fatalf("首帧未显示总条数与页码")
 	}
 	if err := tt.Click("关键词下一页"); err != nil {
@@ -122,7 +125,7 @@ func TestRenderPagerClickAdvancesPage(t *testing.T) {
 		t.Fatalf("点击下一页后页码 = %d，期望 1", p.page)
 	}
 	tt.Frame()
-	if !tt.HasText("第 2 / 3 页") {
+	if !tt.HasText("第 2 / 5 页") {
 		t.Fatalf("点击下一页后未显示第 2 页")
 	}
 	if err := tt.Click("关键词上一页"); err != nil {

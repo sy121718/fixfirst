@@ -42,7 +42,8 @@ type aiWorkspacePage struct {
 	showPayload               bool
 	zoom, fitZoom             float32
 	find, historyFilter       aiFindingFilter
-	page, historyPage         int
+	page, pageSize            int
+	historyPage               int
 	notice                    string
 }
 
@@ -314,16 +315,23 @@ func (s *Shell) renderAIHistory(c *ui.Context) {
 }
 
 func (s *Shell) aiPagination(c *ui.Context, count int) (int, int) {
-	const size = 15
 	p := &s.aiWork.aiWorkspacePage
+	size := p.pageSize
+	if size <= 0 {
+		size = TaskPageSize
+	}
 	last := max(0, (count-1)/size)
 	p.page = min(max(0, p.page), last)
 	if last > 0 {
-		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Textf(c, "%d / %d 页 · %d 条", p.page+1, last+1, count).FontSize(13)
+			ui.Spacer(c)
+			if newSize, changed := renderPageSizeSelect(c, c.Theme(), "分析历史每页行数", size); changed {
+				p.pageSize, p.page = newSize, 0
+			}
 			if ui.Button(c, "上一页").Disabled(p.page == 0).Clicked() {
 				p.page--
 			}
-			ui.Textf(c, "%d / %d 页 · %d 条", p.page+1, last+1, count).FontSize(13)
 			if ui.Button(c, "下一页").Disabled(p.page == last).Clicked() {
 				p.page++
 			}

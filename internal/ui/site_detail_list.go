@@ -23,6 +23,7 @@ type detailList struct {
 	query, order string
 	desc         bool
 	page         int
+	pageSize     int
 	rows, sorted []detailRow
 	valid        bool
 	// rebuilds 记录真正重新筛选排序的次数，用来证明普通重绘不重建列表。
@@ -98,6 +99,14 @@ func (l *detailList) setOrder(order string) {
 	l.valid, l.page = false, 0
 }
 
+// effectiveSize 返回实际每页行数：未设置或非正数时回落到 TaskPageSize。
+func (l *detailList) effectiveSize() int {
+	if l.pageSize <= 0 {
+		return TaskPageSize
+	}
+	return l.pageSize
+}
+
 // window 对当前完整快照先筛选、再排序、最后分页。单纯翻页或重绘不重新排序。
 func (l *detailList) window() ([]detailRow, int) {
 	if !l.valid {
@@ -112,10 +121,11 @@ func (l *detailList) window() ([]detailRow, int) {
 		l.valid = true
 		l.rebuilds++
 	}
+	size := l.effectiveSize()
 	n := len(l.sorted)
-	l.page = min(max(0, l.page), max(0, (n-1)/TaskPageSize))
-	start := l.page * TaskPageSize
-	return l.sorted[start:min(n, start+TaskPageSize)], n
+	l.page = min(max(0, l.page), max(0, (n-1)/size))
+	start := l.page * size
+	return l.sorted[start:min(n, start+size)], n
 }
 
 func detailListWindow(c *ui.Context, name string, l *detailList, orders []string) []detailRow {
@@ -141,10 +151,16 @@ func detailListWindow(c *ui.Context, name string, l *detailList, orders []string
 		}
 	})
 	rows, count := l.window()
-	pages := max(1, (count+TaskPageSize-1)/TaskPageSize)
+	size := l.effectiveSize()
+	pages := max(1, (count+size-1)/size)
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 		ui.Textf(c, "%d 条 · 第 %d / %d 页", count, l.page+1, pages).FontSize(12).TextColor(t.TextMuted)
 		ui.Spacer(c)
+		if pages > 1 {
+			if newSize, changed := renderPageSizeSelect(c, t, name+"每页行数", size); changed {
+				l.pageSize, l.page = newSize, 0
+			}
+		}
 		if ui.Button(c, "上一页").Label(name + "上一页").Disabled(l.page == 0).Clicked() {
 			l.page--
 		}

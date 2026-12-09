@@ -146,9 +146,10 @@ func TestSiteDetailExactDrillAndBack(t *testing.T) {
 	}
 	auditClick(t, tt, "档案关键词")
 	auditType(t, tt, "搜索GSC 关键词", "case")
-	auditClick(t, tt, "GSC 关键词下一页")
-	auditClick(t, tt, "GSC 关键词下一页")
-	if !tt.HasText(phrase) || !tt.HasText("第 3 / 4 页") {
+	for range 5 {
+		auditClick(t, tt, "GSC 关键词下一页")
+	}
+	if !tt.HasText(phrase) || !tt.HasText("第 6 / 7 页") {
 		t.Fatal("没有在全量 65 条中翻到第 51 条")
 	}
 	auditClick(t, tt, "查看 "+phrase)
@@ -164,7 +165,7 @@ func TestSiteDetailExactDrillAndBack(t *testing.T) {
 	auditClick(t, tt, "返回上一级")
 	auditClick(t, tt, "返回列表")
 	l := &s.siteDetail.root().list
-	if l.page != 2 || l.query != "case" || !tt.HasText(phrase) {
+	if l.page != 5 || l.query != "case" || !tt.HasText(phrase) {
 		t.Fatalf("返回丢失列表：页 %d 筛选 %q", l.page, l.query)
 	}
 	auditType(t, tt, "搜索GSC 关键词", "065")

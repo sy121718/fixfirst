@@ -22,7 +22,7 @@ func newRankingsPanel(t *testing.T, count int) (opsJourney, *fakeRankSource) {
 		source.keywords = append(source.keywords, rank.Keyword{ID: id, Phrase: id, Domain: "demo.test"})
 	}
 	journey := newOpsJourney(t, PanelRankings, Deps{Rankings: source})
-	// 20 行表格 + 翻页条会顶出默认 800 高窗口，点击需要它落在窗口内。
+	// 10 行表格 + 翻页条会顶出默认 800 高窗口，点击需要它落在窗口内。
 	journey.SetSize(1280, 1700)
 	waitRankingsPanel(t, journey.Tester, &journey.s.rankingsSnap)
 	return journey, source
@@ -57,59 +57,59 @@ func (v opsJourney) lastPage() {
 	}
 }
 
-// 200 个关键词：首页 20 行、第 2 页换一批、末页窗口落在 [180,200)。
+// 200 个关键词：首页 10 行、第 2 页换一批、末页窗口落在 [190,200)。
 func TestRankingsTablePaginatesKeywords(t *testing.T) {
 	v, _ := newRankingsPanel(t, 200)
 
-	if start, end := v.s.rankPage.Window(); start != 0 || end != 20 {
-		t.Fatalf("首页窗口 = [%d,%d)，期望 [0,20)", start, end)
+	if start, end := v.s.rankPage.Window(); start != 0 || end != 10 {
+		t.Fatalf("首页窗口 = [%d,%d)，期望 [0,10)", start, end)
 	}
-	if !v.HasText("200 条 · 第 1 / 10 页") {
+	if !v.HasText("200 条 · 第 1 / 20 页") {
 		t.Fatal("首页未显示总条数与页码")
 	}
-	if !v.HasText("kw-000") || v.HasText("kw-020") {
-		t.Fatal("首页渲染的行不在 [0,20) 窗口内")
+	if !v.HasText("kw-000") || v.HasText("kw-010") {
+		t.Fatal("首页渲染的行不在 [0,10) 窗口内")
 	}
 
 	v.nextPage()
-	if start, end := v.s.rankPage.Window(); start != 20 || end != 40 {
-		t.Fatalf("第 2 页窗口 = [%d,%d)，期望 [20,40)", start, end)
+	if start, end := v.s.rankPage.Window(); start != 10 || end != 20 {
+		t.Fatalf("第 2 页窗口 = [%d,%d)，期望 [10,20)", start, end)
 	}
-	if v.HasText("kw-000") || !v.HasText("kw-020") || !v.HasText("kw-039") {
-		t.Fatal("第 2 页没有换成 [20,40) 的行")
+	if v.HasText("kw-000") || !v.HasText("kw-010") || !v.HasText("kw-019") {
+		t.Fatal("第 2 页没有换成 [10,20) 的行")
 	}
-	if v.HasText("kw-040") {
+	if v.HasText("kw-020") {
 		t.Fatal("第 2 页渲染到了窗口之外的行")
 	}
-	if !v.HasText("200 条 · 第 2 / 10 页") {
+	if !v.HasText("200 条 · 第 2 / 20 页") {
 		t.Fatal("翻页后页码没有更新")
 	}
 
 	v.lastPage()
-	if start, end := v.s.rankPage.Window(); start != 180 || end != 200 {
-		t.Fatalf("末页窗口 = [%d,%d)，期望 [180,200)", start, end)
+	if start, end := v.s.rankPage.Window(); start != 190 || end != 200 {
+		t.Fatalf("末页窗口 = [%d,%d)，期望 [190,200)", start, end)
 	}
-	if !v.HasText("kw-199") || v.HasText("kw-179") {
-		t.Fatal("末页渲染的行不在 [180,200) 窗口内")
+	if !v.HasText("kw-199") || v.HasText("kw-189") {
+		t.Fatal("末页渲染的行不在 [190,200) 窗口内")
 	}
-	if !v.HasText("200 条 · 第 10 / 10 页") {
+	if !v.HasText("200 条 · 第 20 / 20 页") {
 		t.Fatal("末页页码显示错误")
 	}
 }
 
-// 末页不满一页：195 个关键词的第 10 页只有 15 行（[180,195)）。
+// 末页不满一页：195 个关键词的第 20 页只有 5 行（[190,195)）。
 func TestRankingsLastPageRowsPartial(t *testing.T) {
 	v, _ := newRankingsPanel(t, 195)
 
 	v.lastPage()
 	start, end := v.s.rankPage.Window()
-	if start != 180 || end != 195 {
-		t.Fatalf("末页窗口 = [%d,%d)，期望 [180,195) 即 15 行", start, end)
+	if start != 190 || end != 195 {
+		t.Fatalf("末页窗口 = [%d,%d)，期望 [190,195) 即 5 行", start, end)
 	}
 	if !v.HasText("kw-194") || v.HasText("kw-195") {
-		t.Fatal("末页渲染的行不在 [180,195) 窗口内")
+		t.Fatal("末页渲染的行不在 [190,195) 窗口内")
 	}
-	if !v.HasText("195 条 · 第 10 / 10 页") {
+	if !v.HasText("195 条 · 第 20 / 20 页") {
 		t.Fatal("末页页码显示错误")
 	}
 }
@@ -119,8 +119,8 @@ func TestRankingsPagerClampsAfterKeywordsShrink(t *testing.T) {
 	v, source := newRankingsPanel(t, 45)
 
 	v.nextPage()
-	if start, end := v.s.rankPage.Window(); start != 20 || end != 40 {
-		t.Fatalf("翻页后窗口 = [%d,%d)，期望 [20,40)", start, end)
+	if start, end := v.s.rankPage.Window(); start != 10 || end != 20 {
+		t.Fatalf("翻页后窗口 = [%d,%d)，期望 [10,20)", start, end)
 	}
 
 	// 删到只剩 5 个：快照重载后 SetTotal 会把越界页码夹回首页。
@@ -135,7 +135,7 @@ func TestRankingsPagerClampsAfterKeywordsShrink(t *testing.T) {
 	if start, end := v.s.rankPage.Window(); start != 0 || end != 5 {
 		t.Fatalf("收缩后窗口 = [%d,%d)，期望 [0,5)", start, end)
 	}
-	if !v.HasText("kw-004") || v.HasText("kw-020") {
+	if !v.HasText("kw-004") || v.HasText("kw-010") {
 		t.Fatal("收缩后渲染的行仍然来自旧页码")
 	}
 	if v.HasText("下一页") {

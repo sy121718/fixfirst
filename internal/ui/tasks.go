@@ -126,7 +126,10 @@ func renderTaskCenter(c *ui.Context, s *Shell) {
 
 	// 长列表分页：只画当前页的任务。
 	total := len(view.Tasks)
-	pageSize := TaskPageSize
+	pageSize := s.taskPageSize
+	if pageSize <= 0 {
+		pageSize = TaskPageSize
+	}
 	pages := (total + pageSize - 1) / pageSize
 	if pages < 1 {
 		pages = 1
@@ -157,11 +160,15 @@ func renderTaskCenter(c *ui.Context, s *Shell) {
 		})
 	}
 	if pages > 1 {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+			ui.Textf(c, "第 %d / %d 页", s.taskPage+1, pages).TextColor(t.TextMuted)
+			ui.Spacer(c)
+			if size, changed := renderPageSizeSelect(c, t, "本地任务每页行数", pageSize); changed {
+				s.taskPageSize, s.taskPage = size, 0
+			}
 			if ui.Button(c, "上一页").Clicked() && s.taskPage > 0 {
 				s.taskPage--
 			}
-			ui.Textf(c, "第 %d / %d 页", s.taskPage+1, pages).TextColor(t.TextMuted)
 			if ui.Button(c, "下一页").Clicked() && s.taskPage < pages-1 {
 				s.taskPage++
 			}

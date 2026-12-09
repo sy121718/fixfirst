@@ -596,7 +596,7 @@ func TestMergeAlertWindowKeepsTimeOrder(t *testing.T) {
 	}
 }
 
-// TestAlertsPaginationTracksRealInbox 证明警报页按 20 条一页在真实告警上生效：
+// TestAlertsPaginationTracksRealInbox 证明警报页按默认每页行数在真实告警上生效：
 // 夹具的 100 条告警进入分页状态，翻页后窗口区间随之移动。
 func TestAlertsPaginationTracksRealInbox(t *testing.T) {
 	c := &perfCounters{}
