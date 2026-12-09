@@ -37,6 +37,25 @@ func sectionHeading(c *ui.Context, t *ui.Theme, title, meta string) {
 	})
 }
 
+// sectionHeadingAction 绘制分区标题，并把轻量动作（如"查看全部"）放在行尾。
+// actionLabel 或 action 为空时行为与 sectionHeading 相同。
+func sectionHeadingAction(c *ui.Context, t *ui.Theme, title, meta, actionLabel string, action func()) {
+	if actionLabel == "" || action == nil {
+		sectionHeading(c, t, title, meta)
+		return
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Text(c, title).FontSize(15).FontWeight(600)
+		if meta != "" {
+			ui.Text(c, meta).FontSize(12).TextColor(t.TextMuted)
+		}
+		ui.Spacer(c)
+		if ui.Button(c, actionLabel).Label(actionLabel+" · "+title).Padding(2, 8).Radius(6).Clicked() {
+			action()
+		}
+	})
+}
+
 // metaRow 绘制一行标签与值，用于连接状态等只读信息。
 func metaRow(c *ui.Context, t *ui.Theme, label, value string, color ui.Color) {
 	ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {

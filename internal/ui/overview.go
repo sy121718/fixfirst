@@ -860,7 +860,7 @@ func renderGA4Section(c *ui.Context, s *Shell, t *ui.Theme, overview dashboard.O
 			})
 		}
 		overviewTableCardPaged(c, t, "GA4 热门落地页", "全部渠道", []string{"落地页", "会话", "用户", "关键事件"},
-			[]float32{2.4, 1, 1, 1}, rows, &s.overviewLandingPage)
+			[]float32{2.4, 1, 1, 1}, rows, &s.overviewLandingPage, "", nil)
 	}
 }
 
@@ -885,7 +885,8 @@ func renderSearchTables(c *ui.Context, s *Shell, t *ui.Theme, overview dashboard
 			})
 		}
 		overviewTableCardPaged(c, t, "热门查询", "按点击排序 · 含排名变化", []string{"查询", "点击", "展示", "CTR", "排名", "变化"},
-			[]float32{2.4, 0.9, 0.9, 0.8, 0.8, 0.9}, queryRows, &s.overviewQueryPage)
+			[]float32{2.4, 0.9, 0.9, 0.8, 0.8, 0.9}, queryRows, &s.overviewQueryPage,
+			"查看全部", func() { s.openOverviewDetail(detailQueriesTab) })
 
 		pageRows := make([][]string, 0, len(overview.Pages))
 		for _, row := range overview.Pages {
@@ -894,21 +895,35 @@ func renderSearchTables(c *ui.Context, s *Shell, t *ui.Theme, overview dashboard
 			})
 		}
 		overviewTableCardPaged(c, t, "热门页面", "按点击排序", []string{"页面", "点击", "展示"},
-			[]float32{2.6, 1, 1}, pageRows, &s.overviewPagePage)
+			[]float32{2.6, 1, 1}, pageRows, &s.overviewPagePage,
+			"查看全部", func() { s.openOverviewDetail(detailPagesTab) })
 	})
+}
+
+// openOverviewDetail 从概览表跳到当前站点档案的对应标签，
+// 并同步概览的日期范围，避免两处口径不一致。
+func (s *Shell) openOverviewDetail(tab int) {
+	if s.currentSite == nil {
+		return
+	}
+	s.openSiteDetail(*s.currentSite)
+	s.setDetailDays(s.overviewDays)
+	s.selectDetailTab(tab)
 }
 
 // overviewTableCard 绘制一张只读数据表卡片（整表渲染，不分页）。
 func overviewTableCard(c *ui.Context, t *ui.Theme, title, note string,
 	columns []string, weights []float32, rows [][]string) {
-	overviewTableCardPaged(c, t, title, note, columns, weights, rows, nil)
+	overviewTableCardPaged(c, t, title, note, columns, weights, rows, nil, "", nil)
 }
 
-// overviewTableCardPaged 绘制只读数据表卡片：page 非 nil 时只渲染当前页并在表尾挂翻页条。
+// overviewTableCardPaged 绘制只读数据表卡片：page 非 nil 时只渲染当前页并在表尾挂翻页条；
+// actionLabel 与 action 非 nil 时在标题行尾挂全量入口。
 //
 // 分页只裁剪渲染行数，行本身仍由调用方从快照里预格式化好，不引入任何 I/O。
 func overviewTableCardPaged(c *ui.Context, t *ui.Theme, title, note string,
-	columns []string, weights []float32, rows [][]string, page *pagedList) {
+	columns []string, weights []float32, rows [][]string, page *pagedList,
+	actionLabel string, action func()) {
 	visible := rows
 	if page != nil {
 		if page.name == "" {
@@ -919,11 +934,13 @@ func overviewTableCardPaged(c *ui.Context, t *ui.Theme, title, note string,
 		visible = rows[start:end]
 	}
 	uiCard(c, t, func() {
-		sectionHeading(c, t, title, note)
 		if len(rows) == 0 {
+			// 没有行时不挂全量入口，避免跳到一份空列表。
+			sectionHeading(c, t, title, note)
 			ui.Text(c, "当前范围暂无数据").FontSize(12).TextColor(t.TextMuted)
 			return
 		}
+		sectionHeadingAction(c, t, title, note, actionLabel, action)
 		ui.Column(c).FillWidth().Clip().Radius(10).
 			Border(1, hairlineColor(t).Alpha(0.7)).Children(func() {
 			ui.Row(c).FillWidth().Padding(7, 10).Gap(10).

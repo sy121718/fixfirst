@@ -387,7 +387,8 @@ func (s *Service) loadGA4(ctx context.Context, site Site, rng, prev providers.Da
 	out.PrevSessions = sumMetric(previous.Rows, "sessions")
 	out.PrevUsers = sumMetric(previous.Rows, "totalUsers")
 	out.Daily = ga4Daily(current.Rows)
-	out.Landings = landingRows(landings.Rows, 10)
+	// 落地页没有站点档案里的全量页可跳转，概览卡片内翻页承载已拉取的落地页。
+	out.Landings = landingRows(landings.Rows, 100)
 	out.Connected = true
 	return out
 }

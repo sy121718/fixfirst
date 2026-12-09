@@ -16,6 +16,12 @@ var detailTabs = [...]struct{ kind, label string }{
 	{"research", "研究"}, {"contribution", "波动拆解"}, {"changes", "改动回看"}, {"activity", "操作记录"},
 }
 
+// detailQueriesTab 与 detailPagesTab 是概览"查看全部"跳转的关键词与页面标签。
+const (
+	detailQueriesTab = 1
+	detailPagesTab   = 3
+)
+
 // detailResearchTab 是站点动作台所在标签，不读取 GSC 明细。
 const detailResearchTab = 5
 

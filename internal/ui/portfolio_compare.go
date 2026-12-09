@@ -213,7 +213,7 @@ func (s *Shell) renderPortfolioCompare(c *ui.Context, t *ui.Theme, sites []Site)
 			FontSize(11).TextColor(t.TextMuted)
 		overviewTableCardPaged(c, t, "全部站点对比", "点击/展示/CTR/排名均来自 GSC，排名按展示量加权",
 			[]string{"站点", "点击", "变化", "涨跌", "展示", "展示变化", "CTR", "排名"},
-			[]float32{2.4, 0.9, 0.8, 0.8, 0.9, 1.0, 0.8, 0.8}, state.rows, &s.portfolioPage)
+			[]float32{2.4, 0.9, 0.8, 0.8, 0.9, 1.0, 0.8, 0.8}, state.rows, &s.portfolioPage, "", nil)
 		if view.Warning != "" {
 			ui.Text(c, view.Warning).FontSize(11).TextColor(t.Warning)
 		}
