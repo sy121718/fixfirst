@@ -68,6 +68,24 @@ func TestOverviewTablesPageByTen(t *testing.T) {
 	}
 }
 
+// TestOverviewPageSizesApplyToWindow 验证概览表可选每页 10/20/50/100/200，
+// 并且总数不参与截断，只影响分页窗口。
+func TestOverviewPageSizesApplyToWindow(t *testing.T) {
+	page := &pagedList{pageSize: overviewTablePageSize, sizes: overviewPageSizes}
+	page.SetTotal(200)
+	for _, size := range overviewPageSizes {
+		page.pageSize = size
+		page.Reset()
+		start, end := page.Window()
+		if start != 0 || end != size {
+			t.Fatalf("每页 %d 行时首页窗口是 [%d,%d)", size, start, end)
+		}
+		if _, pages := page.PageInfo(); pages != (200+size-1)/size {
+			t.Fatalf("每页 %d 行时页数应是 %d", size, (200+size-1)/size)
+		}
+	}
+}
+
 // TestOverviewTableActionRendersAndClicks 验证概览表格卡片的"查看全部"入口可被点击。
 func TestOverviewTableActionRendersAndClicks(t *testing.T) {
 	clicked := false

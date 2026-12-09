@@ -392,9 +392,9 @@ func NewShell(dep Deps) *Shell {
 		panel: PanelOverview, overviewDays: 28, capabilitySurface: 1,
 		themeID: "ink-gold", compareStates: map[string]*compareOverviewState{},
 		sitePickStates: map[string]*ui.CheckState{}, compareSem: make(chan struct{}, 3),
-		overviewQueryPage:   pagedList{pageSize: overviewTablePageSize},
-		overviewPagePage:    pagedList{pageSize: overviewTablePageSize},
-		overviewLandingPage: pagedList{pageSize: overviewTablePageSize},
+		overviewQueryPage:   pagedList{pageSize: overviewTablePageSize, sizes: overviewPageSizes},
+		overviewPagePage:    pagedList{pageSize: overviewTablePageSize, sizes: overviewPageSizes},
+		overviewLandingPage: pagedList{pageSize: overviewTablePageSize, sizes: overviewPageSizes},
 		research:            newResearchState()}
 }
 

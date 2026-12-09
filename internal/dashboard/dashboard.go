@@ -379,7 +379,8 @@ func (s *Service) loadGA4(ctx context.Context, site Site, rng, prev providers.Da
 		return out
 	}
 	previous, _ := s.fetchGA4(ctx, scope, property, prev, []string{"date"}, 400)
-	landings, _ := s.fetchGA4(ctx, scope, property, rng, []string{"landingPage"}, 200)
+	// 落地页总数不设展示上限；25000 是与 GSC 明细一致的单次采集安全阀。
+	landings, _ := s.fetchGA4(ctx, scope, property, rng, []string{"landingPage"}, 25000)
 	out.Sessions = sumMetric(current.Rows, "sessions")
 	out.Users = sumMetric(current.Rows, "totalUsers")
 	out.Engaged = sumMetric(current.Rows, "engagedSessions")
@@ -387,8 +388,8 @@ func (s *Service) loadGA4(ctx context.Context, site Site, rng, prev providers.Da
 	out.PrevSessions = sumMetric(previous.Rows, "sessions")
 	out.PrevUsers = sumMetric(previous.Rows, "totalUsers")
 	out.Daily = ga4Daily(current.Rows)
-	// 落地页没有站点档案里的全量页可跳转，概览卡片内翻页承载前 200 个落地页。
-	out.Landings = landingRows(landings.Rows, 200)
+	// 落地页没有站点档案里的全量页可跳转，概览卡片内翻页承载全部落地页。
+	out.Landings = landingRows(landings.Rows)
 	out.Connected = true
 	return out
 }
@@ -565,8 +566,8 @@ func pageRows(rows []providers.Row, n int) []PageRow {
 	return out
 }
 
-// landingRows 把 GA4 落地页行按会话降序。
-func landingRows(rows []providers.Row, n int) []LandingRow {
+// landingRows 把全部 GA4 落地页行按会话降序；展示上限由界面分页决定。
+func landingRows(rows []providers.Row) []LandingRow {
 	out := make([]LandingRow, 0, len(rows))
 	for _, row := range rows {
 		if len(row.Keys) == 0 {
@@ -579,9 +580,6 @@ func landingRows(rows []providers.Row, n int) []LandingRow {
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Sessions > out[j].Sessions })
-	if len(out) > n {
-		out = out[:n]
-	}
 	return out
 }
 

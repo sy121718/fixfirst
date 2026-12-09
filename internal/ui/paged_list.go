@@ -1,6 +1,10 @@
 package ui
 
-import "github.com/egoist/mygo/ui"
+import (
+	"strconv"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // pagedList 是面板长列表共用的分页状态：只记录页码、每页行数与总行数。
 // 数据的筛选、排序与快照仍由调用方负责，翻页本身不重新取数，
@@ -11,6 +15,8 @@ type pagedList struct {
 	page     int
 	pageSize int
 	total    int
+	// sizes 非空时，翻页条提供每页行数选择；选项即 sizes 的值。
+	sizes []int
 }
 
 // newPagedList 建立分页状态；total 是筛选后的总行数。
@@ -104,6 +110,9 @@ func renderPager(c *ui.Context, t *ui.Theme, p *pagedList) bool {
 	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 		ui.Textf(c, "%d 条 · 第 %d / %d 页", p.total, cur, pages).FontSize(12).TextColor(t.TextMuted)
 		ui.Spacer(c)
+		if renderPageSizeChoice(c, t, p) {
+			changed = true
+		}
 		if ui.Button(c, "上一页").Label(name + "上一页").Disabled(cur <= 1).Clicked() {
 			p.Prev()
 			changed = true
@@ -112,6 +121,40 @@ func renderPager(c *ui.Context, t *ui.Theme, p *pagedList) bool {
 			p.Next()
 			changed = true
 		}
+	})
+	return changed
+}
+
+// renderPageSizeChoice 绘制每页行数选择；页大小变化时回到第一页并返回 true。
+// sizes 为空时不渲染，保持未接入选择器的列表原样。
+func renderPageSizeChoice(c *ui.Context, t *ui.Theme, p *pagedList) bool {
+	if len(p.sizes) == 0 {
+		return false
+	}
+	labels := make([]string, len(p.sizes))
+	selected := ""
+	for i, size := range p.sizes {
+		labels[i] = strconv.Itoa(size)
+		if size == p.effectiveSize() {
+			selected = labels[i]
+		}
+	}
+	if selected == "" {
+		// 非标准页大小（如性能基准的整表渲染）不改变现有选择。
+		selected = labels[0]
+	}
+	changed := false
+	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, "每页").FontSize(12).TextColor(t.TextMuted)
+		if ui.Select(c, &selected, labels).Width(72).Label(p.name + "每页行数").Changed() {
+			size, err := strconv.Atoi(selected)
+			if err == nil && size > 0 {
+				p.pageSize = size
+				p.Reset()
+				changed = true
+			}
+		}
+		ui.Text(c, "条").FontSize(12).TextColor(t.TextMuted)
 	})
 	return changed
 }
