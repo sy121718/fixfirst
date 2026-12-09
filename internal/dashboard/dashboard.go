@@ -379,7 +379,7 @@ func (s *Service) loadGA4(ctx context.Context, site Site, rng, prev providers.Da
 		return out
 	}
 	previous, _ := s.fetchGA4(ctx, scope, property, prev, []string{"date"}, 400)
-	landings, _ := s.fetchGA4(ctx, scope, property, rng, []string{"landingPage"}, 1000)
+	landings, _ := s.fetchGA4(ctx, scope, property, rng, []string{"landingPage"}, 200)
 	out.Sessions = sumMetric(current.Rows, "sessions")
 	out.Users = sumMetric(current.Rows, "totalUsers")
 	out.Engaged = sumMetric(current.Rows, "engagedSessions")
@@ -387,8 +387,8 @@ func (s *Service) loadGA4(ctx context.Context, site Site, rng, prev providers.Da
 	out.PrevSessions = sumMetric(previous.Rows, "sessions")
 	out.PrevUsers = sumMetric(previous.Rows, "totalUsers")
 	out.Daily = ga4Daily(current.Rows)
-	// 落地页没有站点档案里的全量页可跳转，概览卡片内翻页承载已拉取的落地页。
-	out.Landings = landingRows(landings.Rows, 100)
+	// 落地页没有站点档案里的全量页可跳转，概览卡片内翻页承载前 200 个落地页。
+	out.Landings = landingRows(landings.Rows, 200)
 	out.Connected = true
 	return out
 }

@@ -387,6 +387,9 @@ func (s *Shell) refreshCompareOverviews() {
 // overviewDateLayout 是趋势点日期的布局。
 const overviewDateLayout = "2006-01-02"
 
+// overviewTablePageSize 是概览三张表的默认每页行数。
+const overviewTablePageSize = 10
+
 // overviewParseDate 解析趋势点日期；包级变量便于测试统计每帧解析次数。
 var overviewParseDate = func(value string) (time.Time, error) {
 	return time.Parse(overviewDateLayout, value)

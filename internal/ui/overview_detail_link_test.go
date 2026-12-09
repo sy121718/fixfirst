@@ -48,6 +48,26 @@ func TestOverviewViewAllOpensDetailTab(t *testing.T) {
 	}
 }
 
+// TestOverviewTablesPageByTen 验证概览三张表默认每页 10 行。
+func TestOverviewTablesPageByTen(t *testing.T) {
+	s := NewShell(Deps{})
+	pages := map[string]*pagedList{
+		"热门查询":      &s.overviewQueryPage,
+		"热门页面":      &s.overviewPagePage,
+		"GA4 热门落地页": &s.overviewLandingPage,
+	}
+	for name, page := range pages {
+		page.SetTotal(25)
+		start, end := page.Window()
+		if start != 0 || end != overviewTablePageSize {
+			t.Fatalf("%s 首页窗口 [%d,%d)，期望 %d 行", name, start, end, overviewTablePageSize)
+		}
+		if cur, total := page.PageInfo(); cur != 1 || total != 3 {
+			t.Fatalf("%s 分页信息 %d/%d，期望 1/3", name, cur, total)
+		}
+	}
+}
+
 // TestOverviewTableActionRendersAndClicks 验证概览表格卡片的"查看全部"入口可被点击。
 func TestOverviewTableActionRendersAndClicks(t *testing.T) {
 	clicked := false

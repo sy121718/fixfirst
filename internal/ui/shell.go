@@ -392,7 +392,10 @@ func NewShell(dep Deps) *Shell {
 		panel: PanelOverview, overviewDays: 28, capabilitySurface: 1,
 		themeID: "ink-gold", compareStates: map[string]*compareOverviewState{},
 		sitePickStates: map[string]*ui.CheckState{}, compareSem: make(chan struct{}, 3),
-		research: newResearchState()}
+		overviewQueryPage:   pagedList{pageSize: overviewTablePageSize},
+		overviewPagePage:    pagedList{pageSize: overviewTablePageSize},
+		overviewLandingPage: pagedList{pageSize: overviewTablePageSize},
+		research:            newResearchState()}
 }
 
 // Deps 返回当前注入依赖，供各面板判断能力是否可用。
