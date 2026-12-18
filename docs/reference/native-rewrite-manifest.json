@@ -81,7 +81,7 @@
       "legacyScripts": [
         {
           "path": "content-writer/scripts/init_run.py",
-          "sha256": "9669184227194938ce269a91c50c62835777c9dc273466ee6b7caebbce144855",
+          "sha256": "61046d4a44eafd43adcb1b8309ed949a34c1056d91d56cfb201af8c9bdf49210",
           "responsibility": "初始化 schema-v2 站点文章运行目录与模板化产物（研究、来源包、brief、claim ledger、草稿、图片/WP 清单）。",
           "nativeModule": "internal/skills/native",
           "operationIds": [
@@ -99,7 +99,7 @@
         },
         {
           "path": "content-writer/scripts/validate_run.py",
-          "sha256": "149cb9ea0b03073ab95a73928429d78a02568fcfb021444ccddcc0c6c986bdcf",
+          "sha256": "99c8bbac42162102352231f3eba914fde8b6bc86e9625b162c0b793dfaf65a80",
           "responsibility": "确定性校验 schema-v2 内容工作流门禁：状态机、证据、声明、链接、元数据、WP 就绪度与独立审计绑定。",
           "nativeModule": "internal/skills/native",
           "operationIds": [
@@ -131,7 +131,7 @@
       "legacyScripts": [
         {
           "path": "content-auditor/scripts/audit_run.py",
-          "sha256": "07df88ec62c90f80fd904b71872549c9022adf43bb0e38a077b7e2618deedbec",
+          "sha256": "4456fceda2c6666bc84721f1a6eefaa9e6957f052afcce1b24e23c0b5751f0ce",
           "responsibility": "独立编辑审核预检与门禁：读取站点策略快照、核对证据/声明/原创性/链接/元数据，输出 pass/revise/reject/blocked。",
           "nativeModule": "internal/skills/native",
           "operationIds": [
@@ -234,7 +234,7 @@
       "legacyScripts": [
         {
           "path": "geo/scripts/geo-qa-summary.py",
-          "sha256": "f83c6040f73d04dd26920c3a752349cc35d9c0e441e527666075de7dfd6e00ce",
+          "sha256": "3d932c2348912631be81158262e7e9a589dd549a3172f03a12611e655d340814",
           "responsibility": "GEO 问答监测记录汇总：按站点/周生成模板、统计 AI 提及率/引用率/竞品占位并输出跨周趋势。",
           "nativeModule": "internal/skills/native",
           "operationIds": [
@@ -324,7 +324,7 @@
         },
         {
           "path": "semrush/scripts/merge-keywords.py",
-          "sha256": "2c5dcc17f7f63a727155be439340e5ca6b7b445a4a31af2bc849b28f50262594",
+          "sha256": "912a5a5476d02c6ee3b0d27d596a72bf96c7074af6b185d9f63ef7e944a82ea7",
           "responsibility": "关键词词库合并：解析 md 主词库与新采集 JSON，按统一口径合并为单一事实源。",
           "nativeModule": "internal/research（词库合并与去重）",
           "operationIds": [

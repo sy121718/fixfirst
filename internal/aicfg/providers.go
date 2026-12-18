@@ -212,16 +212,16 @@ func (p providerEntry) validate() error {
 	if !validProviderID(p.ID) || p.Name == "" || p.Name == defaultProfileName || strings.IndexFunc(p.Name, unicode.IsControl) != -1 {
 		return errors.New("供应商缺少有效标识或名称。")
 	}
-	if p.Backend != ai.BackendOpenAI && p.Backend != ai.BackendOllama {
-		return errors.New("请明确选择 OpenAI 兼容或 Ollama 后端。")
+	if p.Backend != ai.BackendOpenAI && p.Backend != ai.BackendAnthropic && p.Backend != ai.BackendOllama {
+		return errors.New("请明确选择 OpenAI 兼容、Anthropic 兼容或 Ollama 后端。")
 	}
 	if err := baseURLProblem(p.BaseURL); err != nil {
 		return err
 	}
 	switch p.Backend {
-	case ai.BackendOpenAI:
+	case ai.BackendOpenAI, ai.BackendAnthropic:
 		if p.APIKey == "" {
-			return errors.New("OpenAI 兼容供应商需要 API Key。")
+			return errors.New("云端兼容供应商需要 API Key。")
 		}
 	case ai.BackendOllama:
 		if p.APIKey != "" {
@@ -339,7 +339,7 @@ func (e ProviderEditor) Validate() error {
 		return err
 	}
 	switch e.Backend {
-	case ai.BackendOpenAI:
+	case ai.BackendOpenAI, ai.BackendAnthropic:
 		if e.NewKey == "" && e.keyAt != openAIBase(e.BaseURL) {
 			return errors.New("此服务地址需要输入 API Key。")
 		}
@@ -348,7 +348,7 @@ func (e ProviderEditor) Validate() error {
 			return errors.New("Ollama 供应商不使用 API Key。")
 		}
 	default:
-		return errors.New("请明确选择 OpenAI 兼容或 Ollama 后端。")
+		return errors.New("请明确选择 OpenAI 兼容、Anthropic 兼容或 Ollama 后端。")
 	}
 	if e.NewKey != "" && (strings.Contains(e.Name, e.NewKey) || strings.Contains(e.BaseURL, e.NewKey)) {
 		return errors.New("请勿把 API Key 填入供应商名称或服务地址。")
@@ -421,10 +421,10 @@ func (e ProviderEditor) writeProvider(remove bool) (ChatProvider, error) {
 		id := e.id
 		if at < 0 {
 			id = "p_" + rand.Text()
-		} else if e.Backend == ai.BackendOpenAI && key == "" {
+		} else if (e.Backend == ai.BackendOpenAI || e.Backend == ai.BackendAnthropic) && key == "" {
 			key = providers[at].APIKey
 		}
-		if e.Backend == ai.BackendOpenAI && key == "" {
+		if (e.Backend == ai.BackendOpenAI || e.Backend == ai.BackendAnthropic) && key == "" {
 			return ChatProvider{}, errors.New("此服务地址需要输入 API Key。")
 		}
 		p := providerEntry{
@@ -464,11 +464,11 @@ func (e ProviderEditor) FetchModels(ctx context.Context) ([]string, error) {
 	if err := baseURLProblem(e.BaseURL); err != nil {
 		return nil, err
 	}
-	if e.Backend != ai.BackendOpenAI && e.Backend != ai.BackendOllama {
-		return nil, errors.New("请明确选择 OpenAI 兼容或 Ollama 后端。")
+	if e.Backend != ai.BackendOpenAI && e.Backend != ai.BackendAnthropic && e.Backend != ai.BackendOllama {
+		return nil, errors.New("请明确选择 OpenAI 兼容、Anthropic 兼容或 Ollama 后端。")
 	}
 	key := e.NewKey
-	if e.Backend == ai.BackendOpenAI && key == "" && e.id != "" && e.keyAt != "" && e.keyAt == openAIBase(e.BaseURL) {
+	if (e.Backend == ai.BackendOpenAI || e.Backend == ai.BackendAnthropic) && key == "" && e.id != "" && e.keyAt != "" && e.keyAt == openAIBase(e.BaseURL) {
 		p, err := currentProvider(e.id)
 		if err != nil {
 			return nil, err

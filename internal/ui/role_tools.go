@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -9,23 +10,33 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"unicode/utf8"
+	"sync"
+	"time"
 
 	"mygo-seo/internal/ai"
+	"mygo-seo/internal/airuntime"
+	"mygo-seo/internal/articlelib"
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/docbase"
 	"mygo-seo/internal/mcp"
 	"mygo-seo/internal/seoteam"
 	"mygo-seo/internal/skills"
 )
 
 const (
-	toolUseSkill    = "use_skill"
-	toolListSkills  = "list_skills"
-	toolGetEvidence = "get_evidence"
-	toolListReports = "list_reports"
-	toolRunReport   = "run_report"
-	toolListMCP     = "list_mcp_tools"
-	toolRunMCP      = "run_mcp_tool"
+	toolUseSkill        = "use_skill"
+	toolListSkills      = "list_skills"
+	toolGetEvidence     = "get_evidence"
+	toolListReports     = "list_reports"
+	toolRunReport       = "run_report"
+	toolListMCP         = "list_mcp_tools"
+	toolRunMCP          = "run_mcp_tool"
+	toolBrowserStatus   = "browser_status"
+	toolRunBrowser      = "run_browser_tool"
+	toolSearchKnowledge = "search_knowledge"
+	toolGetKnowledge    = "get_knowledge"
+	toolSaveKnowledge   = "save_knowledge"
+	toolSaveArticle     = "save_article_draft"
 )
 
 // MCP 读取白名单；提交、研究与付费提供方动作必须经人工审批后才能执行。
@@ -76,6 +87,7 @@ func pinSiteParams(params map[string]json.RawMessage, siteKey, ga4Property strin
 // skillEntry 是角色可选择的技能说明；本地包优先于同名内置说明。
 type skillEntry struct {
 	Name, Description, Body string
+	Package                 skills.SkillPackage
 }
 
 // skillRoot 与 Skills 面板使用同一个本机目录入口。
@@ -107,7 +119,7 @@ func loadSkillCatalog() []skillEntry {
 		if deferredSkills[pkg.Name] {
 			continue // 缺少凭据的延后 Skill 不作为角色提示或工具。
 		}
-		entry := skillEntry{Name: pkg.Name, Description: pkg.Description, Body: pkg.SKILL}
+		entry := skillEntry{Name: pkg.Name, Description: pkg.Description, Body: pkg.SKILL, Package: pkg.Package}
 		if i, ok := index[pkg.Name]; ok {
 			catalog[i] = entry
 			continue
@@ -118,12 +130,7 @@ func loadSkillCatalog() []skillEntry {
 	return catalog
 }
 
-// roleTool 是角色可调用的一次只读工具。
-type roleTool struct {
-	Name, Description string
-	Parameters        json.RawMessage
-	Run               func(ctx context.Context, args json.RawMessage) (string, error)
-}
+type roleTool = airuntime.Tool
 
 // roleToolDeps 是构造工具时注入的只读数据源；模型不能覆盖站点。
 type roleToolDeps struct {
@@ -134,18 +141,24 @@ type roleToolDeps struct {
 	GA4Property     string
 	AllowReports    bool
 	Role            string
+	PermissionMode  string // "review" | "default" | "auto" | "turbo"
+	OpenReadDB      func() (*sql.DB, error)
+	OpenWriteDB     func() (*sql.DB, error)
+	Articles        *articlelib.Store
 	RequestApproval func(ctx context.Context, tool, params string) (bool, error)
 }
 
-func clipToolText(text string, max int) string {
-	if len(text) <= max {
-		return text
+func needsApproval(mode string, isLocalWrite, isRemoteGated bool) bool {
+	switch mode {
+	case "turbo":
+		return false
+	case "auto":
+		return isRemoteGated
+	case "review":
+		return true
+	default: // "default"
+		return isLocalWrite || isRemoteGated
 	}
-	cut := max
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut] + "…"
 }
 
 // roleToolEvidence 只把本角色已获准看到的证据交给 get_evidence；复核员不扩大白名单。
@@ -179,6 +192,8 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 		allowed[name] = true
 	}
 	var tools []roleTool
+	readBudget := 96 << 10
+	var readMu sync.Mutex
 	for _, name := range toolNames {
 		switch name {
 		case toolUseSkill:
@@ -186,11 +201,13 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 				return nil, errors.New("启用 use_skill 需要至少选择一个技能")
 			}
 			tools = append(tools, roleTool{
-				Name: toolUseSkill, Description: "加载本角色已选技能的说明；只读，不执行外部操作。",
-				Parameters: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"已选技能名"}},"required":["name"],"additionalProperties":false}`),
+				Name: toolUseSkill, Protected: true, Description: "加载本角色已选技能的说明；只读，不执行外部操作。",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"已选技能名"},"file":{"type":"string","description":"参考文件相对路径"},"section":{"type":"string","description":"Markdown 章节标题"}},"required":["name"],"additionalProperties":false}`),
 				Run: func(_ context.Context, args json.RawMessage) (string, error) {
 					var input struct {
-						Name string `json:"name"`
+						Name    string `json:"name"`
+						File    string `json:"file"`
+						Section string `json:"section"`
 					}
 					if err := json.Unmarshal(args, &input); err != nil {
 						return "", errors.New("参数格式无效")
@@ -203,7 +220,29 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 					if !ok {
 						return "", errors.New("技能不存在或未安装")
 					}
-					return clipToolText(entry.Body, 8<<10), nil
+					if entry.Package.Root == "" {
+						if input.File != "" || input.Section != "" {
+							return "", errors.New("内置说明没有参考文件")
+						}
+						return entry.Body, nil
+					}
+					readMu.Lock()
+					defer readMu.Unlock()
+					if readBudget <= 0 {
+						return "", errors.New("技能读取总预算已用尽")
+					}
+					if name == "avoid-ai-writing" && (input.File == "" || input.File == "SKILL.md") && input.Section == "" {
+						return "", errors.New("请分别指定 Workspace Integration Rule 与 What to remove or fix 章节")
+					}
+					read, err := entry.Package.ReadText(input.File, input.Section, readBudget)
+					if err != nil {
+						return "", err
+					}
+					readBudget -= len(read.Content)
+					if read.Truncated {
+						return read.Content + "\n（已达技能读取上限，请按章节继续读取）", nil
+					}
+					return read.Content, nil
 				},
 			})
 		case toolListSkills:
@@ -222,12 +261,12 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 					if b.Len() == 0 {
 						return "本角色没有已选技能。", nil
 					}
-					return clipToolText(strings.TrimSpace(b.String()), 8<<10), nil
+					return airuntime.ClipText(strings.TrimSpace(b.String()), 8<<10), nil
 				},
 			})
 		case toolGetEvidence:
 			tools = append(tools, roleTool{
-				Name: toolGetEvidence, Description: "读取本角色已获准看到的证据摘要；只读，不访问新数据。",
+				Name: toolGetEvidence, Protected: true, Description: "读取本角色已获准看到的证据摘要；只读，不访问新数据。",
 				Parameters: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string","description":"证据编号，如 E1"}},"required":["id"],"additionalProperties":false}`),
 				Run: func(_ context.Context, args json.RawMessage) (string, error) {
 					var input struct {
@@ -240,7 +279,7 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 					if !ok {
 						return "", errors.New("证据不在本角色授权范围")
 					}
-					return clipToolText(summary, 2000), nil
+					return airuntime.ClipText(summary, 2000), nil
 				},
 			})
 		case toolListReports:
@@ -251,7 +290,7 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 				Name: toolListReports, Description: "列出本机已注册的只读报告 ID；只读。",
 				Parameters: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 				Run: func(context.Context, json.RawMessage) (string, error) {
-					return clipToolText(strings.Join(readOnlyReportIDs(), "\n"), 8<<10), nil
+					return airuntime.ClipText(strings.Join(readOnlyReportIDs(), "\n"), 8<<10), nil
 				},
 			})
 		case toolRunReport:
@@ -289,7 +328,7 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 						return "", errors.New("报告执行失败")
 					}
 					data, _ := json.Marshal(result)
-					return clipToolText(string(data), 8<<10), nil
+					return airuntime.ClipText(string(data), 8<<10), nil
 				},
 			})
 		case toolListMCP:
@@ -312,7 +351,7 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 							b.WriteString("- " + tool.Name + "（需人工审批后执行）：" + tool.Description + "\n")
 						}
 					}
-					return clipToolText(strings.TrimSpace(b.String()), 8<<10), nil
+					return airuntime.ClipText(strings.TrimSpace(b.String()), 8<<10), nil
 				},
 			})
 		case toolRunMCP:
@@ -348,19 +387,21 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 						pinSiteParams(params, deps.SiteKey, deps.GA4Property)
 					}
 					if gated {
-						if deps.RequestApproval == nil {
-							return "", errors.New("写操作或付费调用需要人工审批，但审批通道未接入，未执行")
-						}
-						prefix, _ := json.Marshal(params)
-						if len(prefix) > 2000 {
-							return "", errors.New("写操作参数过长，请缩小范围后重试")
-						}
-						approved, err := deps.RequestApproval(ctx, name, string(prefix))
-						if err != nil {
-							return "", err
-						}
-						if !approved {
-							return "用户拒绝，未执行。", nil
+						if needsApproval(deps.PermissionMode, false, true) {
+							if deps.RequestApproval == nil {
+								return "", errors.New("写操作或付费调用需要人工审批，但审批通道未接入，未执行")
+							}
+							prefix, _ := json.Marshal(params)
+							if len(prefix) > 2000 {
+								return "", errors.New("写操作参数过长，请缩小范围后重试")
+							}
+							approved, err := deps.RequestApproval(ctx, name, string(prefix))
+							if err != nil {
+								return "", err
+							}
+							if !approved {
+								return "用户拒绝，未执行。", nil
+							}
 						}
 						params["confirm"] = json.RawMessage("true")
 					}
@@ -370,7 +411,227 @@ func buildRoleTools(skillNames, toolNames []string, deps roleToolDeps) ([]roleTo
 						return "", errors.New("MCP 工具执行失败")
 					}
 					data, _ := json.Marshal(result)
-					return clipToolText(string(data), 8<<10), nil
+					return airuntime.ClipText(string(data), 8<<10), nil
+				},
+			})
+		case toolBrowserStatus:
+			if !deps.AllowReports {
+				break
+			}
+			tools = append(tools, roleTool{
+				Name: toolBrowserStatus, Description: "检测本机浏览器扩展与桌面端浏览器桥的连接和安装状态；只读。",
+				Parameters: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
+				Run: func(ctx context.Context, _ json.RawMessage) (string, error) {
+					if deps.Reports == nil {
+						return "", errors.New("浏览器桥服务未接入")
+					}
+					deviceScope := contracts.Scope{Level: contracts.ScopeDevice}
+					result, err := deps.Reports.RunReport(ctx, contracts.Request{Scope: deviceScope, Operation: "browser.status", Params: json.RawMessage(`{}`)})
+					if err != nil {
+						return "", errors.New("检测浏览器扩展状态失败：" + err.Error())
+					}
+					data, _ := json.Marshal(result)
+					return airuntime.ClipText(string(data), 8<<10), nil
+				},
+			})
+		case toolRunBrowser:
+			if !deps.AllowReports {
+				break
+			}
+			tools = append(tools, roleTool{
+				Name: toolRunBrowser, Description: "调用浏览器扩展工具（支持 tabs.list、dom.read、dom.snapshot、render，以及需审批的 install）。",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"子操作名：tabs.list / dom.read / dom.snapshot / render / install"},"params":{"type":"object","description":"操作参数"}},"required":["name"],"additionalProperties":false}`),
+				Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+					var input struct {
+						Name   string          `json:"name"`
+						Params json.RawMessage `json:"params"`
+					}
+					if err := json.Unmarshal(args, &input); err != nil {
+						return "", errors.New("参数格式无效")
+					}
+					op := strings.TrimPrefix(strings.TrimSpace(input.Name), "browser.")
+					readOps := map[string]bool{"status": true, "tabs.list": true, "dom.read": true, "dom.snapshot": true, "render": true}
+					if !readOps[op] && op != "install" {
+						return "", errors.New("不支持的浏览器操作: " + op)
+					}
+					if deps.Reports == nil {
+						return "", errors.New("浏览器桥服务未接入")
+					}
+					params := map[string]json.RawMessage{}
+					if len(input.Params) > 0 && string(input.Params) != "null" {
+						if err := json.Unmarshal(input.Params, &params); err != nil {
+							return "", errors.New("params 必须是 JSON 对象")
+						}
+					}
+					if op != "status" && op != "install" && deps.Scope.SiteID > 0 {
+						if _, ok := params["siteId"]; !ok {
+							rawID, _ := json.Marshal(deps.Scope.SiteID)
+							params["siteId"] = rawID
+						}
+					}
+					if op == "install" && needsApproval(deps.PermissionMode, false, true) {
+						if deps.RequestApproval == nil {
+							return "", errors.New("安装浏览器桥需要人工审批，但审批通道未接入")
+						}
+						prefix, _ := json.Marshal(params)
+						approved, err := deps.RequestApproval(ctx, "browser.install", string(prefix))
+						if err != nil {
+							return "", err
+						}
+						if !approved {
+							return "用户拒绝，未执行。", nil
+						}
+					}
+					payload, _ := json.Marshal(params)
+					opScope := deps.Scope
+					if op == "status" || op == "install" {
+						opScope = contracts.Scope{Level: contracts.ScopeDevice}
+					}
+					result, err := deps.Reports.RunReport(ctx, contracts.Request{Scope: opScope, Operation: "browser." + op, Params: payload})
+					if err != nil {
+						return "", errors.New("浏览器操作执行失败：" + err.Error())
+					}
+					data, _ := json.Marshal(result)
+					return airuntime.ClipText(string(data), 8<<10), nil
+				},
+			})
+		case toolSearchKnowledge, toolGetKnowledge:
+			if !deps.AllowReports || deps.OpenReadDB == nil || deps.SiteKey == "" {
+				break
+			}
+			db, err := deps.OpenReadDB()
+			if err != nil {
+				break
+			}
+			kbStore, err := docbase.OpenReadOnly(db)
+			if err != nil {
+				break
+			}
+			kTools, err := articlelib.KnowledgeTools(kbStore, deps.SiteKey, "")
+			if err != nil {
+				break
+			}
+			for _, kt := range kTools {
+				if kt.Name == name {
+					tools = append(tools, kt)
+				}
+			}
+		case toolSaveKnowledge:
+			if !deps.AllowReports || deps.OpenWriteDB == nil || deps.SiteKey == "" {
+				break
+			}
+			tools = append(tools, roleTool{
+				Name: toolSaveKnowledge, Description: "将整理好的笔记、结论或资料写入当前站点的本地知识库（docbase）。",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"title":{"type":"string","description":"文档标题"},"category":{"type":"string","description":"分类：brand/product/content/technical/market/experience/reference"},"content":{"type":"string","description":"正文内容（Markdown 或纯文本）"},"source":{"type":"string","description":"来源标识，如 ai-chat/2026-12-10-summary"}},"required":["title","content"],"additionalProperties":false}`),
+				Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+					var input struct {
+						Title    string `json:"title"`
+						Category string `json:"category"`
+						Content  string `json:"content"`
+						Source   string `json:"source"`
+					}
+					if err := json.Unmarshal(args, &input); err != nil {
+						return "", errors.New("参数格式无效")
+					}
+					if strings.TrimSpace(input.Title) == "" || strings.TrimSpace(input.Content) == "" {
+						return "", errors.New("标题与正文不能为空")
+					}
+					if needsApproval(deps.PermissionMode, true, false) {
+						if deps.RequestApproval == nil {
+							return "", errors.New("写入知识库需要人工审批")
+						}
+						approved, err := deps.RequestApproval(ctx, toolSaveKnowledge, "标题："+input.Title)
+						if err != nil {
+							return "", err
+						}
+						if !approved {
+							return "用户拒绝，未写入知识库。", nil
+						}
+					}
+					db, err := deps.OpenWriteDB()
+					if err != nil {
+						return "", errors.New("无法打开本地知识库写连接")
+					}
+					store, err := docbase.Open(db)
+					if err != nil {
+						return "", errors.New("初始化知识库失败：" + err.Error())
+					}
+					source := strings.TrimSpace(input.Source)
+					if source == "" {
+						source = "ai-chat/" + time.Now().Format("20060102-150405")
+					}
+					cat := strings.TrimSpace(input.Category)
+					if cat == "" {
+						cat = "experience"
+					}
+					doc, updated, err := store.Ingest(ctx, deps.SiteKey, docbase.DocumentInput{
+						Title:    strings.TrimSpace(input.Title),
+						Source:   source,
+						Kind:     "markdown",
+						Category: cat,
+						Content:  input.Content,
+					})
+					if err != nil {
+						return "", errors.New("写入知识库失败：" + err.Error())
+					}
+					action := "已新增"
+					if updated {
+						action = "已更新"
+					}
+					return action + "知识库文档（ID=" + doc.ID + "，分类=" + doc.Category + "，标题=" + doc.Title + "）。", nil
+				},
+			})
+		case toolSaveArticle:
+			if !deps.AllowReports || deps.Articles == nil {
+				break
+			}
+			tools = append(tools, roleTool{
+				Name: toolSaveArticle, Description: "将整理好的文章保存为本地文章库草稿（不直接发布到外部网站）。",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"title":{"type":"string","description":"文章标题"},"slug":{"type":"string","description":"URL slug"},"format":{"type":"string","description":"文章类型：comparison/buying_guide/product_guide/flavour_guide/troubleshooting/regulatory_guide/technical_explainer"},"body_html":{"type":"string","description":"正文 HTML"}},"required":["title","body_html"],"additionalProperties":false}`),
+				Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+					var input struct {
+						Title    string `json:"title"`
+						Slug     string `json:"slug"`
+						Format   string `json:"format"`
+						BodyHTML string `json:"body_html"`
+					}
+					if err := json.Unmarshal(args, &input); err != nil {
+						return "", errors.New("参数格式无效")
+					}
+					if strings.TrimSpace(input.Title) == "" || strings.TrimSpace(input.BodyHTML) == "" {
+						return "", errors.New("标题与正文不能为空")
+					}
+					if needsApproval(deps.PermissionMode, true, false) {
+						if deps.RequestApproval == nil {
+							return "", errors.New("保存文章草稿需要人工审批")
+						}
+						approved, err := deps.RequestApproval(ctx, toolSaveArticle, "标题："+input.Title)
+						if err != nil {
+							return "", err
+						}
+						if !approved {
+							return "用户拒绝，未保存文章草稿。", nil
+						}
+					}
+					format := strings.TrimSpace(input.Format)
+					if format == "" {
+						format = "technical_explainer"
+					}
+					ws := deps.Scope.WorkspaceID
+					if ws <= 0 {
+						ws = 1
+					}
+					a, err := deps.Articles.CreateArticle(ctx, articlelib.Article{
+						WorkspaceID: ws,
+						Title:       strings.TrimSpace(input.Title),
+						Slug:        strings.TrimSpace(input.Slug),
+						Format:      format,
+						BodyHTML:    input.BodyHTML,
+					})
+					if err != nil {
+						return "", errors.New("保存文章草稿失败：" + err.Error())
+					}
+					return "已保存到本地文章库草稿（ID=" + a.ID + "，标题=" + a.Title + "）。", nil
 				},
 			})
 		default:
@@ -393,14 +654,6 @@ func readOnlyReportIDs() []string {
 	return ids
 }
 
-func toolSpecs(tools []roleTool) []ai.ChatToolSpec {
-	out := make([]ai.ChatToolSpec, 0, len(tools))
-	for _, tool := range tools {
-		out = append(out, ai.ChatToolSpec{Name: tool.Name, Description: tool.Description, Parameters: tool.Parameters})
-	}
-	return out
-}
-
 func findTool(tools []roleTool, name string) (roleTool, bool) {
 	for _, tool := range tools {
 		if tool.Name == name {
@@ -410,131 +663,20 @@ func findTool(tools []roleTool, name string) (roleTool, bool) {
 	return roleTool{}, false
 }
 
-func argsSummary(args json.RawMessage) string {
-	return clipToolText(strings.TrimSpace(string(args)), 300)
-}
-
-func usageAdd(dst **int, value *int) {
-	if value == nil {
-		return
-	}
-	if *dst == nil {
-		n := *value
-		*dst = &n
-		return
-	}
-	**dst += *value
-}
-
-// chatWithRoleTools 在只读工具白名单内循环，最终文本仍交给引擎做 JSON 校验。
-func estimateTokens(text string) int {
-	ascii, other := 0, 0
-	for _, r := range text {
-		if r < 128 {
-			ascii++
-		} else {
-			other++
-		}
-	}
-	return (ascii+3)/4 + other + 1
-}
-
-func messagesTokens(messages []ai.ChatMessage, specs []ai.ChatToolSpec) int {
-	total := 0
-	for _, message := range messages {
-		total += estimateTokens(message.Content) + estimateTokens(message.ToolCallID) + 8
-		for _, call := range message.ToolCalls {
-			total += estimateTokens(call.Name) + estimateTokens(string(call.Arguments)) + 8
-		}
-	}
-	data, _ := json.Marshal(specs)
-	return total + estimateTokens(string(data))
-}
-
-// compressMessages 在本地预算内压缩较早的工具结果；完整保留 system/user 与调用关联。
-func compressMessages(messages []ai.ChatMessage, specs []ai.ChatToolSpec, budget int) ([]ai.ChatMessage, bool) {
-	if budget <= 0 || messagesTokens(messages, specs) <= budget {
-		return messages, true
-	}
-	compressed := append([]ai.ChatMessage(nil), messages...)
-	for _, limit := range []int{1200, 300, 80} {
-		for i := range compressed {
-			if compressed[i].Role == "tool" && len(compressed[i].Content) > limit {
-				compressed[i].Content = clipToolText(compressed[i].Content, limit) + "\n（已按上下文预算压缩）"
-			}
-		}
-		if messagesTokens(compressed, specs) <= budget {
-			return compressed, true
-		}
-	}
-	return compressed, false
-}
-
 func chatWithRoleTools(ctx context.Context, client *ai.Client, system, user string, tools []roleTool, contextTokens int) (ai.ChatResult, []seoteam.ToolLog, error) {
-	if !client.SupportsTools() || len(tools) == 0 {
-		result, err := client.ChatDetailed(ctx, system, user)
-		return result, nil, err
+	return chatWithRoleToolsAndImages(ctx, client, system, user, nil, tools, contextTokens)
+}
+
+func chatWithRoleToolsAndImages(ctx context.Context, client *ai.Client, system, user string, images []ai.ChatImage, tools []roleTool, contextTokens int) (ai.ChatResult, []seoteam.ToolLog, error) {
+	if client.SupportsTools() && len(tools) > 0 {
+		system += "\n\n你可以直接调用已授权的工具获取真实数据或检测状态（如浏览器扩展状态、页面 DOM、报告、MCP、知识库与技能）；写操作或付费调用会自动弹出人工审批。可用工具：" + toolNames(tools)
 	}
-	note := "你可以调用已授权的只读工具补充说明；工具结果不改变证据边界，最终仍只返回约定 JSON。可用工具：" + toolNames(tools)
-	messages := []ai.ChatMessage{
-		{Role: "system", Content: system + "\n\n" + note},
-		{Role: "user", Content: user},
-	}
-	specs := toolSpecs(tools)
+	result, runtimeLogs, err := airuntime.RunWithImages(ctx, client, system, user, images, tools, airuntime.Budget{RequestTimeout: 90 * time.Second, FinalTimeout: 90 * time.Second, ToolCalls: 8, ContextTokens: contextTokens})
 	var logs []seoteam.ToolLog
-	var in, out *int
-	var model string
-	calls := 0
-	for turn := 0; turn < 4; turn++ {
-		compressed, ok := compressMessages(messages, specs, contextTokens)
-		if !ok {
-			return ai.ChatResult{}, logs, errors.New("角色上下文超出预算，已停止工具调用")
-		}
-		messages = compressed
-		step, err := client.ChatStep(ctx, messages, specs)
-		if err != nil {
-			return ai.ChatResult{}, logs, err
-		}
-		if step.Model != "" {
-			model = step.Model
-		}
-		usageAdd(&in, step.InputTokens)
-		usageAdd(&out, step.OutputTokens)
-		if len(step.ToolCalls) == 0 {
-			return ai.ChatResult{Text: step.Text, Model: model, InputTokens: in, OutputTokens: out}, logs, nil
-		}
-		messages = append(messages, ai.ChatMessage{Role: "assistant", Content: step.Text, ToolCalls: step.ToolCalls})
-		for _, call := range step.ToolCalls {
-			calls++
-			if calls > 4 {
-				return ai.ChatResult{}, logs, errors.New("工具调用次数超限")
-			}
-			tool, ok := findTool(tools, call.Name)
-			result, toolErr := "", error(nil)
-			if !ok {
-				toolErr = errors.New("工具不在本次授权范围")
-			} else {
-				func() {
-					defer func() {
-						if recover() != nil {
-							toolErr = errors.New("工具执行失败")
-						}
-					}()
-					result, toolErr = tool.Run(ctx, call.Arguments)
-				}()
-			}
-			if toolErr != nil {
-				result = "工具执行失败：" + toolErr.Error()
-			}
-			log := seoteam.ToolLog{Name: call.Name, Args: argsSummary(call.Arguments), Result: clipToolText(result, 2000)}
-			if toolErr != nil {
-				log.Error = toolErr.Error()
-			}
-			logs = append(logs, log)
-			messages = append(messages, ai.ChatMessage{Role: "tool", ToolCallID: call.ID, Content: result})
-		}
+	for _, log := range runtimeLogs {
+		logs = append(logs, seoteam.ToolLog(log))
 	}
-	return ai.ChatResult{}, logs, errors.New("工具调用轮次超限")
+	return result, logs, err
 }
 
 func toolNames(tools []roleTool) string {
@@ -546,7 +688,7 @@ func toolNames(tools []roleTool) string {
 }
 
 // roleToolNames 是设置页允许勾选的稳定工具顺序。
-var roleToolNames = []string{toolUseSkill, toolListSkills, toolGetEvidence, toolListReports, toolRunReport, toolListMCP, toolRunMCP}
+var roleToolNames = []string{toolUseSkill, toolListSkills, toolGetEvidence, toolListReports, toolRunReport, toolListMCP, toolRunMCP, toolBrowserStatus, toolRunBrowser, toolSearchKnowledge, toolGetKnowledge, toolSaveKnowledge, toolSaveArticle}
 
 func knownRoleTool(name string) bool {
 	for _, known := range roleToolNames {

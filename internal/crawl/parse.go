@@ -20,22 +20,23 @@ type parsedLink struct {
 
 // parsedPage 是从 HTML 中一次性提取的页面证据。
 type parsedPage struct {
-	title           string
-	titlePresent    bool
-	description     string
-	h1s             []string
-	headings        []heading
-	canonicalLinks  []canonicalCandidate
-	alternateLinks  []alternateCandidate
-	jsonLDBlocks    []string
-	titleAfterHead  bool
-	metaRobots      []string
-	viewportPresent bool
-	hasLang         bool
-	links           []parsedLink
-	wordCount       int
-	textCharacters  int
-	textSample      string
+	title              string
+	titlePresent       bool
+	description        string
+	h1s                []string
+	headings           []heading
+	canonicalLinks     []canonicalCandidate
+	alternateLinks     []alternateCandidate
+	jsonLDBlocks       []string
+	titleAfterHead     bool
+	metaRobots         []string
+	dataNosnippetCount int
+	viewportPresent    bool
+	hasLang            bool
+	links              []parsedLink
+	wordCount          int
+	textCharacters     int
+	textSample         string
 }
 
 // heading 是页面中的一个标题元素。
@@ -76,6 +77,12 @@ func parseHTML(document, baseURL string) *parsedPage {
 	var walk func(node *html.Node, inHead bool)
 	walk = func(node *html.Node, inHead bool) {
 		if node.Type == html.ElementNode {
+			for _, a := range node.Attr {
+				if strings.EqualFold(a.Key, "data-nosnippet") {
+					page.dataNosnippetCount++
+					break
+				}
+			}
 			tag := strings.ToLower(node.Data)
 			switch tag {
 			case "head":

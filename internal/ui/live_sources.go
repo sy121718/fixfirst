@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -50,10 +51,7 @@ func (LiveSiteSource) ListSites(ctx context.Context) ([]Site, LoadStatus, error)
 	for index, entry := range entries {
 		label := strings.TrimSuffix(strings.TrimPrefix(entry.SiteURL, "https://"), "/")
 		label = strings.TrimPrefix(label, "http://")
-		property := strings.TrimSpace(bindings[entry.SiteURL])
-		if property == dashboard.BindingNone {
-			property = ""
-		}
+		property := lookupGA4Binding(bindings, entry.SiteURL)
 		site := Site{
 			ID:          int64(index + 1),
 			WorkspaceID: 1, Key: entry.SiteURL, Domain: entry.SiteURL,
@@ -69,6 +67,59 @@ func (LiveSiteSource) ListSites(ctx context.Context) ([]Site, LoadStatus, error)
 		return nil, StatusEmpty, nil
 	}
 	return sites, StatusReady, nil
+}
+
+func normalizeSiteHostKey(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(strings.ToLower(trimmed), "sc-domain:") {
+		return strings.Trim(strings.ToLower(strings.TrimSpace(trimmed[len("sc-domain:"):])), "/")
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" {
+		return strings.TrimRight(strings.ToLower(trimmed), "/")
+	}
+	host := strings.ToLower(strings.TrimSpace(parsed.Host))
+	path := strings.TrimRight(parsed.Path, "/")
+	if path == "" {
+		return host
+	}
+	return host + path
+}
+
+// lookupGA4Binding 优先按精确站点键读取 GA4 绑定；未命中时按同域名等价形式回退（尊重 BindingNone）。
+func lookupGA4Binding(bindings map[string]string, siteURL string) string {
+	if len(bindings) == 0 {
+		return ""
+	}
+	if val, ok := bindings[siteURL]; ok {
+		property := strings.TrimSpace(val)
+		if property == dashboard.BindingNone {
+			return ""
+		}
+		return property
+	}
+	targetNorm := normalizeSiteHostKey(siteURL)
+	if targetNorm == "" {
+		return ""
+	}
+	keys := make([]string, 0, len(bindings))
+	for k := range bindings {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if normalizeSiteHostKey(k) != targetNorm {
+			continue
+		}
+		property := strings.TrimSpace(bindings[k])
+		if property != "" && property != dashboard.BindingNone {
+			return property
+		}
+	}
+	return ""
 }
 
 // LiveSkillSource 列出内置 Skills 包，本机目录存在时补充或覆盖同名条目。

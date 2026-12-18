@@ -13,6 +13,7 @@ import (
 	"mygo-seo/internal/browser"
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/crawl"
+	"mygo-seo/internal/imbot"
 	"mygo-seo/internal/indexing"
 	"mygo-seo/internal/localcfg"
 	"mygo-seo/internal/localdb"
@@ -80,20 +81,64 @@ func main() {
 	// 任务控制与内容面板共用本机任务存储：SQLite 读操作每次直接查库，多个 Store 实例不产生陈旧缓存。
 	taskStore := openDesktopTaskStore()
 	siteSource := appui.LiveSiteSource{}
+	skillRunner := appui.NewLiveSkillRunner(reportService)
+	liveNotify := appui.NewLiveNotifications()
+	var liveIMBot *appui.LiveIMBot
+	liveAuto := appui.NewLiveAutomation(appui.DispatcherRunner{Dispatcher: dispatcher}, skillRunner, func(task automation.Task) {
+		liveNotify.NotifyTask(task)
+		if liveIMBot != nil {
+			liveIMBot.NotifyTask(task)
+		}
+	})
+
+	mcpServer := mcp.New(registry, dispatcher)
+	localDB, _ := localdb.OpenDefault()
+	botMgr, botErr := imbot.NewManager(imbot.ManagerOpts{
+		DB:         localDB,
+		MCP:        mcpServer,
+		Automation: liveAuto.Service(),
+		Sites: func(ctx context.Context) ([]imbot.SiteOption, error) {
+			list, _, err := siteSource.ListSites(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]imbot.SiteOption, 0, len(list))
+			for _, item := range list {
+				out = append(out, imbot.SiteOption{
+					Key: item.Key, Label: item.Label, GA4Property: item.GA4Property,
+				})
+			}
+			return out, nil
+		},
+	})
+	botCtx, botCancel := context.WithCancel(context.Background())
+	defer botCancel()
+	if botErr != nil {
+		log.Printf("初始化内置机器人失败: %v", botErr)
+	} else {
+		if err := botMgr.Start(botCtx, "desktop"); err != nil {
+			log.Printf("启动内置机器人失败: %v", err)
+		}
+		defer botMgr.Stop()
+	}
+	liveIMBot = appui.NewLiveIMBot(botMgr)
 
 	shell := appui.NewDesktopShell(appui.DesktopOptions{
 		Dispatcher: dispatcher,
 		Deps: appui.Deps{
-			Sites:        siteSource,
-			Contribution: reportService,
-			ChangeImpact: reportService,
-			Portfolio:    reportService,
-			TaskCtl:      DesktopTaskController{Store: taskStore},
-			Content:      DesktopContentSource{Tasks: taskStore, Sites: siteSource},
-			Skills:       appui.LiveSkillSource{},
-			Settings:     appui.LiveSettingsSource{},
-			Overview:     &appui.LiveOverviewRunner{},
-			SkillRunner:  appui.NewLiveSkillRunner(reportService),
+			Sites:         siteSource,
+			Contribution:  reportService,
+			ChangeImpact:  reportService,
+			Portfolio:     reportService,
+			TaskCtl:       DesktopTaskController{Store: taskStore},
+			Content:       DesktopContentSource{Tasks: taskStore, Sites: siteSource},
+			Skills:        appui.LiveSkillSource{},
+			Settings:      appui.LiveSettingsSource{},
+			Overview:      &appui.LiveOverviewRunner{},
+			SkillRunner:   skillRunner,
+			Notifications: liveNotify,
+			Automation:    liveAuto,
+			IMBot:         liveIMBot,
 		},
 	})
 

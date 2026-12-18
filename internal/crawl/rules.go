@@ -10,39 +10,43 @@ import (
 	"unicode/utf8"
 )
 
-// crawlMetaSignals 是从 meta robots 与 X-Robots-Tag 合并出的索引控制信号。
+// crawlMetaSignals 是从 meta robots 与 X-Robots-Tag 合并出的索引与生成式 AI 摘录控制信号。
 type crawlMetaSignals struct {
 	// Noindex 表示页面要求不索引。
 	Noindex bool
 	// Nofollow 表示页面要求不跟踪链接。
 	Nofollow bool
+	// Nosnippet 表示禁止摘录并阻止正文作为 Google AI Overviews / AI Mode 直接输入。
+	Nosnippet bool
+	// MaxSnippet 记录 max-snippet:<n> 指令（如 "0" 或 "160"）。
+	MaxSnippet string
 }
 
 // evaluateMetaRobots 合并 meta[name=robots/googlebot] 与 X-Robots-Tag 的指令。
 func evaluateMetaRobots(headers map[string]string, parsed *parsedPage) crawlMetaSignals {
 	var signals crawlMetaSignals
-	for _, value := range parsed.metaRobots {
-		for _, token := range splitDirectives(value) {
-			switch token {
-			case "noindex", "none":
+	apply := func(raw string) {
+		for _, token := range splitDirectives(raw) {
+			switch {
+			case token == "noindex" || token == "none":
 				signals.Noindex = true
-			case "nofollow":
+			case token == "nofollow":
 				signals.Nofollow = true
+			case token == "nosnippet":
+				signals.Nosnippet = true
+			case strings.HasPrefix(token, "max-snippet:"):
+				signals.MaxSnippet = strings.TrimPrefix(token, "max-snippet:")
 			}
 		}
+	}
+	for _, value := range parsed.metaRobots {
+		apply(value)
 	}
 	for key, value := range headers {
 		if key != "x-robots-tag" && key != "X-Robots-Tag" {
 			continue
 		}
-		for _, token := range splitDirectives(value) {
-			switch token {
-			case "noindex", "none":
-				signals.Noindex = true
-			case "nofollow":
-				signals.Nofollow = true
-			}
-		}
+		apply(value)
 	}
 	return signals
 }
@@ -277,6 +281,7 @@ var (
 	ruleSlowResponse      = rule{"slow_response", "performance", "low", "Slow response"}
 	ruleNoIndex           = rule{"noindex", "indexability", "high", "Page is noindex"}
 	ruleNoFollow          = rule{"nofollow", "indexability", "medium", "Page is nofollow"}
+	ruleAISnippetRestrict = rule{"ai_snippet_restricted", "indexability", "low", "Snippet / Generative AI grounding restricted"}
 	ruleViewportMissing   = rule{"viewport_missing", "mobile", "low", "Viewport meta missing"}
 	ruleLangMissing       = rule{"lang_missing", "international", "low", "HTML lang attribute missing"}
 )
@@ -343,6 +348,19 @@ func evaluateRules(in ruleInput) []RuleFinding {
 		}
 		if in.signals.Nofollow {
 			add(ruleNoFollow, "meta robots 或 X-Robots-Tag 声明 nofollow")
+		}
+		var snippetParts []string
+		if in.signals.Nosnippet {
+			snippetParts = append(snippetParts, "nosnippet")
+		}
+		if in.signals.MaxSnippet == "0" {
+			snippetParts = append(snippetParts, "max-snippet:0")
+		}
+		if in.parsed != nil && in.parsed.dataNosnippetCount > 0 {
+			snippetParts = append(snippetParts, fmt.Sprintf("data-nosnippet (%d 处元素)", in.parsed.dataNosnippetCount))
+		}
+		if len(snippetParts) > 0 {
+			add(ruleAISnippetRestrict, "存在摘录与 Google 生成式 AI 输入限制："+strings.Join(snippetParts, "、")+"（不影响核心索引，但限制对应内容进入 AI Overviews/AI Mode）")
 		}
 		// 软 404：2xx 但正文提示“未找到”，且标题像错误页。
 		if in.parsed != nil {

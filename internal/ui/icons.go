@@ -42,6 +42,9 @@ var (
 		`<path d="M10 7.4v4M10 14h.01"/>`)
 	iconSearch = icon(`<circle cx="8.8" cy="8.8" r="5.6"/>` +
 		`<path d="m13 13 4 4"/>`)
+	iconBot = icon(`<rect x="4" y="6" width="12" height="9.5" rx="2.5"/>` +
+		`<path d="M10 3v3M7.5 10.5h.01M12.5 10.5h.01M7.5 13h5"/>` +
+		`<path d="M2.5 10.5H4M16 10.5h1.5"/>`)
 )
 
 // panelIcon 返回侧栏分区对应的图标。

@@ -13,10 +13,13 @@ import (
 	"syscall"
 	"time"
 
+	"mygo-seo/internal/app"
 	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/imbot"
 	"mygo-seo/internal/localcfg"
 	"mygo-seo/internal/localdb"
+	"mygo-seo/internal/mcp"
 	"mygo-seo/internal/netproxy"
 	"mygo-seo/internal/notify"
 	"mygo-seo/internal/reports"
@@ -55,14 +58,34 @@ func main() {
 	if err != nil {
 		log.Fatalf("读取自动化任务失败: %v", err)
 	}
-	reportService := reports.NewService(reports.ProductionDepsFromEnv())
+	productionDeps := reports.ProductionDepsFromEnv()
+	reportService := reports.NewService(productionDeps)
+	mcpRegistry := contracts.NewRegistryWithExtensions()
+	dispatcher := app.New(mcpRegistry)
+	mcp.RegisterReportHandlersWithDeps(dispatcher, reportService, productionDeps, mcp.ProductionToolDeps())
+	mcp.RegisterExtendedHandlers(dispatcher, reportService, productionDeps)
+	mcp.RegisterAllReportOperations(dispatcher, reportService)
+	mcpServer := mcp.New(mcpRegistry, dispatcher)
+
 	workDir := storeCfg.Path("skill-runs")
 	_ = os.MkdirAll(workDir, 0o700)
 	registry := native.NewRegistry(native.Deps{Reports: reportService, WorkDir: workDir})
 	service := automation.NewService(taskStore, reportAdapter{service: reportService})
 	service.SetSkillRunner(skillAdapter{registry: registry})
+	botMgr, botErr := imbot.NewManager(imbot.ManagerOpts{
+		ConfigDir:  storeCfg.Root,
+		DB:         db,
+		MCP:        mcpServer,
+		Automation: service,
+	})
+	if botErr != nil {
+		log.Printf("初始化内置机器人失败（仅影响机器人接入）: %v", botErr)
+	}
 	service.SetNotifier(func(task automation.Task) {
 		sendNotification(storeCfg, task)
+		if botMgr != nil {
+			botMgr.NotifyTask(task)
+		}
 	})
 
 	heartbeatPath := storeCfg.Path("scheduler-heartbeat.json")
@@ -77,6 +100,14 @@ func main() {
 		return
 	}
 
+	botCtx, botCancel := context.WithCancel(context.Background())
+	defer botCancel()
+	if botMgr != nil {
+		if err := botMgr.Start(botCtx, "scheduler"); err != nil {
+			log.Printf("启动内置机器人失败: %v", err)
+		}
+	}
+
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	ticker := time.NewTicker(*interval)
@@ -85,10 +116,17 @@ func main() {
 	for {
 		select {
 		case <-stop:
+			botCancel()
+			if botMgr != nil {
+				botMgr.Stop()
+			}
 			automation.RemoveHeartbeat(heartbeatPath)
 			log.Printf("常驻调度器已停止")
 			return
 		case now := <-ticker.C:
+			if botMgr != nil {
+				botMgr.ReloadFromDiskIfChanged(botCtx)
+			}
 			ran := service.RunDue(now)
 			if ran > 0 {
 				log.Printf("触发 %d 个计划任务", ran)

@@ -83,19 +83,32 @@ type GA4Data struct {
 	Warnings          []string
 }
 
+// IndexFreshness 记录周频收录快照的保鲜状态（默认 7 天 TTL）。
+type IndexFreshness struct {
+	AsOfDate string `json:"asOfDate,omitempty"`
+	AgeDays  int    `json:"ageDays"`
+	Reused   bool   `json:"reused"`
+	Stale    bool   `json:"stale"`
+}
+
 // IndexSnapshot 是 GSC Page Indexing 的只读结构化快照。
 // Available=false 表示未采集，必须显示未采集，不能用 Sitemap/Inspection 回填。
 type IndexSnapshot struct {
-	Available  bool
-	Indexed    int
-	NotIndexed int
-	Total      int
-	Reasons    map[string]int
-	ReportDate string
-	ObservedAt time.Time
-	Source     string
-	Scope      string
-	Evidence   string
+	Available        bool
+	Indexed          int
+	NotIndexed       int
+	Total            int
+	Reasons          map[string]int
+	ReasonsTotal     int
+	UnexplainedDelta int
+	DeltaTolerance   int
+	ConservationOK   bool
+	Freshness        *IndexFreshness
+	ReportDate       string
+	ObservedAt       time.Time
+	Source           string
+	Scope            string
+	Evidence         string
 }
 
 // SetupStatus 是 setup-check 的本地配置与登录状态。

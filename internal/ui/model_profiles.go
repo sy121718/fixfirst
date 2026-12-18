@@ -41,6 +41,8 @@ type profileForms struct {
 	providerReadError, providerNotice string
 	providerID                        string
 	providerInitial, providerDraft    aicfg.ProviderEditor
+	providerManualModel               string
+	providerModelFilter               string
 	providerCheck                     settingsCheck
 	providerModels                    providerModels
 	roles                             map[string]aicfg.RoleBinding
@@ -73,11 +75,12 @@ type profileForms struct {
 	toolApprovals                     toolApprovalBroker
 }
 
-// providerModels 只保存最近一次“获取可用模型”的结果；成功时合并进草稿，保存时才写盘。
+// providerModels 只保存最近一次“获取可用模型”的候选列表；用户勾选后才进入草稿并写盘。
 type providerModels struct {
-	pending chan providerModelsResult
-	probe   string
-	err     string
+	pending    chan providerModelsResult
+	probe      string
+	candidates []string
+	err        string
 }
 
 type providerModelsResult struct {
@@ -104,7 +107,7 @@ func (m *providerModels) poll(probe string, draft *aicfg.ProviderEditor) bool {
 			m.err = result.err
 		} else {
 			m.err = ""
-			draft.Models = mergeModels(draft.Models, result.list)
+			m.candidates = mergeModels(m.candidates, result.list)
 		}
 	default:
 	}
@@ -223,14 +226,14 @@ func (s *Shell) rolesProblem() string {
 	return ""
 }
 
-// renderModelProfiles 是 AI 设置的本机管理入口。列举、展开、保存均不探测服务。
-func renderModelProfiles(c *ui.Context, s *Shell, t *ui.Theme) {
+// renderProviderSection 是设置页“模型供应商”标签页的核心区块。
+func renderProviderSection(c *ui.Context, s *Shell, t *ui.Theme) {
 	if !s.providersLoaded {
 		s.loadProviders()
 	}
 	busy := s.providerCheck.busy()
 	uiCard(c, t, func() {
-		sectionHeading(c, t, "模型供应商", "一个供应商可保存多个模型")
+		sectionHeading(c, t, "模型供应商", "一个供应商下可配置多个模型，支持 OpenAI 兼容 / Anthropic 兼容 / Ollama")
 		if s.providerReadError != "" {
 			settingsNote(c, s.providerReadError, t.Warning)
 			if ui.Button(c, "重试读取模型供应商").Clicked() {
@@ -238,7 +241,6 @@ func renderModelProfiles(c *ui.Context, s *Shell, t *ui.Theme) {
 			}
 			return
 		}
-		settingsNote(c, "供应商保存地址与密钥；角色只选择供应商和模型。旧连接会在首次保存时自动转为单模型供应商，原文件不删除。", t.TextMuted)
 		for _, p := range s.providerList {
 			row := c.Key(p.ID)
 			ui.Row(row).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
@@ -260,7 +262,7 @@ func renderModelProfiles(c *ui.Context, s *Shell, t *ui.Theme) {
 			})
 		}
 		ui.Row(c).Wrap().Gap(8).Children(func() {
-			if ui.Button(c, "新建模型供应商").Clicked() {
+			if primaryButton(c, "新建模型供应商").Clicked() {
 				s.beginProvider("", providerEditAction)
 			}
 			if ui.Button(c, "刷新模型供应商").Clicked() {
@@ -274,10 +276,40 @@ func renderModelProfiles(c *ui.Context, s *Shell, t *ui.Theme) {
 		}
 		settingsNote(c, s.providerNotice, t.TextMuted)
 	})
-	renderModelRoles(c, s, t)
 	switch {
 	case s.actionOpen(providerEditAction):
 		s.renderProviderEdit(c, t, busy)
+	case s.actionOpen(providerDeleteAction):
+		s.renderAction(c, actionSpec{ID: providerDeleteAction, Title: "删除模型供应商"}, func() {
+			settingsNote(c, "只删除本机供应商「"+s.providerInitial.Name+"」及其保存的模型名。绑定它的角色会显示为未绑定，不会改用其他模型。", t.Warning)
+			settingsNote(c, s.providerNotice, t.TextMuted)
+		}, func() {
+			if ui.Button(c, "确认删除供应商").TextColor(t.Danger).Disabled(busy).Clicked() {
+				if err := s.providerInitial.DeleteProvider(); err != nil {
+					s.providerNotice = err.Error()
+					return
+				}
+				s.providerCheck.result, s.providerNotice = "", "已删除本机供应商。"
+				s.aiWork.chat.profilesLoaded = false
+				s.closeAction()
+				s.loadProviders()
+			}
+		})
+	default:
+		// 取消或离开编辑后，不把新输入的密钥留在已关闭的草稿中。
+		s.providerInitial, s.providerDraft = aicfg.ProviderEditor{}, aicfg.ProviderEditor{}
+		s.providerManualModel, s.providerModelFilter = "", ""
+		s.providerModels.candidates = nil
+	}
+}
+
+// renderSettingsRoles 是设置页独立的“团队角色”标签页（供团队深入分析使用）。
+func renderSettingsRoles(c *ui.Context, s *Shell, t *ui.Theme) {
+	if !s.providersLoaded {
+		s.loadProviders()
+	}
+	renderModelRoles(c, s, t)
+	switch {
 	case s.actionOpen(roleEditAction):
 		s.renderRoleEdit(c, t)
 	case s.actionOpen(customRoleDeleteAction):
@@ -295,25 +327,13 @@ func renderModelProfiles(c *ui.Context, s *Shell, t *ui.Theme) {
 				s.loadProviders()
 			}
 		})
-	case s.actionOpen(providerDeleteAction):
-		s.renderAction(c, actionSpec{ID: providerDeleteAction, Title: "删除模型供应商"}, func() {
-			settingsNote(c, "只删除本机供应商「"+s.providerInitial.Name+"」及其保存的模型名。绑定它的角色会显示为未绑定，不会改用其他模型。", t.Warning)
-			settingsNote(c, s.providerNotice, t.TextMuted)
-		}, func() {
-			if ui.Button(c, "确认删除供应商").TextColor(t.Danger).Disabled(busy).Clicked() {
-				if err := s.providerInitial.DeleteProvider(); err != nil {
-					s.providerNotice = err.Error()
-					return
-				}
-				s.providerCheck.result, s.providerNotice = "", "已删除本机供应商。"
-				s.closeAction()
-				s.loadProviders()
-			}
-		})
-	default:
-		// 取消或离开编辑后，不把新输入的密钥留在已关闭的草稿中。
-		s.providerInitial, s.providerDraft = aicfg.ProviderEditor{}, aicfg.ProviderEditor{}
 	}
+}
+
+// renderModelProfiles 保留给旧测试入口，同时绘制供应商与团队角色。
+func renderModelProfiles(c *ui.Context, s *Shell, t *ui.Theme) {
+	renderProviderSection(c, s, t)
+	renderSettingsRoles(c, s, t)
 }
 
 func renderModelRoles(c *ui.Context, s *Shell, t *ui.Theme) {
@@ -919,20 +939,26 @@ func (s *Shell) renderProviderEdit(c *ui.Context, t *ui.Theme, busy bool) {
 		settingsNote(c, "保存仅写入本机 model-providers.json（0600），不会联网。获取模型列表会向当前填写的地址发送只读请求（可能需要 API Key），只读取模型名。", t.TextMuted)
 		settingsInput(c, t, "供应商名称", &d.Name, "例如：DeepSeek", false)
 		idx := 0
-		if d.Backend == ai.BackendOllama {
+		switch d.Backend {
+		case ai.BackendAnthropic:
 			idx = 1
+		case ai.BackendOllama:
+			idx = 2
 		}
 		formField(c, t, "连接后端", func() {
-			if segmented(c, &idx, "OpenAI 兼容", "Ollama").Label("连接后端").Changed() {
-				d.Backend = []ai.Backend{ai.BackendOpenAI, ai.BackendOllama}[idx]
+			if segmented(c, &idx, "OpenAI 兼容", "Anthropic 兼容", "Ollama").Label("连接后端").Changed() {
+				d.Backend = []ai.Backend{ai.BackendOpenAI, ai.BackendAnthropic, ai.BackendOllama}[idx]
 			}
 		})
 		hint := "留空使用 " + ai.DefaultOpenAIBaseURL
-		if d.Backend == ai.BackendOllama {
+		switch d.Backend {
+		case ai.BackendAnthropic:
+			hint = "例如 https://api.deepseek.com/anthropic（留空用 " + ai.DefaultAnthropicBaseURL + "）"
+		case ai.BackendOllama:
 			hint = "留空使用 " + ai.DefaultOllamaBaseURL
 		}
 		settingsInput(c, t, "服务基址", &d.BaseURL, hint, false)
-		if d.Backend == ai.BackendOpenAI || d.NewKey != "" {
+		if d.Backend != ai.BackendOllama || d.NewKey != "" {
 			hint := "输入新密钥，仅保存在本机"
 			if s.providerID != "" {
 				hint = "同一地址留空沿用原密钥；换地址须重新输入"
@@ -947,11 +973,60 @@ func (s *Shell) renderProviderEdit(c *ui.Context, t *ui.Theme, busy bool) {
 				ui.Text(c, "正在读取模型列表…").FontSize(12).TextColor(t.TextMuted)
 			}
 		})
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.TextInput(c, &s.providerManualModel).FillWidth().Label("手动添加模型").Placeholder("例如 deepseek-flash 或 deepseek-v4-pro")
+			if ui.Button(c, "添加模型").Clicked() {
+				name := strings.TrimSpace(s.providerManualModel)
+				if name != "" {
+					if !slices.Contains(d.Models, name) {
+						d.Models = append(d.Models, name)
+					}
+					s.providerModels.candidates = mergeModels(s.providerModels.candidates, []string{name})
+					s.providerManualModel = ""
+				}
+			}
+		})
 		settingsNote(c, s.providerModels.err, t.Warning)
-		if len(d.Models) > 0 {
-			settingsNote(c, fmt.Sprintf("草稿中共 %d 个模型：%s", len(d.Models), modelPreview(d.Models)), t.TextMuted)
+		candidates := mergeModels(d.Models, s.providerModels.candidates)
+		if len(candidates) > 0 {
+			ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, fmt.Sprintf("勾选要启用的模型（已选 %d / %d）", len(d.Models), len(candidates))).FontSize(12).TextColor(t.TextMuted).Grow(1).MinWidth(0)
+				if ui.Button(c, "全选").Padding(3, 8).Radius(6).Clicked() {
+					d.Models = append([]string(nil), candidates...)
+				}
+				if ui.Button(c, "清空").Padding(3, 8).Radius(6).Clicked() {
+					d.Models = nil
+				}
+			})
+			if len(candidates) > 8 {
+				ui.TextInput(c, &s.providerModelFilter).FillWidth().Label("筛选模型").Placeholder("输入关键词筛选模型…")
+			}
+			filter := strings.ToLower(strings.TrimSpace(s.providerModelFilter))
+			selectedSet := make(map[string]bool, len(d.Models))
+			for _, m := range d.Models {
+				selectedSet[m] = true
+			}
+			ui.Scroll(c).FillWidth().Height(220).Children(func() {
+				ui.Column(c).FillWidth().Gap(4).Children(func() {
+					for _, m := range candidates {
+						if filter != "" && !strings.Contains(strings.ToLower(m), filter) {
+							continue
+						}
+						checked := selectedSet[m]
+						if ui.Checkbox(c, &checked, m).Changed() {
+							if checked {
+								if !slices.Contains(d.Models, m) {
+									d.Models = append(d.Models, m)
+								}
+							} else {
+								d.Models = slices.DeleteFunc(d.Models, func(v string) bool { return v == m })
+							}
+						}
+					}
+				})
+			})
 		} else {
-			settingsNote(c, "尚未保存模型。可先获取列表，角色也可以手动填写模型名。", t.TextMuted)
+			settingsNote(c, "尚未添加模型。可点击「获取可用模型」后勾选，或上方手动添加。", t.TextMuted)
 		}
 		if err := d.Validate(); err != nil {
 			settingsNote(c, err.Error(), t.Warning)

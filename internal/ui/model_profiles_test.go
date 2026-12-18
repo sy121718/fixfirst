@@ -52,7 +52,9 @@ func TestModelProviderFetchSaveEditDelete(t *testing.T) {
 		t.Fatal("填写表单不应联网")
 	}
 	clickProfile(t, tt, "获取可用模型")
-	waitSettingsText(t, tt, "草稿中共 2 个模型")
+	waitSettingsText(t, tt, "勾选要启用的模型（已选 0 / 2）")
+	clickProfile(t, tt, "全选")
+	waitSettingsText(t, tt, "勾选要启用的模型（已选 2 / 2）")
 	if list, err := aicfg.Providers(); err != nil || len(list) != 0 {
 		t.Fatal("获取模型列表不应保存供应商")
 	}
@@ -95,7 +97,7 @@ func TestModelRoleEditorSavesModelPromptAndParams(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := NewShell(Deps{})
-	tt := settingsTester(s, renderSettingsAI)
+	tt := settingsTester(s, renderSettingsRoles)
 	tt.SetSize(1100, 1600)
 	tt.Frame()
 	for _, role := range aicfg.RoleKeys {
@@ -163,7 +165,7 @@ func TestModelCustomRoleAppearsAndSaves(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := NewShell(Deps{})
-	tt := settingsTester(s, renderSettingsAI)
+	tt := settingsTester(s, renderSettingsRoles)
 	tt.SetSize(1100, 1800)
 	tt.Frame()
 	if !tt.HasText("自定义角色") || !tt.HasText("转化路径分析员") || !tt.HasText("提示词 "+version.ID) {

@@ -55,6 +55,7 @@ func RegisterBrowserOperations(dispatcher *app.Dispatcher, tools *Tools) {
 		Operation("dom.read"):     tools.domRead,
 		Operation("dom.snapshot"): tools.domSnapshot,
 		Operation("render"):       tools.render,
+		Operation("visual.audit"): tools.visualAudit,
 	}
 	for name, handler := range handlers {
 		dispatcher.Register(name, handler)

@@ -104,6 +104,7 @@ func Open(db *sql.DB) (*Store, error) {
 			return nil, fmt.Errorf("初始化对话表失败: %w", err)
 		}
 	}
+	_, _ = db.Exec(`ALTER TABLE ai_chat_sessions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0`)
 	return &Store{db: db}, nil
 }
 
@@ -139,7 +140,7 @@ func (s *Store) Sessions(ctx context.Context, scope Scope, limit int) ([]Session
 		limit = 100
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id,title,profile_id,created_at,updated_at
-		FROM ai_chat_sessions WHERE workspace_id=? AND site_key=? ORDER BY updated_at DESC, id DESC LIMIT ?`,
+		FROM ai_chat_sessions WHERE workspace_id=? AND site_key=? AND archived=0 ORDER BY updated_at DESC, id DESC LIMIT ?`,
 		scope.WorkspaceID, scope.SiteKey, limit)
 	if err != nil {
 		return nil, err
@@ -158,6 +159,16 @@ func (s *Store) Sessions(ctx context.Context, scope Scope, limit int) ([]Session
 		out = append(out, session)
 	}
 	return out, rows.Err()
+}
+
+// ArchiveSession 归档指定对话，归档后不再出现在默认会话列表中。
+func (s *Store) ArchiveSession(ctx context.Context, scope Scope, id string) error {
+	if !scope.Valid() || strings.TrimSpace(id) == "" {
+		return fmt.Errorf("归档对话缺少有效标识")
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE ai_chat_sessions SET archived=1, updated_at=? WHERE id=? AND workspace_id=? AND site_key=?`,
+		time.Now().UTC().UnixNano(), id, scope.WorkspaceID, scope.SiteKey)
+	return err
 }
 
 // Session 返回一次对话。

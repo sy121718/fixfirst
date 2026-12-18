@@ -56,3 +56,19 @@ func TestMetadataThresholds(t *testing.T) {
 		}
 	}
 }
+
+func TestAISnippetRestrictions(t *testing.T) {
+	parsed := parseHTML(`<html lang="en"><head><meta name="robots" content="index, nosnippet, max-snippet:0"><title>Example Page Title With Enough Length</title><meta name="description" content="`+strings.Repeat("a", 120)+`"><meta name="viewport" content="width=device-width"></head><body><h1>Heading</h1><div data-nosnippet>Private block</div><p>`+strings.Repeat("word ", 210)+`</p></body></html>`, "https://example.com/p")
+	signals := evaluateMetaRobots(nil, parsed)
+	if !signals.Nosnippet || signals.MaxSnippet != "0" || parsed.dataNosnippetCount != 1 {
+		t.Fatalf("未正确解析 AI 摘录控制信号: signals=%+v dataNosnippet=%d", signals, parsed.dataNosnippetCount)
+	}
+	ids := ruleIDs(evaluateRules(ruleInput{
+		status:  200,
+		parsed:  parsed,
+		signals: signals,
+	}))
+	if !ids["ai_snippet_restricted"] {
+		t.Fatalf("期望命中 ai_snippet_restricted: %+v", ids)
+	}
+}

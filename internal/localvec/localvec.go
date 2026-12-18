@@ -14,10 +14,17 @@ const (
 	Dimensions = 256
 	// Space 是当前本地特征向量的空间标识。
 	Space = "local-feature-v1"
+	// SpaceV2 是增加英文字符三元组的独立特征空间。
+	SpaceV2 = "local-feature-v2"
 )
 
 // Vector 生成文本的本地特征向量并做 L2 归一化。
-func Vector(text string) []float32 {
+func Vector(text string) []float32 { return vector(text, false) }
+
+// VectorV2 生成独立的 v2 向量，不改变记忆库使用的 Vector。
+func VectorV2(text string) []float32 { return vector(text, true) }
+
+func vector(text string, trigrams bool) []float32 {
 	text = strings.ToLower(strings.TrimSpace(text))
 	if text == "" {
 		return nil
@@ -34,6 +41,11 @@ func Vector(text string) []float32 {
 	flushLatin := func() {
 		if len(latin) > 1 {
 			add(string(latin))
+		}
+		if trigrams {
+			for i := 0; i+3 <= len(latin); i++ {
+				add("3:" + string(latin[i:i+3]))
+			}
 		}
 		latin = latin[:0]
 	}

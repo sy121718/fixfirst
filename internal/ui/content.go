@@ -125,10 +125,35 @@ type ContentItem struct {
 	WaitingReason string
 }
 
-// renderContentCenter 绘制内容/GEO 面板。
+// renderContentCenter 绘制内容/GEO 面板；接入本地文章库时提供“本地文章库 / 站点内容”切换。
 // 只有拿到审批与读回结果后才显示为已发布；模型文本不作为完成依据。
 func renderContentCenter(c *ui.Context, s *Shell) {
 	t := c.Theme()
+	if s.dep.Articles != nil {
+		if s.contentTab == "" {
+			s.contentTab = "library"
+		}
+		ui.Row(c).Gap(8).Wrap().Children(func() {
+			if s.contentTab == "library" {
+				if primaryButton(c, "本地文章库").Clicked() {
+					s.contentTab = "library"
+				}
+			} else if ui.Button(c, "本地文章库").Clicked() {
+				s.contentTab = "library"
+			}
+			if s.contentTab == "geo" {
+				if primaryButton(c, "站点内容 / GEO").Clicked() {
+					s.contentTab = "geo"
+				}
+			} else if ui.Button(c, "站点内容 / GEO").Clicked() {
+				s.contentTab = "geo"
+			}
+		})
+		if s.contentTab == "library" {
+			renderArticleLibrary(c, s)
+			return
+		}
+	}
 	if s.currentSite == nil {
 		emptyState(c, t, StatusDependencyMissing, "先选择站点",
 			"内容工作项按站点作用域管理。", func() {

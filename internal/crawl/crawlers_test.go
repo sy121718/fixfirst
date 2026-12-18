@@ -22,8 +22,8 @@ func TestCrawlerMatrixHas8SearchAnd22AI(t *testing.T) {
 			t.Fatalf("未知爬虫类别: %s", c.Kind)
 		}
 	}
-	if search != 8 || ai != 22 {
-		t.Fatalf("爬虫数 = %d 搜索引擎 / %d AI，期望 8/22", search, ai)
+	if search != 8 || ai != 23 {
+		t.Fatalf("爬虫数 = %d 搜索引擎 / %d AI，期望 8/23", search, ai)
 	}
 }
 
@@ -32,7 +32,7 @@ func TestCrawlerMatrixFallBackChain(t *testing.T) {
 	if apple == nil || apple.Fallback != "Googlebot" {
 		t.Fatalf("Applebot 应继承 Googlebot 规则: %+v", apple)
 	}
-	if FindCrawler("GPTBot") == nil || FindCrawler("Google-Extended") == nil ||
+	if FindCrawler("GPTBot") == nil || FindCrawler("Google-Extended") == nil || FindCrawler("GoogleOther") == nil ||
 		FindCrawler("Claude-SearchBot") == nil || FindCrawler("PerplexityBot") == nil {
 		t.Fatal("缺少关键 AI 爬虫")
 	}

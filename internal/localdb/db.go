@@ -4,6 +4,7 @@ package localdb
 
 import (
 	"database/sql"
+	_ "embed"
 	"fmt"
 	"os"
 	"strings"
@@ -95,15 +96,19 @@ func OpenReadOnlyDefault() (*sql.DB, error) {
 	return readOnlyDB, nil
 }
 
-// localTables 是 migrate 负责创建的全部表。只读池建立前要确认它们都已存在，
-// 否则只读查询会碰到缺表；ai_chat_messages 由 aichat 包懒建，只读池不消费它。
+//go:embed articles.sql
+var articleSchema string
+
+// localTables 是 migrate 负责创建、且只读池依赖的表。
 var localTables = []string{
 	"automation_tasks", "automation_schedules", "memory_entries",
 	"rank_keywords", "rank_checks",
 	"knowledge_documents", "knowledge_bases", "knowledge_versions",
-	"knowledge_chunks", "knowledge_embeddings", "knowledge_runs", "knowledge_hits",
+	"knowledge_chunks", "knowledge_embeddings", "knowledge_runs", "knowledge_hits", "knowledge_reference_metadata",
 	"api_cache", "gsc_quota", "change_log",
 	"research_runs", "research_rows", "research_tasks", "research_projects", "research_batches",
+	"articles", "article_runs", "article_run_stages", "article_reviews", "article_variants", "article_products",
+	"skill_snapshots", "article_skill_reads", "site_policies", "publish_channels", "publish_targets", "publish_attempts", "publish_preparations",
 }
 
 // ensureMigrated 在只读池建立前确认表已就绪；缺表时用临时写连接复用 migrate 建表。
@@ -202,6 +207,7 @@ func migrate(db *sql.DB) error {
 			category TEXT NOT NULL DEFAULT 'uncategorized',
 			tags TEXT NOT NULL DEFAULT '',
 			status TEXT NOT NULL DEFAULT 'active',
+			kb_id TEXT NOT NULL DEFAULT '',
 			current_version_id TEXT NOT NULL,
 			version_no INTEGER NOT NULL,
 			sha256 TEXT NOT NULL,
@@ -269,6 +275,20 @@ func migrate(db *sql.DB) error {
 			semantic_score REAL NOT NULL DEFAULT 0
 		)`,
 		`CREATE INDEX IF NOT EXISTS knowledge_hits_run ON knowledge_hits(run_id)`,
+		`CREATE TABLE IF NOT EXISTS knowledge_reference_metadata (
+			document_id TEXT PRIMARY KEY REFERENCES knowledge_documents(id),
+			content_sha256 TEXT NOT NULL,
+			reference_id TEXT NOT NULL,
+			market TEXT NOT NULL,
+			fact_class TEXT NOT NULL,
+			source_grade TEXT NOT NULL,
+			last_verified TEXT NOT NULL,
+			ttl_days INTEGER NOT NULL,
+			expires_at TEXT NOT NULL,
+			freshness TEXT NOT NULL,
+			snapshot_sha256 TEXT NOT NULL,
+			quarantined INTEGER NOT NULL DEFAULT 0
+		)`,
 		`CREATE TABLE IF NOT EXISTS api_cache (
 			key TEXT PRIMARY KEY,
 			payload BLOB NOT NULL,
@@ -427,6 +447,11 @@ func migrate(db *sql.DB) error {
 	for _, statement := range []string{
 		`ALTER TABLE research_runs ADD COLUMN batch_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE research_runs ADD COLUMN view TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE knowledge_documents ADD COLUMN category TEXT NOT NULL DEFAULT 'uncategorized'`,
+		`ALTER TABLE knowledge_documents ADD COLUMN tags TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE knowledge_documents ADD COLUMN status TEXT NOT NULL DEFAULT 'active'`,
+		`ALTER TABLE knowledge_documents ADD COLUMN kb_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE knowledge_hits ADD COLUMN semantic_score REAL NOT NULL DEFAULT 0`,
 	} {
 		if _, err := db.Exec(statement); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return fmt.Errorf("升级本地数据库失败: %w", err)
@@ -435,7 +460,15 @@ func migrate(db *sql.DB) error {
 	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS research_runs_batch ON research_runs(workspace_id, site_key, batch_id, started_at DESC)`); err != nil {
 		return fmt.Errorf("创建研究批次索引失败: %w", err)
 	}
-	return nil
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(articleSchema); err != nil {
+		return fmt.Errorf("初始化文章库失败: %w", err)
+	}
+	return tx.Commit()
 }
 
 // chmodFiles 把数据库与 WAL 文件收紧到 0600。

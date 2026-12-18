@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/aicfg"
+	"mygo-seo/internal/articlelib"
 	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/dashboard"
@@ -36,31 +37,36 @@ type JobEvent struct {
 // Deps 是桌面操作面的全部注入依赖。
 // 未注入的依赖在对应面板显示 dependency_missing，而不是伪造数据。
 type Deps struct {
-	Sites         SiteSource
-	Tasks         TaskSource
-	Events        EventSource
-	TaskCtl       TaskController
-	Reports       ReportRunner
-	Contribution  ContributionSource
-	ChangeImpact  ChangeImpactSource
-	Portfolio     PortfolioSource
-	Approvals     ApprovalSource
-	Content       ContentSource
-	Skills        SkillSource
-	Settings      SettingsSource
-	Audit         AuditSource
-	AuthLogin     AuthLoginSource
-	Overview      dashboard.Runner
-	Automation    AutomationSource
-	Preferences   PreferencesSource
-	Memory        MemorySource
-	SkillRunner   automation.SkillRunner
-	Notifications NotificationSource
-	Rankings      RankSource
-	Research      ResearchSource
-	Documents     DocumentSource
-	Cache         DataCache
-	Sitemap       SitemapSource
+	Sites             SiteSource
+	Tasks             TaskSource
+	Events            EventSource
+	TaskCtl           TaskController
+	Reports           ReportRunner
+	Contribution      ContributionSource
+	ChangeImpact      ChangeImpactSource
+	Portfolio         PortfolioSource
+	Approvals         ApprovalSource
+	Content           ContentSource
+	Skills            SkillSource
+	Settings          SettingsSource
+	Audit             AuditSource
+	AuthLogin         AuthLoginSource
+	Overview          dashboard.Runner
+	Automation        AutomationSource
+	Preferences       PreferencesSource
+	Memory            MemorySource
+	SkillRunner       automation.SkillRunner
+	Notifications     NotificationSource
+	IMBot             IMBotSource
+	Rankings          RankSource
+	Research          ResearchSource
+	Documents         DocumentSource
+	Cache             DataCache
+	Sitemap           SitemapSource
+	Articles          *articlelib.Store
+	ArticleSecrets    articlelib.SecretStore
+	ArticlePreviewDir string
+	OpenPreview       func(string) error
 
 	OpenWorkspaceDB func() (*sql.DB, error)
 	// OpenWorkspaceReadDB 是本机档案/证据库的只读入口；未注入时由 desktop 装配，
@@ -133,6 +139,7 @@ type Shell struct {
 	opsForms
 	settingsForms
 	networkForms
+	imbotForms
 	auditForms
 	profileForms
 	workspaceStorage
@@ -145,6 +152,9 @@ type Shell struct {
 	skillsCache   panelCache[[]Skill]
 	settingsCache panelCache[Settings]
 	content       contentState
+	contentTab    string
+	articles      articleLibState
+	indexSnap     indexSnapshotImportState
 
 	// 面板只读数据的异步快照骨架：render 路径只读内存，取数在后台 goroutine。
 	sitesSnap    snapshotState[sitesSnapshot]
@@ -1158,9 +1168,24 @@ func (s *Shell) Render(c *ui.Context) {
 	}
 }
 
+// isFullViewportAIChat 表示当前处于桌面宽屏的 AI 对话模式：
+// 对话区直接占满剩余视口高度，不在外层再套页面级滚动条。
+func (s *Shell) isFullViewportAIChat(compact bool) bool {
+	return !compact && s.panel == PanelAI && s.aiWork.view == "" && s.aiWork.mode != 1
+}
+
 // renderMainColumn 绘制标题栏、全局提示与滚动内容。
 func (s *Shell) renderMainColumn(c *ui.Context, t *ui.Theme, compact bool) {
-	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+		if s.isFullViewportAIChat(compact) {
+			if s.errText != "" {
+				s.renderErrorBanner(c, t)
+			}
+			ui.Column(c).Grow(1).FillWidth().MinHeight(0).Padding(10, 20, 14).Gap(10).Children(func() {
+				s.renderPanel(c)
+			})
+			return
+		}
 		s.renderHeader(c, t)
 		// 站点与概览会把失败原因与重试操作放在内容区，避免重复横幅。
 		if s.errText != "" && s.panel != PanelSites && s.panel != PanelOverview {
@@ -1172,7 +1197,7 @@ func (s *Shell) renderMainColumn(c *ui.Context, t *ui.Theme, compact bool) {
 			if compact {
 				content.Padding(12, 20, 24)
 			} else {
-				content.MaxWidth(1320).Margin(0, ui.Auto).Padding(16, 32, 32)
+				content.MaxWidth(1320).Margin(0, ui.Auto).Padding(12, 32, 32)
 			}
 			content.Children(func() { s.renderPanel(c) })
 		})
@@ -1357,19 +1382,14 @@ func panelHint(panel string) string {
 
 // renderHeader 绘制大标题、当前站点切换与刷新入口。
 func (s *Shell) renderHeader(c *ui.Context, t *ui.Theme) {
-	padding := float32(32)
-	titleSize := float32(26)
+	padding := float32(28)
+	titleSize := float32(22)
 	if compactLayout(c) {
-		padding, titleSize = 20, 22
+		padding, titleSize = 20, 20
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(16).Padding(24, padding, 12).
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Padding(12, padding, 8).
 		Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, panelLabel(s.panel)).FontSize(titleSize).FontWeight(600)
-				if hint := panelHint(s.panel); hint != "" {
-					ui.Text(c, hint).FontSize(12).TextColor(t.TextMuted)
-				}
-			})
+			ui.Text(c, panelLabel(s.panel)).FontSize(titleSize).FontWeight(600).Grow(1).MinWidth(0)
 			if len(s.sites) > 0 && !compactLayout(c) && s.panel != PanelSiteDetail && s.panel != PanelAI {
 				label := "选择站点"
 				if s.currentSite != nil {

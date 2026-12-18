@@ -34,3 +34,15 @@
 ## Go 标准库与间接依赖
 
 Go 模块依赖及其许可证以 `go.sum` 与实际发行清单为准；发行前须由 T12 汇总核对。
+
+## gorilla/websocket
+
+- 许可：BSD-2-Clause License
+- 模块：`github.com/gorilla/websocket`
+- 用途：内置 QQ OneBot v11 正向/反向 WebSocket 通信。
+
+## larksuite/oapi-sdk-go/v3
+
+- 许可：MIT License
+- 模块：`github.com/larksuite/oapi-sdk-go/v3`
+- 用途：内置飞书/Lark 开放平台 WebSocket 长连接与 IM 消息收发。

@@ -42,12 +42,13 @@ func Entries() []memory.Entry {
 		},
 		{
 			slug:  "data-contract",
-			title: "SEO 数据口径红线：禁止补 0、索引守恒、曝光与 UV 的唯一来源",
+			title: "SEO 数据口径红线：禁止补 0、周频收录与守恒容差、曝光与 UV 的唯一来源",
 			text: `数据口径必须区分“真实 0”“未采集”“失败”：
 - 没有证据时写“未采集”，禁止补 0、估算、沿用昨日或倒填历史。
 - 只有接口明确返回数值 0 才能写 0。
 - 全站收录的唯一汇总来源是 GSC 网页索引编制快照；sitemap 数量、单 URL Inspection、抓取结果只能做辅助证据。
-- 索引守恒：indexed + not_indexed = total，且未收录原因合计必须等于 not_indexed；不守恒时只保留原始读数，不写快照。
+- 收录快照采用周频采集 + 7 天保鲜期（freshness 标注 as_of_date / age_days / reused）；非采集日复用 7 天内最新快照并在报告中注明“数据截至 <report_updated_date>”。GA4/GSC 单日暴跌超 40% 或 Sitemap 异常时打破周频立即重采。
+- 索引守恒：indexed + not_indexed = total；由于 GSC 未收录原因明细行在大站上偶有轻微差额，原因合计允许容差 max(5, 1% of not_indexed)，超限时保留原始读数且不写入正式快照。
 - 曝光绩效使用 GSC daily 维度的全站总曝光，不用 query 行合计代替。
 - UV 使用 GA4 daily.users（去重用户），不等于点击，也不等于会话。
 - report_updated_date（报告更新时间）与 observed_at（采集时间）必须分开记录。
@@ -91,31 +92,42 @@ func Entries() []memory.Entry {
 		},
 		{
 			slug:  "content-quality-gate",
-			title: "内容质量与独立审核门禁",
-			text: `内容生产门禁（可按项目调整）：
-- 每篇 6–10 个疑问式 H2，首段直接回答核心问题。
-- 内链按“覆盖”而非固定配额：正文提到的每个有活页面的实体至少链接一次；同一目标不重复堆链；产品/购买/对比页至少一条向上 pillar 与一条转化页链接。
-- 新文章发布后要有 2–3 篇同簇旧文回链，否则容易成为孤儿页。
-- 写作与审核角色分离；审核使用独立 rubric，默认总分门槛 90/100，并检查硬失败项。
-- 审核结果绑定 draft 的 SHA-256 与字节数，避免审核后内容被替换。
-- 事实与来源分层：Measured / User-provided / Estimated；不可得标 N/A，不能编造。
-- 不设统一最低字数，不以关键词密度作为目标；先满足意图与信息增量。`,
+			title: "内容质量与独立审核门禁（Schema v3 + 2026-12 Core Update）",
+			text: `内容生产与审核门禁（Schema v3，用 9 项确定性 pass/fail 取代旧 90/100 整数打分）：
+- 选题与意图：必须面向有真实检索需求（词库搜索量或 GSC 展现）的查询，且博客文体不蚕食已有产品/分类页；拒绝零需求目录凑数文与门页。
+- 复杂问句与精准埋词：每篇 brief 明确 1 个主词、3–6 个副词/长尾/本地口语词、1 个复杂买家主问题 + 3–5 个 Query Fan-out 子问题；主词自然落在 SEO Title/H1/slug/首 100 词/Meta/至少 1 个核心 H2/主图 alt，副词自然分布在 H2/H3/表格/FAQ/锚文本，严禁机械堆词。
+- 结构与可读性：按文体设计 5–8 个自然 H2（不强塞 10 个机械疑问式 H2），核心 H2 首 1–2 句采用 Answer-First 可直接抽取；首屏配备 .seo-summary-card 速览结论；单段不超过 120 词，禁止单节 4+ 连续 <p> 或跨标题 7+ 连续 <p> 文本墙；正文不含 <h1>。
+- 事实与分层 TTL：所有实质断言可回溯到 brief 的 Claim Ledger；kb_tier1 动态法规 30 天、标准/品牌规格 365 天，kb_site 14 天，实时价格/库存 24 小时；正文禁止残留 (C1)/(S1) 内部标记；非 hands_on_tested 模式禁止伪造“we tested / our lab tests”亲测措辞。
+- 内链与隔离：严格单站隔离，禁止引用 quarantine_do_not_cite URL；在售商品指南/对比文通过 .seo-product-card 连接到规范商品页并配品牌/分类 Hub 内链；新文上线后从同簇旧文回链 2–3 条。
+- 角色分离与绑定：写作与审核必须为不同角色，审核结果绑定正文与渲染结果的 SHA-256 及策略摘要。`,
 		},
 		{
 			slug:  "geo-checks",
-			title: "GEO / AI 搜索优化检查清单",
-			text: `页面级 GEO 检查建议：
-1. 首段 100 字内给出直接答案。
-2. 关键结论带数字、单位与时间范围。
-3. 引用官方或一手来源，并给出来源名称。
-4. 保留有意义的原文引语，避免二次改写失真。
-5. 段落可被独立理解，避免大量代词。
-6. 表格与列表承载对比信息。
-7. 标注内容更新时间与适用范围。
-8. 不堆砌关键词或同义重复。
-9. 提供竞品没有的独占事实、数据或经验。
-10. 覆盖用户问题的 fan-out（子问题），每个子问题有对应段落。
-证据标签：Measured、User-provided、Calculated、Estimated、Proxy、Simulated；估算值只用于优先级，不承诺排名或 AI 引用。`,
+			title: "GEO / Google 生成式 AI 搜索官方基准与控制矩阵",
+			text: `基于 Google Search Central 官方文档（AI Features & Gen-AI Controls）：
+1. 核心机制：AI Overviews 与 AI Mode 构建在 Google 核心搜索排名系统之上，依赖查询时 RAG（建立事实依据，区别于模型预训练）与 Query Fan-out（并发扇出子问题）。
+2. 官方最佳实践：提供非同质化、一手数据与独特信息增量；一页完整回答复杂多步问题及其 3–5 个 Fan-out 子问题（严禁为每个扇出词铺薄门页，会被判 Scaled Content Abuse）；配高质量图文、清晰语义 HTML 与干净的电商/商家 Feed。
+3. 官方辟谣 5 类无效 GEO 技巧：Google 搜索不使用 llms.txt 作为排名/引用信号；无需为 AI 刻意切碎段落（按人类可读性排版即可）；无需扭曲语感专门“为 AI 改写”；买/刷全网虚假品牌提及会被反垃圾过滤；无需特殊 AI 专用 schema.org（保持标准 Article/Product/BreadcrumbList/Organization/可见 FAQPage 即可）。
+4. 6 场景技术控制矩阵：Search Console 生成式 AI 控制管 AI Overviews/AI Mode/Discover AI；robots.txt 的 Google-Extended 管模型训练与非搜索 AI 产品（如 Gemini 应用）；GoogleOther 管非搜索研发抓取；data-nosnippet / nosnippet / max-snippet 管页面或段落级摘录与 AI 直接输入；noindex 同时移出核心搜索与 AI 答案。
+5. Agentic Web 就绪：浏览器 AI 智能体依赖视觉渲染、DOM 结构与无障碍树，WCAG 对比度、清晰标题层级与语义标签直接提升智能体可用性。`,
+		},
+		{
+			slug:  "google-search-essentials",
+			title: "Google Search Essentials、6 条反垃圾红线与 9 大官方辟谣",
+			text: `Google Search Essentials 三大支柱与红线：
+1. 技术底线：目标 URL 返回 HTTP 200，不被 robots.txt 或误配 noindex 阻挡，不阻挡渲染必需的 CSS/JS；优先用 301 与自引用 canonical 去重；使用可读短路径与按更新频率分组的目录结构。
+2. 6 条 Spam Policies 硬红线：Scaled Content Abuse（批量薄文/为每个 Fan-out 词铺门页）、Doorway Abuse（仅替换地名/词序的近重复页）、Keyword Stuffing（堆砌关键词）、Hidden Text / Cloaking（隐形文字或对 Googlebot 与用户展示不同主内容）、Link Spam（操纵外链或漏标 sponsored/ugc/nofollow）、Site Reputation Abuse（偏离主业借域名权重发推广文）。
+3. 官方明确无需纠结的 9 大 SEO 误区：meta keywords 完全无效；堆词有害；域名/路径精确匹配词对排名直接影响微弱；不存在理想字数上下限；子域名与子目录按业务便利选；不必迷信 PageRank；自有站重复内容不触发人工惩罚（仅浪费抓取预算）；顺序标题层级利于无障碍而非排名硬惩罚；E-E-A-T 是概念框架而非单一直接排名因子。
+4. December 2026 Core Update 对齐：聚焦更长更复杂的查询与个性化，核心应对是用单篇深度页完整解决多维问题 + 精准自然埋词，并在 GSC 中跟踪 >= 5 词的复杂长问句表现。`,
+		},
+		{
+			slug:  "m3-visual-hygiene",
+			title: "Material Design 3 排版与色彩无障碍规范 + PageSpeed 口径",
+			text: `WordPress 适配版 M3 视觉卫生与 PageSpeed 验证口径：
+1. 字体零额外请求与零 CLS：正文与组件一律 font-family: inherit 继承宿主主题字体，严禁在文章 HTML 中注入 Google Fonts <link> 或 @import，避免破坏 LCP/CLS。
+2. 语义字阶与标题层级：正文仅使用 <h2> -> <h3> 严格递减（不跳级、不含 <h1>）；正文 <p>/<li> 基准 >= 16px、行高 1.55–1.65，单段 <= 85 词（硬上限 120 词）。
+3. WCAG AA/AAA 中性色角色：表面白 #ffffff、浅卡片容器 #f8fafc（.seo-summary-card/.seo-product-card/.seo-split-grid）、表头/徽章 #f1f5f9/#e2e8f0、边框 #cbd5e1/#e2e8f0、主文字 #0f172a（AAA）、次文字 #334155（AAA，小字禁用 #64748b/#94a3b8）、安全链接蓝 #005fcc/#1d4ed8（>= 6:1）、提示块 #fffbeb + #b45309。
+4. PageSpeed 量化验收：严格区分 CrUX 28 天实测 CWV（LCP <= 2500ms、INP <= 200ms、CLS <= 0.1，辅助 FCP/TTFB）与 Lighthouse 实验室数据（TBT 作为 INP 主线程代理，TTI 已属 legacy 诊断项而非 CWV）；移动端与桌面端分开汇报，并用 color-contrast、heading-order、image-alt、link-name、tap-targets、font-display 验收视觉与无障碍质量。`,
 		},
 		{
 			slug:  "internal-links",

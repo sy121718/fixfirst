@@ -45,12 +45,15 @@ func renderSettingsAI(c *ui.Context, s *Shell, t *ui.Theme) {
 		result = "尚未测试"
 	}
 	cfg := s.aiConfig
+	renderProviderSection(c, s, t)
 	uiCard(c, t, func() {
-		sectionHeading(c, t, "AI 提供方", "知识库使用的已保存配置")
+		sectionHeading(c, t, "知识库向量与文档 OCR", "仅用于知识库 Embedding、Rerank 与 PDF 视觉解析（旧 ai-config.json）")
 		backend := "当前后端不受支持"
 		switch cfg.Backend {
 		case string(ai.BackendOpenAI):
 			backend = "OpenAI 兼容"
+		case string(ai.BackendAnthropic):
+			backend = "Anthropic 兼容"
 		case string(ai.BackendOllama):
 			backend = "Ollama"
 		}
@@ -89,7 +92,6 @@ func renderSettingsAI(c *ui.Context, s *Shell, t *ui.Theme) {
 			s.openAction(aiSettingsAction)
 		}
 	})
-	renderModelProfiles(c, s, t)
 	if !s.actionOpen(aiSettingsAction) {
 		return
 	}

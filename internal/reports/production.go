@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"mygo-seo/internal/providers"
 	"mygo-seo/internal/providers/bing"
 	"mygo-seo/internal/providers/google"
+	"mygo-seo/internal/sitemap"
 )
 
 // DatasetProvider 是 T03 提供方的最小接口，便于测试注入。
@@ -198,7 +200,9 @@ func newProductionTokenStore(storeCfg *localcfg.Store, cfg oauth.Config, httpCli
 // SEO_GSC_ACCESS_TOKEN/SEO_GSC_PROPERTY、SEO_GA4_ACCESS_TOKEN/SEO_GA4_PROPERTY、SEO_BING_API_KEY。
 // 未配置的提供方保持 nil，不伪造数据。
 func ProductionDepsFromEnv() DataDeps {
-	cfg := ProductionConfig{}
+	cfg := ProductionConfig{
+		SitemapURLs: productionSitemapURLs(),
+	}
 	if storeCfg, err := localcfg.Open(); err == nil {
 		googleCfg := productionGoogleConfig(storeCfg)
 		if googleCfg.GSC.TokenStore != nil {
@@ -207,11 +211,104 @@ func ProductionDepsFromEnv() DataDeps {
 		if googleCfg.GA4.TokenStore != nil {
 			cfg.GA4 = google.NewGA4(googleCfg.GA4)
 		}
+		cfg.SetupStatus = productionSetupStatus(storeCfg)
+		cfg.IndexSnapshot = productionIndexSnapshot(storeCfg)
 	}
 	if key := os.Getenv("SEO_BING_API_KEY"); key != "" {
 		cfg.Bing = bing.New(bing.Config{APIKey: key})
 	}
 	return ProductionDeps(cfg)
+}
+
+func productionSetupStatus(storeCfg *localcfg.Store) func(context.Context, contracts.Scope, string) (SetupStatus, error) {
+	return func(context.Context, contracts.Scope, string) (SetupStatus, error) {
+		var status SetupStatus
+		var missing []string
+
+		settings, settingsErr := storeCfg.Settings()
+		tokens, tokensErr := storeCfg.LoadTokens()
+		if tokensErr == nil && (strings.TrimSpace(tokens.AccessToken) != "" || strings.TrimSpace(tokens.RefreshToken) != "") {
+			status.LoggedIn = true
+		} else {
+			missing = append(missing, "Google OAuth 登录令牌")
+		}
+		if tokensErr == nil && strings.TrimSpace(tokens.Scope) != "" {
+			status.Scopes = strings.Fields(tokens.Scope)
+		}
+
+		clientID := ""
+		if settingsErr == nil {
+			clientID = strings.TrimSpace(settings.Auth.ClientID)
+		}
+		if clientID == "" && tokensErr == nil {
+			clientID = strings.TrimSpace(tokens.ClientID)
+		}
+		if clientID == "" {
+			missing = append(missing, "Google OAuth ClientID")
+		}
+
+		secretOK := false
+		if settingsErr == nil && strings.TrimSpace(settings.Auth.CredentialRef) != "" {
+			if secret, err := oauth.ResolveSecret(settings.Auth.CredentialRef); err == nil && strings.TrimSpace(secret) != "" {
+				secretOK = true
+			}
+		}
+		if !secretOK {
+			missing = append(missing, "Google OAuth ClientSecret")
+		}
+		status.ConfigOK = clientID != "" && secretOK
+
+		bindings := map[string]string{}
+		_ = storeCfg.Load("ga4-bindings.json", &bindings)
+		if len(bindings) > 0 ||
+			(settingsErr == nil && strings.TrimSpace(settings.DefaultAccount) != "") ||
+			strings.TrimSpace(os.Getenv("SEO_GSC_PROPERTY")) != "" ||
+			strings.TrimSpace(os.Getenv("SEO_GA4_PROPERTY")) != "" {
+			status.DefaultsOK = true
+		}
+		status.Missing = missing
+		return status, nil
+	}
+}
+
+func productionSitemapURLs() func(context.Context, contracts.Scope, string) ([]string, error) {
+	client := &http.Client{Timeout: 20 * time.Second}
+	return func(ctx context.Context, _ contracts.Scope, target string) ([]string, error) {
+		raw := strings.TrimSpace(target)
+		if raw == "" {
+			return nil, fmt.Errorf("sitemap 目标站点为空")
+		}
+		var startURL, explicitSitemap string
+		if strings.HasPrefix(strings.ToLower(raw), "sc-domain:") {
+			host := strings.Trim(strings.TrimSpace(raw[len("sc-domain:"):]), "/")
+			startURL = "https://" + host + "/"
+		} else {
+			u, err := url.Parse(raw)
+			if err != nil || u.Scheme == "" || u.Host == "" {
+				return nil, fmt.Errorf("无效的站点或 sitemap 地址: %s", target)
+			}
+			if u.Path != "" && u.Path != "/" {
+				startURL = u.Scheme + "://" + u.Host + "/"
+				explicitSitemap = raw
+			} else {
+				startURL = raw
+			}
+		}
+		res, err := sitemap.Discover(ctx, client, startURL, explicitSitemap, 20000)
+		if err != nil {
+			return nil, err
+		}
+		if len(res.URLs) == 0 && len(res.Errors) > 0 {
+			return nil, fmt.Errorf("%s", res.Errors[0])
+		}
+		return res.URLs, nil
+	}
+}
+
+func productionIndexSnapshot(storeCfg *localcfg.Store) func(context.Context, contracts.Scope, string) (IndexSnapshot, error) {
+	return func(_ context.Context, _ contracts.Scope, site string) (IndexSnapshot, error) {
+		return LoadIndexSnapshot(storeCfg, site)
+	}
 }
 
 type staticTokenStore struct {
@@ -367,6 +464,11 @@ func ga4Adapter(provider DatasetProvider) func(context.Context, contracts.Scope,
 			converted := GA4Row{}
 			if position, ok := index["landingPage"]; ok && position < len(row.Keys) {
 				converted.LandingPage = row.Keys[position]
+			}
+			if converted.LandingPage == "" {
+				if position, ok := index["landingPagePlusQueryString"]; ok && position < len(row.Keys) {
+					converted.LandingPage = row.Keys[position]
+				}
 			}
 			if position, ok := index["date"]; ok && position < len(row.Keys) {
 				converted.Date = row.Keys[position]

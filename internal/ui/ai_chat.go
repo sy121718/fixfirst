@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"mygo-seo/internal/ai"
 	"mygo-seo/internal/aicfg"
 	"mygo-seo/internal/aichat"
+	"mygo-seo/internal/airuntime"
 	"mygo-seo/internal/seoteam"
 )
 
@@ -32,24 +34,32 @@ type aiChatState struct {
 	profilesErr    string
 	profile        string
 
-	sessions       []aichat.Session
-	sessionID      string
-	messages       []aichat.Message
-	draft          string
-	refs           []aiChatRef
-	refsSet        bool
-	pickerRefs     []aiChatRef
-	pickerSite     bool
-	pickerPage     string
-	pickerQuery    string
-	pickerErr      string
-	notice         string
-	sending        bool
-	token          int
-	loadedSessions string
-	loadedMessages string
-	autoScroll     bool
-	scroll         ui.ScrollState
+	sessions          []aichat.Session
+	sessionID         string
+	messages          []aichat.Message
+	draft             string
+	refs              []aiChatRef
+	refsSet           bool
+	pickerRefs        []aiChatRef
+	pickerSite        bool
+	pickerPage        string
+	pickerQuery       string
+	pickerErr         string
+	attachPath        string
+	attachErr         string
+	attachments       []aiChatAttachment
+	notice            string
+	sending           bool
+	sendingAt         time.Time
+	token             int
+	loadedSessions    string
+	loadedMessages    string
+	autoScroll        bool
+	sessionsCollapsed bool
+	permissionMode    string // "turbo" (默认全权) | "auto" | "default" | "review"
+	contextTokens     int    // 0 默认 | 64000 | 128000 | 200000 | 500000 | 1000000
+	reasoningEffort   string // "" 自动 | "low" | "medium" | "high"
+	scroll            ui.ScrollState
 }
 
 type aiChatResult struct {
@@ -132,33 +142,26 @@ func (s *Shell) renderAIChat(c *ui.Context) {
 	s.drainChatResults(site)
 	s.ensureAIChat(c, site)
 
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, "AI 对话").FontSize(18).FontWeight(600)
-			ui.Text(c, "当前站点："+site.Label).FontSize(13).TextColor(t.TextMuted)
-		})
-		if ui.Button(c, "用团队深入分析").Clicked() {
-			s.openSiteAIForDays(site, "site", "", s.overviewDays)
-		}
-	})
-	aiNote(c, fmt.Sprintf("发送只会调用所选模型，可能产生费用；不会自动抓取、排名或研究。引用按最近 %d 天的本机聚合摘要发送，不发送原始 GSC/GA4 行。主分析员设置了上下文窗口时，超出预算会先压缩较早历史与引用。", s.overviewDays))
 	if s.aiWork.chat.notice != "" {
 		aiNote(c, s.aiWork.chat.notice)
 	}
 	if compactLayout(c) {
 		s.renderAIChatSessions(c, t, site, true)
-		s.renderAIChatPanel(c, t, site)
+		s.renderAIChatPanel(c, t, site, true)
 	} else {
-		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(12).Children(func() {
-			ui.Column(c).Width(248).Shrink(0).Children(func() {
-				s.renderAIChatSessions(c, t, site, false)
-			})
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				s.renderAIChatPanel(c, t, site)
+		ui.Row(c).FillWidth().Grow(1).MinHeight(0).AlignItems(ui.Stretch).Gap(12).Children(func() {
+			if !s.aiWork.chat.sessionsCollapsed {
+				ui.Column(c).Width(248).Shrink(0).FillHeight().MinHeight(0).Children(func() {
+					s.renderAIChatSessions(c, t, site, false)
+				})
+			}
+			ui.Column(c).Grow(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
+				s.renderAIChatPanel(c, t, site, false)
 			})
 		})
 	}
 	s.renderAIChatRefs(c, t, site)
+	s.renderAIChatAttachDrawer(c, t)
 }
 
 func (s *Shell) ensureAIChat(c *ui.Context, site Site) {
@@ -171,7 +174,7 @@ func (s *Shell) ensureAIChat(c *ui.Context, site Site) {
 			chat.profilesErr = err.Error()
 		}
 	}
-	if chat.profile == "" && len(chat.profiles) > 0 {
+	if (chat.profile == "" || !chatProfileExists(chat.profiles, chat.profile)) && len(chat.profiles) > 0 {
 		chat.profile = defaultChatProfile(chat.profiles)
 	}
 	store, err := s.chatRecords()
@@ -313,8 +316,12 @@ func chatProfileLabel(profiles []teamProfileOption, id string) string {
 
 func (s *Shell) renderAIChatSessions(c *ui.Context, t *ui.Theme, site Site, compact bool) {
 	chat := &s.aiWork.chat
-	ui.Column(c).FillWidth().Gap(8).Padding(12).Radius(12).Background(cardColor(t)).
-		Border(1, hairlineColor(t).Alpha(0.55)).Children(func() {
+	card := ui.Column(c).FillWidth().Gap(8).Padding(12).Radius(12).Background(cardColor(t)).
+		Border(1, hairlineColor(t).Alpha(0.55))
+	if !compact {
+		card.Grow(1).MinHeight(0)
+	}
+	card.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, "对话").FontSize(14).FontWeight(600).Grow(1)
 			if primaryButton(c, "新建对话").Disabled(len(chat.profiles) == 0).Clicked() {
@@ -325,22 +332,11 @@ func (s *Shell) renderAIChatSessions(c *ui.Context, t *ui.Theme, site Site, comp
 			settingsNote(c, "读取模型配置失败："+chat.profilesErr, t.Warning)
 		}
 		if len(chat.profiles) == 0 {
-			settingsNote(c, "尚未配置模型。请先在设置 → AI 与向量添加供应商，并为主分析员选择模型。", t.Warning)
+			settingsNote(c, "尚未配置模型。请先在设置 → 模型供应商添加供应商与模型。", t.Warning)
 			if ui.Button(c, "去设置").Clicked() {
 				s.settingsTab = "ai"
 				s.NavTo(PanelSettings)
 			}
-		} else {
-			ui.Text(c, "主分析员").FontSize(12).FontWeight(600)
-			labels := make([]string, 0, len(chat.profiles))
-			for _, profile := range chat.profiles {
-				labels = append(labels, profile.Label)
-			}
-			selected := chatProfileLabel(chat.profiles, chat.profile)
-			if ui.Select(c, &selected, labels).Label("对话模型").Changed() {
-				s.changeAIChatProfile(site, selected)
-			}
-			aiNote(c, "每个对话使用所选模型；历史消息的实际模型单独记录。")
 		}
 		if compact && len(chat.sessions) > 0 {
 			labels := make([]string, 0, len(chat.sessions))
@@ -365,22 +361,30 @@ func (s *Shell) renderAIChatSessions(c *ui.Context, t *ui.Theme, site Site, comp
 			aiNote(c, "还没有对话。点「新建」或直接输入第一句话。")
 			return
 		}
-		ui.Column(c).FillWidth().Gap(4).Children(func() {
-			for _, session := range chat.sessions {
-				session := session
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					if ui.Button(c, session.Title).Label("打开对话 " + session.Title).Clicked() {
-						s.selectAIChatSession(site, session)
-					}
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, aichatTime(session.UpdatedAt)).FontSize(10).TextColor(t.TextMuted)
+		list := func() {
+			ui.Column(c).FillWidth().Gap(4).Children(func() {
+				for _, session := range chat.sessions {
+					session := session
+					ui.Column(c).FillWidth().Gap(2).Children(func() {
+						var clicked bool
 						if session.ID == chat.sessionID {
-							tintedBadge(c, "当前", t.Accent)
+							clicked = primaryButton(c, session.Title).Label("打开对话 " + session.Title).Clicked()
+						} else {
+							clicked = ui.Button(c, session.Title).Label("打开对话 " + session.Title).Clicked()
 						}
+						if clicked {
+							s.selectAIChatSession(site, session)
+						}
+						ui.Text(c, aichatTime(session.UpdatedAt)).FontSize(10).TextColor(t.TextMuted)
 					})
-				})
-			}
-		})
+				}
+			})
+		}
+		if compact {
+			list()
+		} else {
+			ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Children(list)
+		}
 	})
 }
 
@@ -477,40 +481,61 @@ func (s *Shell) changeAIChatProfile(site Site, label string) {
 	}
 }
 
-func (s *Shell) renderAIChatPanel(c *ui.Context, t *ui.Theme, site Site) {
+func (s *Shell) renderAIChatPanel(c *ui.Context, t *ui.Theme, site Site, compact bool) {
 	chat := &s.aiWork.chat
 	title := "新对话"
-	model := chatProfileLabel(chat.profiles, chat.profile)
 	for _, session := range chat.sessions {
 		if session.ID == chat.sessionID {
 			title = session.Title
 			break
 		}
 	}
-	ui.Column(c).FillWidth().Gap(10).Padding(14).Radius(12).Background(cardColor(t)).
-		Border(1, hairlineColor(t).Alpha(0.55)).Children(func() {
+	card := ui.Column(c).FillWidth().Gap(10).Padding(14).Radius(12).Background(cardColor(t)).
+		Border(1, hairlineColor(t).Alpha(0.55))
+	if !compact {
+		card.Grow(1).MinHeight(0)
+	}
+	card.Children(func() {
 		ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			if !compact {
+				toggleLabel := "收起会话"
+				if chat.sessionsCollapsed {
+					toggleLabel = "展开会话"
+				}
+				if ui.Button(c, toggleLabel).Padding(4, 10).Radius(8).Clicked() {
+					chat.sessionsCollapsed = !chat.sessionsCollapsed
+				}
+			}
 			ui.Text(c, title).FontSize(15).FontWeight(600).Grow(1).MinWidth(0)
-			tintedBadge(c, model, t.TextMuted)
-			if chat.sending {
-				tintedBadge(c, "等待模型", t.Accent)
+			if chat.sessionID != "" && !chat.sending {
+				if ui.Button(c, "归档").Padding(4, 10).Radius(8).TextColor(t.TextMuted).Clicked() {
+					s.archiveAIChatSession(site, chat.sessionID)
+				}
 			}
 		})
-		transcriptHeight := float32(340)
-		if _, windowHeight := c.Size(); windowHeight < 1000 {
-			transcriptHeight = 240
-			if windowHeight < 820 {
-				transcriptHeight = 180
-			}
+		scroll := ui.Scroll(c).FillWidth().TrackScroll(&chat.scroll)
+		if compact {
+			scroll.Height(260)
+		} else {
+			scroll.Grow(1).MinHeight(0)
 		}
-		scroll := ui.Scroll(c).FillWidth().Height(transcriptHeight).TrackScroll(&chat.scroll)
 		scroll.Children(func() {
 			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				if len(chat.messages) == 0 {
+				if len(chat.messages) == 0 && !chat.sending {
 					s.renderAIChatWelcome(c, t)
 				} else {
 					for _, message := range chat.messages {
 						renderAIChatMessage(c, t, message)
+					}
+					if chat.sending {
+						elapsed := int(time.Since(chat.sendingAt).Seconds())
+						if elapsed < 1 {
+							elapsed = 1
+						}
+						ui.Column(c).FillWidth().Gap(4).Padding(10, 12).Radius(10).
+							Background(t.Surface).Border(1, hairlineColor(t).Alpha(0.45)).Children(func() {
+							ui.Text(c, fmt.Sprintf("深度思考与工具调用中，用时 %d 秒…", elapsed)).FontSize(13).TextColor(t.Accent)
+						})
 					}
 				}
 			})
@@ -529,14 +554,39 @@ func (s *Shell) renderAIChatPanel(c *ui.Context, t *ui.Theme, site Site) {
 				}
 			})
 		}
+		if len(chat.attachments) > 0 {
+			ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+				for i, att := range chat.attachments {
+					i := i
+					chip := fmt.Sprintf("[%s] %s ×", att.Kind, att.Name)
+					if ui.Button(c, chip).Padding(3, 8).Radius(8).Clicked() {
+						chat.attachments = append(chat.attachments[:i], chat.attachments[i+1:]...)
+					}
+				}
+			})
+		}
 		ui.TextArea(c, &chat.draft).FillWidth().Height(72).FontSize(14).
-			Label("给 AI 分析员发消息").Placeholder("问关于这个站的问题…").
+			FocusRing(false).Border(1, hairlineColor(t).Alpha(0.55)).
+			Label("给 AI 分析员发消息").Placeholder("问关于这个站的问题（Enter 发送 · Shift+Enter 换行 · Ctrl+V 直接粘贴图片/表格/文件）").
 			OnTextKey(func(k ui.TextKey) bool {
+				if k.Key == ui.KeyV && k.Mods == ui.Cmd {
+					items, handled, err := pasteAttachmentsFromClipboard()
+					if err != nil {
+						chat.notice = "粘贴附件失败：" + err.Error()
+						return true
+					}
+					if handled {
+						chat.notice = ""
+						chat.attachments = append(chat.attachments, items...)
+						return true
+					}
+					return false
+				}
 				if k.Key != ui.KeyEnter || k.Mods != 0 {
 					return false // Shift+Enter 换行
 				}
 				text := strings.TrimSpace(k.Text())
-				if text == "" || chat.sending || chat.profile == "" {
+				if (text == "" && len(chat.attachments) == 0) || chat.sending || chat.profile == "" {
 					return false
 				}
 				chat.draft = text
@@ -544,16 +594,68 @@ func (s *Shell) renderAIChatPanel(c *ui.Context, t *ui.Theme, site Site) {
 				k.SetText("")
 				return true
 			})
-		ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c, "@ 引用").Label("选择引用").Clicked() {
+		ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+			blue := ui.Hex("#2563EB")
+			if ui.Button(c, "@ 引用").Label("选择引用").Background(blue.Alpha(0.10)).TextColor(blue).Clicked() {
 				s.openAIChatRefs(site)
 			}
+			if ui.Button(c, "+ 附件").Label("添加附件").Background(blue.Alpha(0.10)).TextColor(blue).Clicked() {
+				go func() {
+					path, err := pickAttachmentFileNative()
+					if err != nil {
+						s.openAIChatAttach()
+						c.Invalidate()
+						return
+					}
+					if path == "" {
+						return
+					}
+					att, loadErr := loadChatAttachment(path)
+					s.aiWork.chatMu.Lock()
+					if loadErr != nil {
+						s.aiWork.chat.notice = loadErr.Error()
+					} else {
+						s.aiWork.chat.notice = ""
+						s.aiWork.chat.attachments = append(s.aiWork.chat.attachments, att)
+					}
+					s.aiWork.chatMu.Unlock()
+					c.Invalidate()
+				}()
+			}
+			if len(chat.profiles) > 0 {
+				labels := make([]string, 0, len(chat.profiles))
+				for _, profile := range chat.profiles {
+					labels = append(labels, profile.Label)
+				}
+				selected := chatProfileLabel(chat.profiles, chat.profile)
+				if ui.Select(c, &selected, labels).Label("对话模型").Changed() {
+					s.changeAIChatProfile(site, selected)
+				}
+			}
+			ctxOptions := []string{"上下文:默认", "64K", "128K", "200K", "500K", "1M"}
+			ctxSelected := chatContextLabel(chat.contextTokens)
+			if ui.Select(c, &ctxSelected, ctxOptions).Label("上下文窗口").Changed() {
+				chat.contextTokens = chatContextValue(ctxSelected)
+			}
+			effortOptions := []string{"思考:自动", "Low", "Medium", "High"}
+			effortSelected := chatEffortLabel(chat.reasoningEffort)
+			if ui.Select(c, &effortSelected, effortOptions).Label("思考强度").Changed() {
+				chat.reasoningEffort = chatEffortValue(effortSelected)
+			}
 			ui.Spacer(c)
-			if primaryButton(c, "发送消息").Disabled(chat.sending || strings.TrimSpace(chat.draft) == "" || chat.profile == "").Clicked() {
+			permOptions := []string{"全权 (Turbo)", "自动 (本地写免审)", "默认 (写操作需审)", "逐项审批"}
+			permSelected := chatPermissionLabel(chat.permissionMode)
+			permSel := ui.Select(c, &permSelected, permOptions).Label("对话权限")
+			if chat.permissionMode == "" || chat.permissionMode == "turbo" {
+				permSel.Background(t.Success.Alpha(0.12)).TextColor(t.Success)
+			}
+			if permSel.Changed() {
+				chat.permissionMode = chatPermissionKey(permSelected)
+			}
+			if primaryButton(c, "发送消息").Disabled(chat.sending || (strings.TrimSpace(chat.draft) == "" && len(chat.attachments) == 0) || chat.profile == "").Clicked() {
 				s.sendAIChat(c, site)
 			}
 		})
-		ui.Text(c, "Enter 发送 · Shift+Enter 换行").FontSize(10).TextColor(t.TextMuted)
 	})
 }
 
@@ -781,14 +883,24 @@ func (s *Shell) sendAIChat(c *ui.Context, site Site) {
 		return
 	}
 	refs := append([]aiChatRef(nil), chat.refs...)
+	attachments := append([]aiChatAttachment(nil), chat.attachments...)
 	prior := append([]aichat.Message(nil), chat.messages...)
 	chat.draft = ""
+	chat.attachments = nil
+	if draft == "" && len(attachments) > 0 {
+		draft = "请分析我附加的文件/图片内容。"
+	}
 	chat.sending = true
+	chat.sendingAt = time.Now()
 	chat.token++
 	token := chat.token
+	refLabels := chatRefLabelsSlice(refs)
+	for _, att := range attachments {
+		refLabels = append(refLabels, fmt.Sprintf("附件:%s", att.Name))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	userMessage, err := store.Append(ctx, scope, sessionID, aichat.Message{
-		Role: aichat.RoleUser, Content: draft, Refs: chatRefLabelsSlice(refs),
+		Role: aichat.RoleUser, Content: draft, Refs: refLabels,
 	})
 	cancel()
 	if err != nil {
@@ -799,14 +911,36 @@ func (s *Shell) sendAIChat(c *ui.Context, site Site) {
 	chat.messages = append(chat.messages, userMessage)
 	chat.loadedMessages = sessionID
 	chat.autoScroll = true
-	chat.notice = "正在等待模型…"
+	chat.notice = ""
 	s.refreshAIChatSessions(site)
 	profile := chat.profile
 	go func() {
 		callCtx, callCancel := context.WithTimeout(context.Background(), 150*time.Second)
 		defer callCancel()
+		// 定时刷新内联“用时 X 秒…”提示，不阻塞请求也不改动外部布局。
+		go func() {
+			ticker := time.NewTicker(1 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-callCtx.Done():
+					return
+				case <-ticker.C:
+					c.Invalidate()
+				}
+			}
+		}()
 		evidence, warnings := s.chatEvidence(callCtx, site, refs)
 		system, prompt := buildAIChatPrompt(site, draft, refs, evidence, prior)
+		var images []ai.ChatImage
+		for _, att := range attachments {
+			if att.Image != nil {
+				images = append(images, *att.Image)
+			}
+			if att.TextBrief != "" {
+				prompt += fmt.Sprintf("\n\n【附加%s：%s】\n%s", att.Kind, att.Name, att.TextBrief)
+			}
+		}
 		if extra := mainRolePromptForChat(site, draft, s.overviewDays); extra != "" {
 			system += "\n\n角色附加要求（不得改变证据边界与输出格式）：\n" + extra
 		}
@@ -816,7 +950,13 @@ func (s *Shell) sendAIChat(c *ui.Context, site Site) {
 		if len(warnings) > 0 {
 			system += "\n引用说明：" + strings.Join(warnings, "；")
 		}
-		reply, callErr := runner.Chat(callCtx, profile, system, prompt)
+		var reply seoteam.Reply
+		var callErr error
+		if local, ok := runner.(chatToolRunner); ok {
+			reply, callErr = local.chatWithImages(callCtx, system, prompt, images, evidence)
+		} else {
+			reply, callErr = runner.Chat(callCtx, profile, system, prompt)
+		}
 		message := aichat.Message{Role: aichat.RoleAssistant, Content: reply.Text, Model: reply.Model,
 			InputTokens: reply.InputTokens, OutputTokens: reply.OutputTokens}
 		errText := ""
@@ -865,16 +1005,102 @@ func (s *Shell) chatRunner(profileID string) (seoteam.Runner, error) {
 			if configs, configErr := aicfg.RoleConfigs(); configErr == nil {
 				cfg = configs[aicfg.RoleMain]
 			}
-			client, err = option.model.ClientWith(cfg.ReasoningEffort, cfg.MaxOutputTokens)
+			effort := cfg.ReasoningEffort
+			if s.aiWork.chat.reasoningEffort != "" {
+				effort = s.aiWork.chat.reasoningEffort
+			}
+			client, err = option.model.ClientWith(effort, cfg.MaxOutputTokens)
 		} else {
 			client, err = option.client()
 		}
 		if err != nil {
 			return nil, err
 		}
-		return localTeamModels{key: client}, nil
+		return chatToolRunner{
+			client: client,
+			shell:  s,
+		}, nil
 	}
 	return nil, errors.New("模型配置不存在或已变化，未发出请求")
+}
+
+// chatToolRunner 为 AI 对话接入全部可用工具（浏览器扩展、报告、MCP、知识库、技能、证据；写/付费操作走人工审批）。
+type chatToolRunner struct {
+	client *ai.Client
+	shell  *Shell
+}
+
+func (r chatToolRunner) Chat(ctx context.Context, _ string, system, user string) (seoteam.Reply, error) {
+	return r.chat(ctx, system, user, nil)
+}
+
+func (r chatToolRunner) chat(ctx context.Context, system, user string, evidence []aiChatEvidence) (seoteam.Reply, error) {
+	return r.chatWithImages(ctx, system, user, nil, evidence)
+}
+
+func (r chatToolRunner) chatWithImages(ctx context.Context, system, user string, images []ai.ChatImage, evidence []aiChatEvidence) (seoteam.Reply, error) {
+	cfg := aicfg.RoleConfig{}
+	if configs, err := aicfg.RoleConfigs(); err == nil {
+		cfg = configs[aicfg.RoleMain]
+	}
+	// 普通 AI 对话独立于团队分析的角色限制，默认开放全部实用工具权限。
+	skillNames := make([]string, 0)
+	for _, entry := range loadSkillCatalog() {
+		skillNames = append(skillNames, entry.Name)
+	}
+	allowed := append([]string(nil), roleToolNames...)
+	if len(skillNames) == 0 {
+		filtered := make([]string, 0, len(allowed))
+		for _, name := range allowed {
+			if name != toolUseSkill {
+				filtered = append(filtered, name)
+			}
+		}
+		allowed = filtered
+	}
+	data := make(map[string]string, len(evidence))
+	for _, item := range evidence {
+		data[item.ID] = item.Summary
+	}
+	if len(data) > 0 && slices.Contains(allowed, toolGetEvidence) {
+		system += fmt.Sprintf("\n引用证据按顺序使用 E1 至 E%d。", len(data))
+	}
+	permMode := "turbo"
+	if r.shell != nil && r.shell.aiWork.chat.permissionMode != "" {
+		permMode = r.shell.aiWork.chat.permissionMode
+	}
+	deps := roleToolDeps{
+		Evidence:       data,
+		AllowReports:   true,
+		Role:           "chat",
+		PermissionMode: permMode,
+	}
+	if r.shell != nil {
+		deps.Reports = r.shell.dep.Reports
+		deps.OpenReadDB = r.shell.dep.OpenWorkspaceReadDB
+		deps.OpenWriteDB = r.shell.dep.OpenWorkspaceDB
+		deps.Articles = r.shell.dep.Articles
+		if r.shell.currentSite != nil {
+			site := *r.shell.currentSite
+			deps.Scope = site.Scope()
+			deps.SiteKey = site.Key
+			deps.GA4Property = site.GA4Property
+			siteKey := site.Key
+			deps.RequestApproval = func(ctx context.Context, tool, params string) (bool, error) {
+				return r.shell.toolApprovals.request(ctx, "AI 对话", siteKey, tool, params)
+			}
+		}
+	}
+	tools, err := buildRoleTools(skillNames, allowed, deps)
+	if err != nil {
+		return seoteam.Reply{}, err
+	}
+	ctxBudget := cfg.ContextWindowTokens
+	if r.shell != nil && r.shell.aiWork.chat.contextTokens > 0 {
+		ctxBudget = r.shell.aiWork.chat.contextTokens
+	}
+	result, _, err := chatWithRoleToolsAndImages(ctx, r.client, system, user, images, tools, ctxBudget)
+	return seoteam.Reply{Text: result.Text, Model: result.Model, InputTokens: result.InputTokens, OutputTokens: result.OutputTokens}, err
 }
 
 func (s *Shell) refreshAIChatSessions(site Site) {
@@ -935,7 +1161,7 @@ func mainRoleContextWindow() int {
 
 // compressChatPrompt 在本地预算内保留最终问题，压缩较早历史与引用；不调用模型生成摘要。
 func compressChatPrompt(system, user string, budget int) (string, string) {
-	if budget <= 0 || estimateTokens(system)+estimateTokens(user) <= budget {
+	if budget <= 0 || airuntime.EstimateTokens(system)+airuntime.EstimateTokens(user) <= budget {
 		return system, user
 	}
 	marker := "\n问题："
@@ -943,7 +1169,7 @@ func compressChatPrompt(system, user string, budget int) (string, string) {
 	if idx := strings.LastIndex(user, marker); idx >= 0 {
 		prefix, question = user[:idx], user[idx:]
 	}
-	allowed := budget - estimateTokens(system) - estimateTokens(question) - 32
+	allowed := budget - airuntime.EstimateTokens(system) - airuntime.EstimateTokens(question) - 32
 	if allowed <= 0 {
 		return system + "\n（上下文预算不足，已省略历史与引用）", question
 	}
@@ -951,7 +1177,7 @@ func compressChatPrompt(system, user string, budget int) (string, string) {
 	lo, hi := 0, len(runes)
 	for lo < hi {
 		mid := (lo + hi) / 2
-		if estimateTokens(string(runes[mid:])) <= allowed {
+		if airuntime.EstimateTokens(string(runes[mid:])) <= allowed {
 			hi = mid
 		} else {
 			lo = mid + 1
@@ -984,8 +1210,8 @@ func mainRolePromptForChat(site Site, question string, days int) string {
 }
 
 func buildAIChatPrompt(site Site, question string, refs []aiChatRef, evidence []aiChatEvidence, prior []aichat.Message) (string, string) {
-	system := "你是 FixFirst 的中文分析助手。只使用本轮给出的 SEO 聚合证据和用户消息作答；" +
-		"不得声称执行了抓取、索引检查、排名、研究或任何外部工具，也不得编造数字、页面、排名或引用。" +
+	system := "你是 FixFirst 的中文分析助手。只使用本轮给出的 SEO 聚合证据、实际调用工具返回的结果和用户消息作答；" +
+		"如本轮提供了工具（如浏览器扩展检测、页面 DOM 读取、报告、MCP、知识库与技能），请直接调用核实，不要凭空声称无法访问；不得编造未执行过的工具结果、数字、页面、排名或引用。" +
 		"没有证据的内容明确写“未提供/未检查”，区分事实、推测和待核实。不要输出或索取账号、令牌、密钥、原始 GSC/GA4 行或私有推理。" +
 		"用中文回答，先给结论，再给依据和可执行下一步；引用证据时使用 [E1] 这样的编号。" +
 		"输出纯文本，不要使用 Markdown 的 **、__、# 标题或代码围栏；用简短段落和短横线列表。\n\n站点：" + site.Label
@@ -1026,4 +1252,115 @@ func buildAIChatPrompt(site Site, question string, refs []aiChatRef, evidence []
 	}
 	b.WriteString("问题：" + question)
 	return system, b.String()
+}
+
+func chatPermissionLabel(mode string) string {
+	switch mode {
+	case "auto":
+		return "自动 (本地写免审)"
+	case "default":
+		return "默认 (写操作需审)"
+	case "review":
+		return "逐项审批"
+	default:
+		return "全权 (Turbo)"
+	}
+}
+
+func chatPermissionKey(label string) string {
+	switch label {
+	case "自动 (本地写免审)":
+		return "auto"
+	case "默认 (写操作需审)":
+		return "default"
+	case "逐项审批":
+		return "review"
+	default:
+		return "turbo"
+	}
+}
+
+func (s *Shell) archiveAIChatSession(site Site, sessionID string) {
+	store, err := s.chatRecords()
+	if err != nil {
+		s.aiWork.chat.notice = err.Error()
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	err = store.ArchiveSession(ctx, aiChatScope(site), sessionID)
+	cancel()
+	if err != nil {
+		s.aiWork.chat.notice = "归档对话失败：" + err.Error()
+		return
+	}
+	chat := &s.aiWork.chat
+	chat.notice = ""
+	chat.sessionID = ""
+	chat.messages = nil
+	chat.loadedMessages = ""
+	chat.loadedSessions = ""
+	s.refreshAIChatSessions(site)
+	if len(chat.sessions) > 0 {
+		chat.sessionID = chat.sessions[0].ID
+	}
+}
+
+func chatContextLabel(tokens int) string {
+	switch tokens {
+	case 64000:
+		return "64K"
+	case 128000:
+		return "128K"
+	case 200000:
+		return "200K"
+	case 500000:
+		return "500K"
+	case 1000000:
+		return "1M"
+	default:
+		return "上下文:默认"
+	}
+}
+
+func chatContextValue(label string) int {
+	switch label {
+	case "64K":
+		return 64000
+	case "128K":
+		return 128000
+	case "200K":
+		return 200000
+	case "500K":
+		return 500000
+	case "1M":
+		return 1000000
+	default:
+		return 0
+	}
+}
+
+func chatEffortLabel(effort string) string {
+	switch strings.ToLower(effort) {
+	case "low":
+		return "Low"
+	case "medium":
+		return "Medium"
+	case "high":
+		return "High"
+	default:
+		return "思考:自动"
+	}
+}
+
+func chatEffortValue(label string) string {
+	switch label {
+	case "Low":
+		return "low"
+	case "Medium":
+		return "medium"
+	case "High":
+		return "high"
+	default:
+		return ""
+	}
 }

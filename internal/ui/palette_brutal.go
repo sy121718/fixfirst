@@ -102,7 +102,7 @@ func parseBrutalTokens(dark bool) BrutalTokens {
 		ChartClicks: ui.Hex("#4285F4"), ChartImpressions: ui.Hex("#9333EA"),
 		ChartCTR: ui.Hex("#F59E0B"), ChartPosition: ui.Hex("#22C55E"),
 		PrevClicks: ui.Hex("#93C5FD"), PrevImpressions: ui.Hex("#C4B5FD"), ChartAxis: ui.Hex("#969696"),
-		DeltaGood: ui.Hex("#059669"), DeltaBad: ui.Hex("#EF4444"),
+		DeltaGood: ui.Hex("#047857"), DeltaBad: ui.Hex("#DC2626"),
 	}
 }
 

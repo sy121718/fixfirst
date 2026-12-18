@@ -53,7 +53,7 @@ type preparedChunk struct {
 // prepareChunks 切分文档；配置了 embedding 时在事务之外完成向量计算，
 // 避免网络请求占用 SQLite 写事务。向量化失败会让入库失败并返回原因，
 // 不会静默退化成仅本地向量。
-func (s *Store) prepareChunks(ctx context.Context, content string) ([]preparedChunk, error) {
+func (s *Store) prepareChunks(ctx context.Context, content string, useProvider bool) ([]preparedChunk, error) {
 	drafts := chunkContent(content)
 	base := time.Now().UnixNano()
 	chunks := make([]preparedChunk, 0, len(drafts))
@@ -63,8 +63,11 @@ func (s *Store) prepareChunks(ctx context.Context, content string) ([]preparedCh
 			Text:   draft.Text,
 			Start:  draft.Start,
 			End:    draft.End,
-			Vector: localvec.Encode(localvec.Vector(draft.Text)),
+			Vector: localvec.Encode(localvec.VectorV2(draft.Text)),
 		})
+	}
+	if !useProvider {
+		return chunks, nil
 	}
 	provider := s.aiProvider()
 	if provider == nil || !provider.EmbeddingReady() || len(chunks) == 0 {
@@ -173,6 +176,9 @@ type RebuildResult struct {
 // 未配置 embedding 时返回包含 ai.ErrNotConfigured 的错误。
 func (s *Store) RebuildVectors(ctx context.Context, siteKey, kbID string) (RebuildResult, error) {
 	var result RebuildResult
+	if reservedSite(siteKey) {
+		return result, errSharedReadOnly
+	}
 	provider := s.aiProvider()
 	if provider == nil || !provider.EmbeddingReady() {
 		return result, fmt.Errorf("%w: 未配置 embedding 模型", ai.ErrNotConfigured)

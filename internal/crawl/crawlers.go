@@ -24,7 +24,7 @@ type KnownCrawler struct {
 	Fallback string
 }
 
-// KnownCrawlers 是 8 个搜索引擎 + 22 个 AI 爬虫的分类表。
+// KnownCrawlers 是 8 个搜索引擎 + 23 个 AI/研发爬虫的分类表。
 // 这是数据契约而非排名因子：AI 爬虫策略仅作展示与 finding，不进 GEO 伪精确评分。
 var KnownCrawlers = []KnownCrawler{
 	// 8 个搜索引擎。
@@ -36,10 +36,11 @@ var KnownCrawlers = []KnownCrawler{
 	{"Baiduspider", "baiduspider", CrawlerKindSearch, ""},
 	{"Yeti (Naver)", "yeti", CrawlerKindSearch, ""},
 	{"SeznamBot", "seznambot", CrawlerKindSearch, ""},
-	// 22 个 AI 爬虫：训练 13 / AI 搜索 5 / 用户抓取 4。
+	// 23 个 AI/研发爬虫：训练/研发 14 / AI 搜索 5 / 用户抓取 4。
 	{"GPTBot", "gptbot", CrawlerKindAITraining, ""},
 	{"ClaudeBot", "claudebot", CrawlerKindAITraining, ""},
 	{"Google-Extended", "google-extended", CrawlerKindAITraining, ""},
+	{"GoogleOther", "googleother", CrawlerKindAITraining, ""},
 	{"Applebot-Extended", "applebot-extended", CrawlerKindAITraining, "Applebot"},
 	{"Meta-ExternalAgent", "meta-externalagent", CrawlerKindAITraining, ""},
 	{"Meta-ExternalFetcher", "meta-externalfetcher", CrawlerKindAITraining, ""},

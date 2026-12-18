@@ -11,9 +11,10 @@ import (
 
 // fakeAI 用确定性向量模拟 embedding、对话与 rerank。
 type fakeAI struct {
-	rerank   bool
-	embedErr bool
-	lastUser string
+	rerank                  bool
+	embedErr                bool
+	embedCalls, rerankCalls int
+	lastUser                string
 }
 
 func (f *fakeAI) EmbeddingReady() bool { return true }
@@ -21,6 +22,7 @@ func (f *fakeAI) ChatReady() bool      { return true }
 func (f *fakeAI) RerankReady() bool    { return f.rerank }
 
 func (f *fakeAI) Embed(_ context.Context, texts []string) ([][]float32, string, error) {
+	f.embedCalls++
 	if f.embedErr {
 		return nil, "", errors.New("provider down")
 	}
@@ -41,6 +43,7 @@ func (f *fakeAI) Chat(_ context.Context, _, user string) (string, error) {
 }
 
 func (f *fakeAI) Rerank(_ context.Context, _ string, documents []string) ([]int, error) {
+	f.rerankCalls++
 	order := make([]int, len(documents))
 	for index := range documents {
 		order[index] = len(documents) - 1 - index
@@ -76,7 +79,7 @@ func TestSemanticSearchRebuildAndAsk(t *testing.T) {
 		t.Fatalf("重建结果: %+v", result)
 	}
 
-	hits, err = store.Search(ctx, "site-a", "售后政策如何处理", "", 5)
+	hits, err = store.SearchEnhanced(ctx, "site-a", "", "售后政策如何处理", "", 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,11 +93,11 @@ func TestSemanticSearchRebuildAndAsk(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM knowledge_hits WHERE semantic_score>0`).Scan(&semanticInDB); err != nil {
 		t.Fatal(err)
 	}
-	if semanticInDB == 0 {
-		t.Fatal("检索命中未记录 semantic_score")
+	if semanticInDB != 0 {
+		t.Fatal("检索不应写入命中记录")
 	}
 
-	answer, err := store.Ask(ctx, "site-a", "", "售后政策是什么？", 5)
+	answer, err := store.Ask(ctx, "site-a", "", "退款说明是什么？", 5)
 	if err != nil {
 		t.Fatal(err)
 	}

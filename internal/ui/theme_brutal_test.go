@@ -31,8 +31,8 @@ func TestBrutalTokens(t *testing.T) {
 		{"prev clicks", light.PrevClicks, "#93C5FD"},
 		{"prev impressions", light.PrevImpressions, "#C4B5FD"},
 		{"axis", light.ChartAxis, "#969696"},
-		{"delta good", light.DeltaGood, "#059669"},
-		{"delta bad", light.DeltaBad, "#EF4444"},
+		{"delta good", light.DeltaGood, "#047857"},
+		{"delta bad", light.DeltaBad, "#DC2626"},
 	} {
 		if tc.got != ui.Hex(tc.want) {
 			t.Errorf("浅色 %s = %v，期望 %s", tc.name, tc.got, tc.want)
@@ -86,7 +86,7 @@ func parseTokensUncached(dark bool) BrutalTokens {
 		ChartClicks: ui.Hex("#4285F4"), ChartImpressions: ui.Hex("#9333EA"),
 		ChartCTR: ui.Hex("#F59E0B"), ChartPosition: ui.Hex("#22C55E"),
 		PrevClicks: ui.Hex("#93C5FD"), PrevImpressions: ui.Hex("#C4B5FD"), ChartAxis: ui.Hex("#969696"),
-		DeltaGood: ui.Hex("#059669"), DeltaBad: ui.Hex("#EF4444"),
+		DeltaGood: ui.Hex("#047857"), DeltaBad: ui.Hex("#DC2626"),
 	}
 }
 

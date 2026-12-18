@@ -68,6 +68,13 @@ func BuildReportView(result contracts.Result) *ReportView {
 		view.Status = status
 		view.Badge, view.CompletionHint = statusBadge(status)
 	}
+	if view.Status == contracts.StatusDependencyMissing {
+		if len(view.Warnings) > 0 && strings.TrimSpace(view.Warnings[0]) != "" {
+			view.CompletionHint = strings.TrimSpace(view.Warnings[0])
+		} else if hint := extractDependencyHint(body); hint != "" {
+			view.CompletionHint = hint
+		}
+	}
 	keys := make([]string, 0, len(body))
 	for key := range body {
 		if key == "status" {
@@ -242,6 +249,33 @@ func statusBadge(status string) (badge, hint string) {
 	default:
 		return "状态未知", "未知状态"
 	}
+}
+
+func extractDependencyHint(body map[string]any) string {
+	raw, ok := body["caveats"].([]any)
+	if !ok {
+		return ""
+	}
+	fallback := ""
+	for _, item := range raw {
+		text, ok := item.(string)
+		if !ok {
+			continue
+		}
+		trimmed := strings.TrimSpace(text)
+		if trimmed == "" {
+			continue
+		}
+		if fallback == "" {
+			fallback = trimmed
+		}
+		if strings.Contains(trimmed, "缺少") || strings.Contains(trimmed, "未配置") ||
+			strings.Contains(trimmed, "未接入") || strings.Contains(trimmed, "未采集") ||
+			strings.Contains(trimmed, "需要") {
+			return trimmed
+		}
+	}
+	return fallback
 }
 
 // Render 绘制报告结果；partial 必须可见且不得伪装成成功。
@@ -469,6 +503,7 @@ func renderReportCenter(c *ui.Context, s *Shell) {
 	}
 	s.renderReportParams(c, t)
 	s.renderAuditForm(c, t, running)
+	s.renderIndexSnapshotImport(c, t)
 }
 
 // renderReportResult 始终展示发起时的站点、范围与完成状态。
@@ -531,10 +566,21 @@ func (s *Shell) renderReportResult(c *ui.Context, t *ui.Theme, req auditReportRe
 			}
 		}
 		view.render(c, status, badge, hint)
+		if req.id == "index-coverage" && !running {
+			ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+				if primaryButton(c, "导入 GSC 快照 (ZIP/CSV/JSON)").Clicked() {
+					s.openIndexSnapshotImport(req.site, 0)
+				}
+				if ui.Button(c, "手动录入收录数").Clicked() {
+					s.openIndexSnapshotImport(req.site, 1)
+				}
+			})
+		}
 		if status == contracts.StatusFailed || status == contracts.StatusDependencyMissing {
 			retry()
 		}
 	})
+	s.renderIndexSnapshotImport(c, t)
 }
 
 // ParamField 是由 OperationSpec 的 CLI flags 生成的单个参数字段。

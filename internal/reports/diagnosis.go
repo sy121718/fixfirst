@@ -1463,8 +1463,9 @@ type diagRankingUpdate struct {
 }
 
 // diagRankingHistory 由上游 ranking-history.ts（Google Search Status Dashboard 的公开 Ranking 历史）生成，只保留 Ranking 事件。
-// RANKING_HISTORY_CHECKED = 2026-10-21
+// RANKING_HISTORY_CHECKED = 2026-12-12
 var diagRankingHistory = []diagRankingUpdate{
+	{ID: "december-2026-core-update", Name: "December 2026 core update", Start: "2026-12-01", End: "", Type: "core"},
 	{ID: "XhUDXP7A67iHCD2kmbVu", Name: "September 2026 spam update", Start: "2026-09-24", End: "2026-10-08", Type: "spam"},
 	{ID: "LEubPCm2octf2uMqCFKE", Name: "August 2026 spam update", Start: "2026-08-18", End: "2026-08-21", Type: "spam"},
 	{ID: "YUX1peHev5a4fkxLDiUQ", Name: "June 2026 spam update", Start: "2026-06-24", End: "2026-06-26", Type: "spam"},

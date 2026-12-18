@@ -12,10 +12,10 @@ import (
 func TestThemePacks(t *testing.T) {
 	want := []struct{ id, name, accent string }{
 		{"ink-gold", "石墨", "#333B46"}, {"celadon", "冷杉", "#17604E"},
-		{"deep-sea", "群青", "#254C8A"}, {"vermilion", "朱砂", "#B34A32"},
+		{"deep-sea", "群青", "#254C8A"}, {"vermilion", "朱砂", "#A6412A"},
 		{"nb-brutal", "新粗野主义", "#FFD60A"},
-		{"teal-amber", "青橙", "#B45309"},
-		{"indigo-gold", "靛金", "#8A6414"},
+		{"teal-amber", "青橙", "#9E4707"},
+		{"indigo-gold", "靛金", "#825D10"},
 	}
 	options := ThemeOptions()
 	if len(options) != len(want) {
@@ -43,7 +43,7 @@ func TestVermilionAppearance(t *testing.T) {
 		base  *ui.Theme
 		gold  string
 	}{
-		{pack.Light, ui.LightTheme(), "FAF7F1 FFFDF9 F1ECE2 EBE4D7 F5F0E7 E7DFD2 321E0F12 211C17 7B6E60 B34A32 FFF9F5 7C6A55 4B7F5D B07A2B A93C32 EDE6DA E3DACB D7CBB9 E2D8C9"},
+		{pack.Light, ui.LightTheme(), "FAF7F1 FFFDF9 F1ECE2 EBE4D7 F5F0E7 E7DFD2 321E0F12 211C17 685D50 A6412A FFF9F5 7C6A55 4B7F5D 8C5D16 A93C32 EDE6DA E3DACB D7CBB9 E2D8C9"},
 		{pack.Dark, ui.DarkTheme(), "171310 201B17 1B1713 17130F 29221C 382F27 00000080 F2E9DF B0A292 E38463 1C110C C9A98A 7DB08E DCAA60 E58B78 2E2822 383129 433A30 3C332B"},
 	} {
 		th := tc.theme

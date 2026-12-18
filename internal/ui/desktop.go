@@ -3,7 +3,10 @@ package ui
 import (
 	"github.com/egoist/mygo/ui"
 
+	"mygo-seo/internal/articlelib"
+	"mygo-seo/internal/automation"
 	"mygo-seo/internal/contracts"
+	"mygo-seo/internal/localcfg"
 	"mygo-seo/internal/localdb"
 )
 
@@ -30,8 +33,14 @@ func NewDesktopShell(opts DesktopOptions) *Shell {
 	if dep.Notifications == nil {
 		dep.Notifications = NewLiveNotifications()
 	}
+	if dep.IMBot == nil {
+		dep.IMBot = NewLiveIMBot(nil)
+	}
 	if dep.Automation == nil && dep.Reports != nil {
-		dep.Automation = NewLiveAutomation(dep.Reports, dep.SkillRunner, dep.Notifications.NotifyTask)
+		dep.Automation = NewLiveAutomation(dep.Reports, dep.SkillRunner, func(task automation.Task) {
+			dep.Notifications.NotifyTask(task)
+			dep.IMBot.NotifyTask(task)
+		})
 	}
 	if dep.Automation != nil {
 		// 桌面单机模式：任务、事件与审计全部来自本机 SQLite 自动化任务。
@@ -69,6 +78,19 @@ func NewDesktopShell(opts DesktopOptions) *Shell {
 	}
 	if dep.Sitemap == nil {
 		dep.Sitemap = LiveSitemapSource{}
+	}
+	if dep.Articles == nil {
+		if db, err := localdb.OpenDefault(); err == nil {
+			dep.Articles = articlelib.NewStore(db)
+		}
+	}
+	if cfg, err := localcfg.Open(); err == nil {
+		if dep.ArticleSecrets == nil {
+			dep.ArticleSecrets = articlelib.NewFileSecretStore(cfg)
+		}
+		if dep.ArticlePreviewDir == "" {
+			dep.ArticlePreviewDir = cfg.Path("cache")
+		}
 	}
 	// 读入口先定：显式注入 OpenWorkspaceDB 的调用方（测试 fixture、preview）必须沿用同一库，
 	// 否则读路径会退到默认库；未注入时才用只读池。

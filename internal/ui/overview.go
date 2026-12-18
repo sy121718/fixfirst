@@ -450,7 +450,7 @@ func (p *comparePlot) matches(sites []Site, states map[string]compareOverviewSta
 			return false
 		}
 		state, ok := states[site.Key]
-		if ok {
+		if ok && state.Overview != nil {
 			// 指针快筛 + 逐日全量比较：中间某天变化也逃不掉。
 			if p.overviews[index] != state.Overview || !sameDayPoints(p.daily[index], state.Overview.Daily) {
 				return false

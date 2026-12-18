@@ -7,8 +7,9 @@ import (
 )
 
 // LocalPackage 是本地 Skill 包经校验后的展示信息。
-// 该类型不含原始文件内容，仅暴露 UI 展示所需字段。
+// Package 保留经 Loader 校验的包引用，供角色按需读文件。
 type LocalPackage struct {
+	Package SkillPackage
 	// Name 是经 manifest 校验的包名（与目录名一致）。
 	Name string
 	// Version 是 manifest 版本号；为空时回退为包 hash 前 8 位。
@@ -56,6 +57,7 @@ func ListLocalPackages(root string) ([]LocalPackage, error) {
 			description = firstLine(pkg.SKILL)
 		}
 		out = append(out, LocalPackage{
+			Package:     pkg,
 			Name:        snapshot.Name,
 			Version:     version,
 			Description: description,

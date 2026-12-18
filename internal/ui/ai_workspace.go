@@ -108,6 +108,7 @@ func (s *Shell) leaveAIWorkspace() {
 		s.closeAction()
 	}
 	s.aiWork.aiWorkspacePage = aiWorkspacePage{}
+	s.aiWork.chat.profilesLoaded = false
 }
 
 // 权限移除不同于关闭面板：不再向该属性的模型发起后续调用。
@@ -204,9 +205,17 @@ func (s *Shell) renderAIWorkspace(c *ui.Context) {
 		}
 		return
 	}
-	if segmented(c, &s.aiWork.mode, "对话", "分析运行").Label("AI 工作台视图").Changed() {
-		s.aiWork.chat.notice = ""
-	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
+		if segmented(c, &s.aiWork.mode, "对话", "分析运行").Label("AI 工作台视图").Changed() {
+			s.aiWork.chat.notice = ""
+		}
+		if s.aiWork.mode != 1 && s.currentSite != nil {
+			ui.Text(c, "AI 对话 · "+s.currentSite.Label).FontSize(13).TextColor(c.Theme().TextMuted).Grow(1).MinWidth(0)
+			if ui.Button(c, "用团队深入分析").Clicked() {
+				s.openSiteAIForDays(*s.currentSite, "site", "", s.overviewDays)
+			}
+		}
+	})
 	if s.aiWork.mode != 1 {
 		s.renderAIChat(c)
 		return

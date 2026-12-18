@@ -34,6 +34,18 @@ func NewLiveAutomation(reports ReportRunner, skills automation.SkillRunner,
 	return &LiveAutomation{reports: reports, skills: skills, notifier: notifier}
 }
 
+// Service 返回底层的自动化服务实例（初始化失败时返回 nil）。
+func (l *LiveAutomation) Service() *automation.Service {
+	if l == nil {
+		return nil
+	}
+	svc, err := l.serviceOrError()
+	if err != nil {
+		return nil
+	}
+	return svc
+}
+
 // serviceOrError 打开本地任务文件；失败时保留可解释错误。
 func (l *LiveAutomation) serviceOrError() (*automation.Service, error) {
 	l.mu.Lock()

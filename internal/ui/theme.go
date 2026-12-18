@@ -119,9 +119,9 @@ func registerThemePacks() {
 	lightPaper := Palette{
 		Canvas: ui.Hex("#FAF7F1"), Card: ui.Hex("#FFFDF9"), Sidebar: ui.Hex("#F1ECE2"),
 		SidebarDeep: ui.Hex("#EBE4D7"), Subtle: ui.Hex("#F5F0E7"), Hairline: ui.Hex("#E7DFD2"),
-		Shadow: ui.RGBA(50, 30, 15, 0.07), Text: ui.Hex("#211C17"), Muted: ui.Hex("#7B6E60"),
-		Accent: ui.Hex("#B34A32"), AccentText: ui.Hex("#FFF9F5"), Secondary: ui.Hex("#7C6A55"),
-		Success: ui.Hex("#4B7F5D"), Warning: ui.Hex("#B07A2B"), Danger: ui.Hex("#A93C32"),
+		Shadow: ui.RGBA(50, 30, 15, 0.07), Text: ui.Hex("#211C17"), Muted: ui.Hex("#685D50"),
+		Accent: ui.Hex("#A6412A"), AccentText: ui.Hex("#FFF9F5"), Secondary: ui.Hex("#7C6A55"),
+		Success: ui.Hex("#4B7F5D"), Warning: ui.Hex("#8C5D16"), Danger: ui.Hex("#A93C32"),
 		Control: ui.Hex("#EDE6DA"), ControlHover: ui.Hex("#E3DACB"), ControlPressed: ui.Hex("#D7CBB9"),
 		Border: ui.Hex("#E2D8C9"),
 	}
@@ -140,7 +140,7 @@ func registerThemePacks() {
 		Canvas: ui.Hex("#F1F7F6"), Card: ui.Hex("#FFFFFF"), Sidebar: ui.Hex("#E4EFED"),
 		SidebarDeep: ui.Hex("#D8E7E5"), Subtle: ui.Hex("#EAF3F1"), Hairline: ui.Hex("#A9CDC9"),
 		Shadow: ui.RGBA(29, 78, 83, 0.08), Text: ui.Hex("#142F33"), Muted: ui.Hex("#4B7075"),
-		Accent: ui.Hex("#B45309"), AccentText: ui.Hex("#FFF8ED"), Secondary: ui.Hex("#3F8083"),
+		Accent: ui.Hex("#9E4707"), AccentText: ui.Hex("#FFF8ED"), Secondary: ui.Hex("#3F8083"),
 		Success: ui.Hex("#17604E"), Warning: ui.Hex("#8A5A0B"), Danger: ui.Hex("#A9352D"),
 		Control: ui.Hex("#ECF4F2"), ControlHover: ui.Hex("#DDEAE7"), ControlPressed: ui.Hex("#CDDEDA"),
 		Border: ui.Hex("#7FA8A5"),
@@ -159,8 +159,8 @@ func registerThemePacks() {
 		Canvas: ui.Hex("#F4F1E8"), Card: ui.Hex("#FFFCF5"), Sidebar: ui.Hex("#E9E6DA"),
 		SidebarDeep: ui.Hex("#DDD9CA"), Subtle: ui.Hex("#EFECDF"), Hairline: ui.Hex("#B9B8A6"),
 		Shadow: ui.RGBA(15, 36, 71, 0.08), Text: ui.Hex("#1B2740"), Muted: ui.Hex("#5A6478"),
-		Accent: ui.Hex("#8A6414"), AccentText: ui.Hex("#FFF9EA"), Secondary: ui.Hex("#2F4C87"),
-		Success: ui.Hex("#2F6B54"), Warning: ui.Hex("#8A6414"), Danger: ui.Hex("#9B3B33"),
+		Accent: ui.Hex("#825D10"), AccentText: ui.Hex("#FFF9EA"), Secondary: ui.Hex("#2F4C87"),
+		Success: ui.Hex("#2F6B54"), Warning: ui.Hex("#825D10"), Danger: ui.Hex("#9B3B33"),
 		Control: ui.Hex("#EAE7DA"), ControlHover: ui.Hex("#DBD8C9"), ControlPressed: ui.Hex("#CBC7B6"),
 		Border: ui.Hex("#9A9A88"),
 	}

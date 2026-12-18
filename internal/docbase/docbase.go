@@ -133,6 +133,7 @@ type Citation struct {
 
 // Hit 是一条召回结果。
 type Hit struct {
+	Reference  ReferenceMetadata
 	DocumentID string
 	Title      string
 	Source     string
@@ -149,7 +150,8 @@ type Hit struct {
 
 // Store 是 SQLite 文档知识库。
 type Store struct {
-	db *sql.DB
+	db       *sql.DB
+	readOnly bool
 
 	aiMu sync.RWMutex
 	ai   AIProvider
@@ -185,6 +187,9 @@ func Open(db *sql.DB) (*Store, error) {
 		`ALTER TABLE knowledge_hits ADD COLUMN semantic_score REAL NOT NULL DEFAULT 0`,
 	} {
 		_, _ = db.Exec(statement) // 已存在时忽略。
+	}
+	if _, err := db.Exec(referenceSchema); err != nil {
+		return nil, err
 	}
 	if err := store.backfillKnowledgeBases(); err != nil {
 		return nil, err
@@ -222,13 +227,16 @@ func OpenReadOnly(db *sql.DB) (*Store, error) {
 	).Scan(&probe); err != nil {
 		return nil, fmt.Errorf("知识库表结构未初始化（knowledge_hits.semantic_score 缺失）: %w", err)
 	}
-	return &Store{db: db}, nil
+	if err := db.QueryRow(`SELECT COUNT(*) FROM knowledge_reference_metadata WHERE expires_at IS NOT NULL AND snapshot_sha256 IS NOT NULL`).Scan(&probe); err != nil {
+		return nil, fmt.Errorf("知识库来源元数据尚未初始化: %w", err)
+	}
+	return &Store{db: db, readOnly: true}, nil
 }
 
 // backfillKnowledgeBases 为每个站点创建默认知识库，并把旧文档回填到默认库。
 // 已存在默认库的站点不会重复创建，已有 kb_id 的文档不会被覆盖。
 func (s *Store) backfillKnowledgeBases() error {
-	rows, err := s.db.Query(`SELECT DISTINCT site_key FROM knowledge_documents WHERE site_key<>''`)
+	rows, err := s.db.Query(`SELECT DISTINCT site_key FROM knowledge_documents WHERE site_key<>'' AND site_key<>'_shared'`)
 	if err != nil {
 		return err
 	}
@@ -286,6 +294,9 @@ func (s *Store) ensureDefaultKB(siteKey string) (string, error) {
 
 // EnsureKnowledgeBase 按名称确保知识库存在；并发创建时回读已有库。
 func (s *Store) EnsureKnowledgeBase(ctx context.Context, siteKey, name, description string) (KnowledgeBase, error) {
+	if reservedSite(siteKey) {
+		return KnowledgeBase{}, errSharedReadOnly
+	}
 	siteKey = strings.TrimSpace(siteKey)
 	name = strings.TrimSpace(name)
 	if siteKey == "" || name == "" {
@@ -321,6 +332,9 @@ func (s *Store) findKnowledgeBase(ctx context.Context, siteKey, name string) (Kn
 // CreateKnowledgeBase 为站点创建一个知识库。
 // 名称在同一站点内（未删除）必须唯一；创建前会确保默认知识库存在。
 func (s *Store) CreateKnowledgeBase(ctx context.Context, siteKey, name, description string) (KnowledgeBase, error) {
+	if reservedSite(siteKey) {
+		return KnowledgeBase{}, errSharedReadOnly
+	}
 	siteKey = strings.TrimSpace(siteKey)
 	if siteKey == "" {
 		return KnowledgeBase{}, fmt.Errorf("站点标识不能为空")
@@ -347,9 +361,13 @@ func (s *Store) ListKnowledgeBases(ctx context.Context, siteKey string) ([]Knowl
 	if siteKey == "" {
 		return nil, nil
 	}
-	defaultID, err := s.ensureDefaultKB(siteKey)
-	if err != nil {
-		return nil, err
+	defaultID := DefaultKnowledgeBaseID(siteKey)
+	if !s.readOnly {
+		var err error
+		defaultID, err = s.ensureDefaultKB(siteKey)
+		if err != nil {
+			return nil, err
+		}
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id,site_key,name,description,created_at FROM knowledge_bases
 		WHERE site_key=? AND deleted_at=0 ORDER BY (id=?) DESC, created_at ASC, name ASC`, siteKey, defaultID)
@@ -358,20 +376,37 @@ func (s *Store) ListKnowledgeBases(ctx context.Context, siteKey string) ([]Knowl
 	}
 	defer rows.Close()
 	var out []KnowledgeBase
+	hasDefault := false
 	for rows.Next() {
 		var kb KnowledgeBase
 		var created int64
 		if err := rows.Scan(&kb.ID, &kb.SiteKey, &kb.Name, &kb.Description, &created); err != nil {
 			return nil, err
 		}
+		if kb.ID == defaultID {
+			hasDefault = true
+		}
 		kb.CreatedAt = time.Unix(0, created).UTC()
 		out = append(out, kb)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.readOnly && !hasDefault {
+		out = append([]KnowledgeBase{{
+			ID:      defaultID,
+			SiteKey: siteKey,
+			Name:    DefaultKnowledgeBaseName,
+		}}, out...)
+	}
+	return out, nil
 }
 
 // DeleteKnowledgeBase 软删除知识库；禁止删除默认库或仍有未删除文档的库。
 func (s *Store) DeleteKnowledgeBase(ctx context.Context, siteKey, id string) error {
+	if reservedSite(siteKey) {
+		return errSharedReadOnly
+	}
 	siteKey = strings.TrimSpace(siteKey)
 	id = strings.TrimSpace(id)
 	if siteKey == "" || id == "" {
@@ -431,6 +466,9 @@ func (s *Store) resolveKBIDForRead(ctx context.Context, siteKey, kbID string) (s
 	if kbID == "" {
 		return s.defaultKBID(ctx, siteKey)
 	}
+	if s.readOnly && kbID == DefaultKnowledgeBaseID(siteKey) {
+		return s.defaultKBID(ctx, siteKey)
+	}
 	if err := s.validateKBID(ctx, siteKey, kbID); err != nil {
 		return "", err
 	}
@@ -439,6 +477,9 @@ func (s *Store) resolveKBIDForRead(ctx context.Context, siteKey, kbID string) (s
 
 // resolveKBIDForWrite 解析写路径的 kb_id：为空时确保并返回默认库，显式指定时校验归属。
 func (s *Store) resolveKBIDForWrite(ctx context.Context, siteKey, kbID string) (string, error) {
+	if reservedSite(siteKey) {
+		return "", errSharedReadOnly
+	}
 	kbID = strings.TrimSpace(kbID)
 	if kbID == "" {
 		return s.ensureDefaultKB(siteKey)
@@ -456,6 +497,11 @@ func (s *Store) Ingest(ctx context.Context, siteKey string, input DocumentInput)
 	if err != nil {
 		return Document{}, false, err
 	}
+	return s.ingestByID(ctx, siteKey, kbID, input, true)
+}
+
+func (s *Store) ingestByID(ctx context.Context, siteKey, kbID string, input DocumentInput, useProvider bool) (Document, bool, error) {
+	var err error
 	input.Title = strings.TrimSpace(input.Title)
 	// 手写资料没有版本匹配键；对真实文件路径则保留原值（包括合法空格）。
 	if strings.TrimSpace(input.Source) == "" {
@@ -484,7 +530,7 @@ func (s *Store) Ingest(ctx context.Context, siteKey string, input DocumentInput)
 		WHERE site_key=? AND kb_id=? AND source<>'' AND source=? AND deleted_at=0`, siteKey, kbID, input.Source).Scan(&id, &versionID, &versionNo, &currentHash)
 	switch {
 	case err == sql.ErrNoRows:
-		chunks, prepErr := s.prepareChunks(ctx, input.Content)
+		chunks, prepErr := s.prepareChunks(ctx, input.Content, useProvider)
 		if prepErr != nil {
 			return Document{}, false, prepErr
 		}
@@ -524,7 +570,7 @@ func (s *Store) Ingest(ctx context.Context, siteKey string, input DocumentInput)
 		document, _, err := s.Get(ctx, id)
 		return document, false, err
 	}
-	chunks, err := s.prepareChunks(ctx, input.Content)
+	chunks, err := s.prepareChunks(ctx, input.Content, useProvider)
 	if err != nil {
 		return Document{}, false, err
 	}
@@ -559,7 +605,7 @@ func insertChunksTx(ctx context.Context, tx *sql.Tx, documentID, versionID strin
 			(id,document_id,version_id,chunk_no,text,start_offset,end_offset,vector,vector_space)
 			VALUES(?,?,?,?,?,?,?,?,?)`,
 			chunk.ID, documentID, versionID, index, chunk.Text, chunk.Start, chunk.End,
-			chunk.Vector, localvec.Space); err != nil {
+			chunk.Vector, localvec.SpaceV2); err != nil {
 			return err
 		}
 		if len(chunk.AIVector) == 0 {
@@ -581,11 +627,13 @@ type chunkDraft struct {
 	Start, End int
 }
 
-// chunkContent 按约 700 个字符切分，并尽量落在段落/句子边界。
+// chunkContent 按约 700 个字符切分，保留 Markdown 标题路径和约 100 字符重叠。
 func chunkContent(content string) []chunkDraft {
 	runes := []rune(content)
 	const target = 700
 	var out []chunkDraft
+	var headings [6]string
+	lineEnd := 0
 	for start := 0; start < len(runes); {
 		end := start + target
 		if end > len(runes) {
@@ -603,13 +651,40 @@ func chunkContent(content string) []chunkDraft {
 	found:
 		text := strings.TrimSpace(string(runes[start:end]))
 		if text != "" {
+			// 只扫描原文完整行，不把重叠窗口中的半行误认作新标题。
+			for lineEnd <= start && lineEnd < len(runes) {
+				lineStart := lineEnd
+				for lineEnd < len(runes) && runes[lineEnd] != '\n' {
+					lineEnd++
+				}
+				line := strings.TrimSpace(string(runes[lineStart:lineEnd]))
+				lineEnd++
+				rest := strings.TrimLeft(line, "#")
+				depth := len(line) - len(rest)
+				if depth >= 1 && depth <= len(headings) && strings.HasPrefix(rest, " ") {
+					headings[depth-1] = strings.TrimSpace(rest)
+					clear(headings[depth:])
+				}
+			}
+			var path []string
+			for _, title := range headings {
+				if title != "" {
+					path = append(path, title)
+				}
+			}
+			if len(path) > 0 {
+				text = strings.Join(path, " / ") + "\n" + text
+			}
 			trimmedStart := start
 			for trimmedStart < end && (runes[trimmedStart] == '\n' || runes[trimmedStart] == ' ' || runes[trimmedStart] == '\t') {
 				trimmedStart++
 			}
 			out = append(out, chunkDraft{Text: text, Start: trimmedStart, End: end})
 		}
-		start = end
+		if end == len(runes) {
+			break
+		}
+		start = end - 100
 	}
 	return out
 }
@@ -678,8 +753,17 @@ func (s *Store) ListByKB(ctx context.Context, siteKey, kbID, category string) ([
 
 // Delete 软删除文档；检索立即不可见。
 func (s *Store) Delete(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE knowledge_documents SET deleted_at=? WHERE id=?`, time.Now().UnixNano(), id)
-	return err
+	result, err := s.db.ExecContext(ctx, `UPDATE knowledge_documents SET deleted_at=? WHERE id=? AND site_key<>?`, time.Now().UnixNano(), id, SharedSiteKey)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		var site string
+		if err := s.db.QueryRowContext(ctx, `SELECT site_key FROM knowledge_documents WHERE id=?`, id).Scan(&site); err == nil && reservedSite(site) {
+			return errSharedReadOnly
+		}
+	}
+	return nil
 }
 
 // ImportDirectory 把目录中的文档导入站点默认知识库，保持向后兼容。
@@ -759,6 +843,16 @@ func (s *Store) Search(ctx context.Context, siteKey, query, category string, lim
 
 // SearchByKB 在指定知识库内执行混合召回；kbID 为空时使用站点默认知识库。
 func (s *Store) SearchByKB(ctx context.Context, siteKey, kbID, query, category string, limit int) ([]Hit, error) {
+	return s.searchByKB(ctx, siteKey, kbID, query, category, limit, false)
+}
+
+// SearchEnhanced 只供已取得外发授权的调用：向模型发送查询词及排序候选正文。
+// 增强请求出错时仍返回本地召回结果，不写入检索日志。
+func (s *Store) SearchEnhanced(ctx context.Context, siteKey, kbID, query, category string, limit int) ([]Hit, error) {
+	return s.searchByKB(ctx, siteKey, kbID, query, category, limit, true)
+}
+
+func (s *Store) searchByKB(ctx context.Context, siteKey, kbID, query, category string, limit int, enhanced bool) ([]Hit, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, nil
@@ -773,21 +867,28 @@ func (s *Store) SearchByKB(ctx context.Context, siteKey, kbID, query, category s
 	if resolvedKBID == "" {
 		return nil, nil
 	}
-	terms := localvec.Terms(query)
-	queryVector := localvec.Vector(query)
-	queryAI, aiSpace, err := s.queryEmbedding(ctx, query)
-	if err != nil {
-		return nil, err
-	}
 	if category != "" {
 		category = normalizeCategory(category)
 	}
+	return s.runSearch(ctx, query, limit, enhanced, `d.site_key=? AND d.kb_id=? AND d.deleted_at=0 AND (?='' OR d.category=?)`, siteKey, resolvedKBID, category, category)
+}
+
+func (s *Store) runSearch(ctx context.Context, query string, limit int, enhanced bool, filter string, values ...any) ([]Hit, error) {
+	terms := localvec.Terms(query)
+	queryVector := localvec.VectorV2(query)
+	var queryAI []float32
+	var aiSpace string
+	if enhanced {
+		queryAI, aiSpace, _ = s.queryEmbedding(ctx, query)
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT d.id,d.title,d.source,d.source_url,d.current_version_id,d.version_no,d.category,
-		c.id,c.chunk_no,c.text,c.start_offset,c.end_offset,c.vector,e.vector
+		c.id,c.chunk_no,c.text,c.start_offset,c.end_offset,CASE WHEN c.vector_space=? THEN c.vector END,e.vector,
+		COALESCE(m.reference_id,''),COALESCE(m.market,''),COALESCE(m.fact_class,''),COALESCE(m.source_grade,''),COALESCE(m.expires_at,''),COALESCE(m.snapshot_sha256,'')
 		FROM knowledge_chunks c JOIN knowledge_documents d ON d.current_version_id=c.version_id
+		LEFT JOIN knowledge_bases b ON b.id=d.kb_id AND b.site_key=d.site_key
 		LEFT JOIN knowledge_embeddings e ON e.chunk_id=c.id AND e.space=?
-		WHERE d.site_key=? AND d.kb_id=? AND d.deleted_at=0 AND (?='' OR d.category=?)`,
-		aiSpace, siteKey, resolvedKBID, category, category)
+		LEFT JOIN knowledge_reference_metadata m ON m.document_id=d.id AND m.content_sha256=d.sha256
+		WHERE `+filter, append([]any{localvec.SpaceV2, aiSpace}, values...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -799,9 +900,10 @@ func (s *Store) SearchByKB(ctx context.Context, siteKey, kbID, query, category s
 			versionNo, chunkNo, start, end                               int
 			chunkID, text                                                string
 			vector, aiVector                                             []byte
+			reference                                                    ReferenceMetadata
 		)
 		if err := rows.Scan(&documentID, &title, &source, &sourceURL, &versionID, &versionNo, &docCategory,
-			&chunkID, &chunkNo, &text, &start, &end, &vector, &aiVector); err != nil {
+			&chunkID, &chunkNo, &text, &start, &end, &vector, &aiVector, &reference.ID, &reference.Market, &reference.FactClass, &reference.SourceGrade, &reference.ExpiresAt, &reference.SnapshotSHA256); err != nil {
 			return nil, err
 		}
 		keywordScore := 0.0
@@ -814,13 +916,13 @@ func (s *Store) SearchByKB(ctx context.Context, siteKey, kbID, query, category s
 		chunkVector := localvec.Decode(vector)
 		if len(queryVector) > 0 && len(chunkVector) == len(queryVector) {
 			if similarity := localvec.Cosine(queryVector, chunkVector); similarity > 0.2 {
-				vectorScore = similarity * 6
+				vectorScore = similarity
 			}
 		}
 		semanticScore := 0.0
 		if len(queryAI) > 0 && len(aiVector) > 0 {
 			if similarity := localvec.Cosine(queryAI, localvec.Decode(aiVector)); similarity > 0.15 {
-				semanticScore = similarity * 10
+				semanticScore = similarity
 			}
 		}
 		score := keywordScore + vectorScore + semanticScore
@@ -833,44 +935,59 @@ func (s *Store) SearchByKB(ctx context.Context, siteKey, kbID, query, category s
 				ChunkID: chunkID, ChunkNo: chunkNo, Start: start, End: end},
 			ChunkText: text,
 			Snippet:   localvec.Snippet(text, terms, 220),
+			Reference: reference,
 			Score:     score, Keyword: keywordScore, Vector: vectorScore, Semantic: semanticScore,
 		})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	sort.SliceStable(hits, func(i, j int) bool {
-		if hits[i].Score != hits[j].Score {
-			return hits[i].Score > hits[j].Score
-		}
-		return hits[i].Title < hits[j].Title
-	})
-	hits = s.rerankHits(ctx, query, hits)
+	fuseHits(hits)
+	if enhanced {
+		hits = s.rerankHits(ctx, query, hits)
+	}
 	if len(hits) > limit {
 		hits = hits[:limit]
 	}
-	s.recordRun(ctx, siteKey, query, hits)
 	return hits, nil
 }
 
-func (s *Store) recordRun(ctx context.Context, siteKey, query string, hits []Hit) {
-	// 同一查询 30 秒内只记录一次，避免逐字输入产生大量检索记录。
-	cutoff := time.Now().Add(-30 * time.Second).UnixNano()
-	var recent int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM knowledge_runs WHERE site_key=? AND query=? AND created_at>?`,
-		siteKey, query, cutoff).Scan(&recent); err == nil && recent > 0 {
-		return
+// fuseHits 用倒数排名合并信号，避免词频和余弦相似度的量纲差异。
+func fuseHits(hits []Hit) {
+	for i := range hits {
+		hits[i].Score = 0
 	}
-	run, err := s.db.ExecContext(ctx, `INSERT INTO knowledge_runs(site_key,query,created_at) VALUES(?,?,?)`,
-		siteKey, query, time.Now().UnixNano())
-	if err != nil {
-		return
+	for _, score := range []func(Hit) float64{
+		func(h Hit) float64 { return h.Keyword },
+		func(h Hit) float64 { return h.Vector },
+		func(h Hit) float64 { return h.Semantic },
+	} {
+		sort.Slice(hits, func(i, j int) bool {
+			if a, b := score(hits[i]), score(hits[j]); a != b {
+				return a > b
+			}
+			return hits[i].Citation.ChunkID < hits[j].Citation.ChunkID
+		})
+		rank := 1
+		for i := range hits {
+			if score(hits[i]) <= 0 {
+				break
+			}
+			if i > 0 && score(hits[i]) != score(hits[i-1]) {
+				rank = i + 1
+			}
+			hits[i].Score += 1 / float64(60+rank)
+		}
 	}
-	runID, _ := run.LastInsertId()
-	for _, hit := range hits {
-		_, _ = s.db.ExecContext(ctx, `INSERT INTO knowledge_hits(run_id,chunk_id,score,keyword_score,vector_score,semantic_score) VALUES(?,?,?,?,?,?)`,
-			runID, hit.Citation.ChunkID, hit.Score, hit.Keyword, hit.Vector, hit.Semantic)
-	}
+	sort.Slice(hits, func(i, j int) bool {
+		if hits[i].Score != hits[j].Score {
+			return hits[i].Score > hits[j].Score
+		}
+		if hits[i].Title != hits[j].Title {
+			return hits[i].Title < hits[j].Title
+		}
+		return hits[i].Citation.ChunkID < hits[j].Citation.ChunkID
+	})
 }
 
 // CategoryCount 返回分类与文档数。

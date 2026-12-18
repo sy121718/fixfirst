@@ -11,7 +11,7 @@ const OperationPrefix = "browser."
 
 // P0 注册的全部操作；只读，绝不包含 click/type/navigate 等写操作。
 var p0Operations = []string{
-	"status", "install", "tabs.list", "dom.read", "dom.snapshot", "render",
+	"status", "install", "tabs.list", "dom.read", "dom.snapshot", "render", "visual.audit",
 }
 
 // Operation 返回带前缀的完整操作 ID。
@@ -63,6 +63,14 @@ func Specs() []contracts.OperationSpec {
 			"siteId": map[string]any{"type": "integer"}, "url": map[string]any{"type": "string"},
 			"domain": map[string]any{"type": "string"}, "maxChars": map[string]any{"type": "integer"},
 		}, "siteId", "url", "domain")),
+		spec("visual.audit", contracts.ScopeSite, sitePerms, browserSchema(map[string]any{
+			"siteId":           map[string]any{"type": "integer"},
+			"tabId":            map[string]any{"type": "integer"},
+			"domain":           map[string]any{"type": "string"},
+			"selector":         map[string]any{"type": "string"},
+			"role":             map[string]any{"type": "string"},
+			"checkInteractive": map[string]any{"type": "boolean"},
+		}, "siteId", "tabId", "domain")),
 	}
 }
 

@@ -204,9 +204,11 @@ var settingsTabs = []struct{ ID, Label string }{
 	{"account", "账号与授权"},
 	{"sources", "数据源"},
 	{"network", "网络与代理"},
-	{"ai", "AI 与向量"},
+	{"ai", "模型供应商"},
+	{"roles", "团队角色"},
 	{"automation", "自动化"},
 	{"notify", "通知"},
+	{"imbot", "机器人接入"},
 	{"data", "数据与存储"},
 	{"advanced", "高级与审计"},
 }
@@ -283,10 +285,14 @@ func renderSettingsSection(c *ui.Context, s *Shell, t *ui.Theme, settings Settin
 		renderSettingsNetwork(c, s, t)
 	case "ai":
 		renderSettingsAI(c, s, t)
+	case "roles":
+		renderSettingsRoles(c, s, t)
 	case "automation":
 		renderSettingsAutomation(c, s, t, settings)
 	case "notify":
 		renderSettingsNotify(c, s, t)
+	case "imbot":
+		renderSettingsIMBot(c, s, t)
 	case "data":
 		renderSettingsData(c, s, t, settings)
 	case "advanced":
@@ -325,12 +331,14 @@ func settingsTabIcon(id string) *ui.SVG {
 		return iconGlobe
 	case "network":
 		return iconGlobe
-	case "ai":
+	case "ai", "roles":
 		return iconKnowledge
 	case "automation":
 		return iconTasks
 	case "notify":
 		return iconAlert
+	case "imbot":
+		return iconBot
 	case "data":
 		return iconKnowledge
 	case "advanced":

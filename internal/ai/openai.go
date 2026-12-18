@@ -20,6 +20,9 @@ func (c *Client) ChatStep(ctx context.Context, messages []ChatMessage, tools []C
 	if c.backend == BackendOllama {
 		return c.chatStepOllama(ctx, messages, tools)
 	}
+	if c.backend == BackendAnthropic {
+		return c.chatStepAnthropic(ctx, messages, tools)
+	}
 	if c.cfg.APIKey == "" {
 		return ChatStep{}, fmt.Errorf("%w: OpenAI 兼容后端缺少 API key", ErrNotConfigured)
 	}
@@ -36,6 +39,23 @@ func (c *Client) ChatStep(ctx context.Context, messages []ChatMessage, tools []C
 			return ChatStep{}, errors.New("ai: 工具循环上下文过大")
 		}
 		wire := map[string]any{"role": message.Role, "content": message.Content}
+		if message.Role == "user" && len(message.Images) > 0 {
+			parts := make([]map[string]any, 0, len(message.Images)+1)
+			parts = append(parts, map[string]any{"type": "text", "text": message.Content})
+			for _, img := range message.Images {
+				mime := strings.TrimSpace(img.MIMEType)
+				if mime == "" {
+					mime = "image/png"
+				}
+				parts = append(parts, map[string]any{
+					"type": "image_url",
+					"image_url": map[string]string{
+						"url": "data:" + mime + ";base64," + img.Base64Data,
+					},
+				})
+			}
+			wire["content"] = parts
+		}
 		if message.ToolCallID != "" {
 			wire["tool_call_id"] = message.ToolCallID
 		}
@@ -142,6 +162,17 @@ func (c *Client) chatStepOllama(ctx context.Context, messages []ChatMessage, too
 			return ChatStep{}, errors.New("ai: 工具循环上下文过大")
 		}
 		wire := map[string]any{"role": message.Role, "content": message.Content}
+		if message.Role == "user" && len(message.Images) > 0 {
+			imgs := make([]string, 0, len(message.Images))
+			for _, img := range message.Images {
+				if img.Base64Data != "" {
+					imgs = append(imgs, img.Base64Data)
+				}
+			}
+			if len(imgs) > 0 {
+				wire["images"] = imgs
+			}
+		}
 		if len(message.ToolCalls) > 0 {
 			calls := make([]map[string]any, 0, len(message.ToolCalls))
 			for _, call := range message.ToolCalls {
@@ -210,8 +241,8 @@ func (c *Client) chatStepOllama(ctx context.Context, messages []ChatMessage, too
 
 // validateChatTools 在发请求前拒绝重复、空名或非法 schema 的工具。
 func validateChatTools(tools []ChatToolSpec) error {
-	if len(tools) > 8 {
-		return errors.New("ai: 单次最多 8 个工具")
+	if len(tools) > 32 {
+		return errors.New("ai: 单次最多 32 个工具")
 	}
 	seen := make(map[string]bool, len(tools))
 	for _, tool := range tools {
@@ -230,6 +261,9 @@ func validateChatTools(tools []ChatToolSpec) error {
 // Models 只读取服务声明的模型名，供设置界面辅助选择；不发送对话、文档或站点内容。
 // OpenAI 兼容接口使用 /v1/models，Ollama 使用 /api/tags。
 func (c *Client) Models(ctx context.Context) ([]string, error) {
+	if c.backend == BackendAnthropic {
+		return c.modelsAnthropic(ctx)
+	}
 	var names []string
 	if c.backend == BackendOllama {
 		var resp struct {

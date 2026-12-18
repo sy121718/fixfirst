@@ -424,6 +424,7 @@ func Performance(ctx context.Context, rawURL string) (PerformanceResult, error) 
 		result.Lab.Score = labResult.Score
 		result.Lab.Metrics = labResult.Metrics
 		result.Lab.RunWarnings = labResult.RunWarnings
+		result.Caveats = append(result.Caveats, "Lighthouse 实验室指标（LCP/TBT/CLS）与 CrUX 28 天真实用户 CWV（LCP/INP/CLS）口径独立；TBT 仅作主线程响应（INP）代理，TTI 为旧版诊断项而非 Core Web Vital。")
 		if labResult.Score == nil {
 			result.Status = contracts.StatusPartial
 			result.Caveats = append(result.Caveats, "Lighthouse 未返回 performance 分类分数。")

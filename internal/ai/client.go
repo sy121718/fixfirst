@@ -21,6 +21,8 @@ type Backend string
 const (
 	// BackendOpenAI 表示 OpenAI 兼容接口。
 	BackendOpenAI Backend = "openai"
+	// BackendAnthropic 表示 Anthropic 兼容接口（含 https://api.deepseek.com/anthropic 等）。
+	BackendAnthropic Backend = "anthropic"
 	// BackendOllama 表示本地 Ollama 接口。
 	BackendOllama Backend = "ollama"
 )
@@ -28,6 +30,8 @@ const (
 const (
 	// DefaultOpenAIBaseURL 是 OpenAI 兼容接口的默认基址。
 	DefaultOpenAIBaseURL = "https://api.openai.com"
+	// DefaultAnthropicBaseURL 是 Anthropic 兼容接口的默认基址。
+	DefaultAnthropicBaseURL = "https://api.anthropic.com"
 	// DefaultOllamaBaseURL 是 Ollama 的默认基址。
 	DefaultOllamaBaseURL = "http://127.0.0.1:11434"
 	// DefaultTimeout 是单次 AI 请求的默认超时。
@@ -82,16 +86,19 @@ func New(cfg Config) (*Client, error) {
 	switch cfg.Backend {
 	case "":
 		cfg.Backend = BackendOpenAI
-	case BackendOpenAI, BackendOllama:
+	case BackendOpenAI, BackendAnthropic, BackendOllama:
 	default:
 		return nil, fmt.Errorf("ai: 不支持的后端 %q", cfg.Backend)
 	}
 
 	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	if cfg.BaseURL == "" {
-		if cfg.Backend == BackendOllama {
+		switch cfg.Backend {
+		case BackendOllama:
 			cfg.BaseURL = DefaultOllamaBaseURL
-		} else {
+		case BackendAnthropic:
+			cfg.BaseURL = DefaultAnthropicBaseURL
+		default:
 			cfg.BaseURL = DefaultOpenAIBaseURL
 		}
 	}
@@ -167,10 +174,14 @@ func (c *Client) Chat(ctx context.Context, system, user string) (string, error) 
 }
 
 func (c *Client) chat(ctx context.Context, system, user string) (ChatResult, error) {
-	if c.backend == BackendOllama {
+	switch c.backend {
+	case BackendOllama:
 		return c.chatOllama(ctx, system, user)
+	case BackendAnthropic:
+		return c.chatAnthropic(ctx, system, user)
+	default:
+		return c.chatOpenAI(ctx, system, user)
 	}
-	return c.chatOpenAI(ctx, system, user)
 }
 
 // ChatDetailed 仅向显式选择的端点发送 system 和 user 文本，不跟随重定向或尝试其他模型。
@@ -320,10 +331,17 @@ type ChatToolCall struct {
 	Arguments json.RawMessage `json:"arguments"`
 }
 
+// ChatImage 是附带给多模态/视觉模型的 base64 图片。
+type ChatImage struct {
+	MIMEType   string
+	Base64Data string
+}
+
 // ChatMessage 是工具循环中的一条消息；tool 消息用 ToolCallID 关联调用。
 type ChatMessage struct {
 	Role       string
 	Content    string
+	Images     []ChatImage
 	ToolCallID string
 	ToolCalls  []ChatToolCall
 }

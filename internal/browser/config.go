@@ -2,19 +2,20 @@ package browser
 
 import "mygo-seo/internal/localcfg"
 
-// Config 是浏览器桥的本地开关；默认关闭，需用户在设置中显式启用。
+// Config 是浏览器桥的本地开关；默认开启，用户可通过 browser.json 中 {"enabled": false} 显式关闭。
 type Config struct {
 	Enabled bool `json:"enabled"`
 }
 
-// LoadConfig 从本地配置根目录读取 browser.json；文件不存在或解析失败时返回默认关闭配置。
+// LoadConfig 从本地配置根目录读取 browser.json；文件不存在时默认开启，
+// 若显式写入 {"enabled": false} 则关闭。
 func LoadConfig(store *localcfg.Store) Config {
+	config := Config{Enabled: true}
 	if store == nil {
-		return Config{}
+		return config
 	}
-	var config Config
 	if err := store.Load("browser.json", &config); err != nil {
-		return Config{}
+		return Config{Enabled: true}
 	}
 	return config
 }

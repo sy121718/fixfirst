@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"mygo-seo/internal/ai"
+	"mygo-seo/internal/airuntime"
 	"mygo-seo/internal/contracts"
 	"mygo-seo/internal/seoteam"
 )
@@ -70,11 +71,11 @@ func TestCompressMessagesKeepsToolPairing(t *testing.T) {
 		{Role: "assistant", ToolCalls: []ai.ChatToolCall{{ID: "c1", Name: "use_skill", Arguments: json.RawMessage(`{}`)}}},
 		{Role: "tool", ToolCallID: "c1", Content: strings.Repeat("很长的工具结果", 2000)},
 	}
-	compressed, ok := compressMessages(messages, nil, 2000)
+	compressed, ok := airuntime.Compress(messages, nil, nil, 2000)
 	if !ok || len(compressed) != 4 || compressed[3].ToolCallID != "c1" || len(compressed[3].Content) >= len(messages[3].Content) {
 		t.Fatalf("压缩结果 = %+v ok=%t", compressed, ok)
 	}
-	if _, ok := compressMessages(messages, nil, 50); ok {
+	if _, ok := airuntime.Compress(messages, nil, nil, 50); ok {
 		t.Fatal("无法在预算内保留 system/user 与工具关联时应失败")
 	}
 }
@@ -159,11 +160,11 @@ func TestPinSiteParamsForGA4(t *testing.T) {
 
 func TestClipToolTextKeepsUTF8(t *testing.T) {
 	text := "中文中文中文"
-	got := clipToolText(text, 4)
+	got := airuntime.ClipText(text, 4)
 	if !utf8.ValidString(got) || got != "中…" {
 		t.Fatalf("clipToolText = %q", got)
 	}
-	if got := clipToolText("abc", 10); got != "abc" {
+	if got := airuntime.ClipText("abc", 10); got != "abc" {
 		t.Fatalf("短文本不应截断: %q", got)
 	}
 }
